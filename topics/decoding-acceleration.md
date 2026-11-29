@@ -4,11 +4,18 @@
 
 ## Overview & principles
 
-Autoregressive decoding has a sequential token dependency and often small per-step batches. Speculation amortizes target verification over candidate tokens; acceptance, draft cost, verification parallelism and state rollback determine realized gain. Non-AR methods change the generation contract rather than simply accelerating the same loop.
+Speculative decoding proposes a continuation, verifies it with a target model, and commits the state for the accepted prefix. The serving trade-off is useful output per round versus the actual cost of that round, including draft work, target queries, state updates, and synchronization. Independent diffusion or non-autoregressive generation changes the generation process itself. A diffusion drafter such as DFlash still uses an autoregressive target verifier.
+
+| Question | What to compare | Start here |
+|---|---|---|
+| How do we produce candidates? | Retrieval, native MTP, hidden-state-conditioned drafts, and parallel or semi-autoregressive blocks. Compare draft time and accepted prefix length under the same target and workload. | [EAGLE-3](https://proceedings.neurips.cc/paper_files/paper/2025/hash/c7b5a35ea98b62512a869c19ea7b03cb-Abstract-Conference.html) · [DFlash](https://openreview.net/forum?id=Oz335dV48X) · [DSpark](https://arxiv.org/abs/2607.05147) |
+| How much work does the target actually verify? | Chain versus tree, per-request admitted width, graph padding and backend changes. Count executed queries as well as logical drafts. | [SpecInfer](https://doi.org/10.1145/3620666.3651335) · [CAST](https://proceedings.iclr.cc/paper_files/paper/2026/hash/7f9923be721e32592466d9a49c6364e1-Abstract-Conference.html) · [vLLM Adaptive Verification](https://docs.vllm.ai/en/latest/features/speculative_decoding/adaptive_verification/) |
+| What state does the next round read? | The accepted prefix owns the valid KV and recurrent/conv state. For long context, compare a compact draft working cache, local draft windows, and shared target KV plus sparse indices. | [ReplaySSM](kernels-compilers.md#communication-memory--io-19) · [DiffSpec](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap547.html) · [Windowed-MTP](https://arxiv.org/abs/2607.21535) · [DFly2](https://arxiv.org/abs/2611.34776) |
+| When does serving benefit? | Compare strong target-only and fixed-speculation settings on matched traffic. Track latency, throughput, correctness, and actual draft/verify work as the batch fills. | [vLLM Dynamic Speculative Decoding](https://docs.vllm.ai/en/latest/features/speculative_decoding/dynamic_speculative_decoding/) · [ForeSpark](https://arxiv.org/abs/2611.13442) · [SpecSearch](https://arxiv.org/abs/2611.22296) |
 
 ## Open-source ecosystem
 
-**Upstream references:** [SGLang speculative decoding](https://docs.sglang.io/docs/advanced_features/speculative_decoding) · [TensorRT-LLM speculative sampling](https://nvidia.github.io/TensorRT-LLM/advanced/speculative-decoding.html) · [vLLM speculative decoding](https://docs.vllm.ai/en/latest/features/spec_decode/).
+[vLLM](https://docs.vllm.ai/en/latest/features/speculative_decoding/) · [vLLM-Ascend](https://docs.vllm.ai/projects/ascend/en/main/user_guide/feature_guide/speculative_decoding.html) · [SGLang](https://docs.sglang.io/docs/advanced_features/speculative_decoding) · [TensorRT-LLM](https://nvidia.github.io/TensorRT-LLM/advanced/speculative-decoding.html) · [DeepInfer](https://github.com/deepseek-ai/DeepInfer). For the four-part systems treatment and community changes, see the [SAGE topic](https://lab.sage.org.ai/auto-research-report-website/#/topics/speculative-decoding). For pinned Ascend paths and experiment evidence, see the [Profile Map decode track](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/tracks/decoding-acceleration.md).
 
 ## Industry practice & engineering developments
 
@@ -29,21 +36,24 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Draft Models & Candidate Generation](#draft-models--candidate-generation-23) | 23 | Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。 |
-| [Training-Free & Self-Speculation](#training-free--self-speculation-23) | 23 | N-gram/检索/自投机与模型自身的低成本草稿路径。 |
+| [Draft Models & Candidate Generation](#draft-models--candidate-generation-26) | 26 | Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。 |
+| [Training-Free & Self-Speculation](#training-free--self-speculation-24) | 24 | N-gram/检索/自投机与模型自身的低成本草稿路径。 |
 | [Tree & Parallel Verification](#tree--parallel-verification-15) | 15 | Candidate Tree、并行候选和 Target Verification 效率。 |
-| [Adaptive Speculation in Serving](#adaptive-speculation-in-serving-21) | 21 | 动态 Draft 长度、启停决策及异构/分布式部署。 |
-| [Diffusion & Non-AR Generation](#diffusion--non-ar-generation-18) | 18 | 非自回归/扩散解码、并行提交和相邻视觉生成执行。 |
-| **Total** | **100** | |
+| [Serving Control & State Management](#serving-control--state-management-22) | 22 | 动态草稿与验证预算、状态提交与驻留、并发和分布式 Serving。 |
+| [Diffusion & Non-AR Generation](#diffusion--non-ar-generation-17) | 17 | 非自回归/扩散解码、并行提交和相邻视觉生成执行。 |
+| **Total** | **104** | |
 
-## Papers (100)
+## Papers (104)
 
-### Draft Models & Candidate Generation (23)
+### Draft Models & Candidate Generation (26)
 
 Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [DFlash: Block Diffusion for Flash Speculative Decoding](https://openreview.net/forum?id=Oz335dV48X) | ICML 2026 | 以 Target 隐状态为条件，一次并行前向生成整块草稿，交给 AR Target 验证。论文测量绑定其模型和部署设置；草稿前向次数减少仍需用整轮延迟核实。 |
+| 2026 | [DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation](https://arxiv.org/abs/2607.05147) | arXiv 2026 (preprint) | 并行主干加轻量顺序模块建模块内依赖，再按前缀通过概率和引擎成本分配验证预算。作者在 DeepSeek-V4 的匹配吞吐对照报告单用户解码速率相对 MTP-1 提升 60%–85%。 |
+| 2026 | [DFly2: Turbocharging Long-Context Speculative Decoding by Sharing the Target’s Sparsity](https://arxiv.org/abs/2611.34776) | arXiv 2026 (preprint) | 并行草稿复用原生稀疏 Target 的 KV 与索引选择，省去独立草稿缓存与重新打分。作者在 DeepSeek-V4.1-Flash、GLM-5.3-Flash 和 Hy4-flash 评测，收益依赖可复用的稀疏注意力接口。 |
 | 2023 | [Speculative Decoding: Exploiting Speculative Execution for Accelerating Seq2seq Generation](https://aclanthology.org/2023.findings-emnlp.257/) | Findings EMNLP 2023 | 提出早期 Seq2seq Speculative Execution 与验证方案，是后续损失无关 Draft/Verify 体系的前驱。（KEEP_FOUNDATIONAL） |
 | 2024 | [DistillSpec: Improving Speculative Decoding via Knowledge Distillation](https://proceedings.iclr.cc/paper_files/paper/2024/hash/8766fbc68e1ed1cdef712ce273e0a363-Abstract-Conference.html) | ICLR 2024 | 以蒸馏优化 Draft Model 与 Target 的接受概率，减少验证开销。 |
 | 2024 | [EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty](https://proceedings.mlr.press/v235/li24bt.html) | ICML 2024 | 在倒数第二层特征空间预测草稿，修正 Feature Uncertainty；评测生成速度与分布保持。 |
@@ -68,12 +78,13 @@ Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 | 2026 | [REAL Loss: Optimizing Real Expected Acceptance Length for Speculative Decoding](https://arxiv.org/abs/2611.14399) | arXiv 2026 (Nov 10 preprint) | 从沿单条验证路径的实际 **Expected Acceptance Length** 推导带 Path Weights 与 Rao–Blackwellization 的 Draft Training Loss，修正部分 Token/Block 代理目标的条件路径偏差。作者在 Qwen3.6-35B-A3B + Domino、9 个任务子集/5 个种子比较 Loss-level EAL；**不是已报告的完整 E2E Serving Speedup**；[参考实现](https://github.com/King-ty/speculators/tree/real-loss)。**KEEP_PREPRINT_EXPLORE / DRAFT_RETRAINING / LOSS_LEVEL / AUTHOR_REPORTED**。 |
 | 2026 | [Phrase-Level Speculative Decoding on a Frozen Target](https://arxiv.org/abs/2611.12464) | arXiv 2026 (Nov 9 preprint) | 用独立短 Phrase Vocabulary + 训练得到的轻量 MLP Head 预测 1–3 词短语，再展开回冻结 Target 的 Tokenizer 并用 Prefix-tree Verify；改的是 **Draft Unit** 而非简单增加树宽。作者在单张 A5000、Qwen3-4B、Batch1 的 HuggingFace greedy 基线测 GSM8K/MATH/MT-Bench；仅声称 **Greedy Argmax Identity**，未验证通用采样合同/生产 Serving Goodput。**KEEP_PREPRINT_EXPLORE / TRAINED_HEAD / GREEDY_ONLY / NOT_REPRODUCED**。 |
 
-### Training-Free & Self-Speculation (23)
+### Training-Free & Self-Speculation (24)
 
 N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [Windowed-MTP: Removing the Full-Context Draft-KV Tax at Million-Token Context](https://arxiv.org/abs/2607.21535) | arXiv 2026 (preprint) | 将现有 MTP 草稿头的注意力限制在近期窗口与 attention sink，Target 仍用完整上下文验证。作者在 SGLang 的百万 token 长度实验比较整步成本与接受长度。 |
 | 2024 | [Break the Sequential Dependency of LLM Inference Using Lookahead Decoding](https://proceedings.mlr.press/v235/fu24a.html) | ICML 2024 | 以 Jacobi 风格的并行序列修正与 N-gram 验证加速自回归推理，减少独立 Draft Model 依赖。 |
 | 2024 | [LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding](https://aclanthology.org/2024.acl-long.681/) | ACL 2024 | 训练时对浅层施加低 dropout 并共享 early-exit 损失，推理时从浅层退出草稿、用剩余层自推测验证修正，无需额外草稿模型且共享草稿与验证计算；Llama 上摘要最高 2.16 倍、编码 1.82 倍加速，代码开源。 |
 | 2024 | [TriForce: Lossless Acceleration of Long Sequence Generation with Hierarchical Speculative Decoding](https://arxiv.org/abs/2404.11912) | COLM 2024 | 用目标模型自身的 4-bit 量化 KV 缓存充当草稿：草稿阶段只读量化 KV 并配合稀疏注意力快速产生候选，验证阶段用全精度 KV 校验，从而在长序列上无损加速且无需额外训练草稿模型。 |
@@ -120,12 +131,13 @@ Candidate Tree、并行候选和 Target Verification 效率。
 | 2026 | [D3Tree: Learning to Prune Block-Diffusion Draft Trees for Efficient Verification](https://arxiv.org/abs/2611.11371) | arXiv 2026 (Nov 8 preprint) | 用训练出的轻量 **Node-survival Head** 为验证树剪枝，并让 Batch-wide Node Budget 对齐 Target GEMM Tile；轻载保留宽树、重载按预期收益分配 Verification Capacity。作者在 6 个 VLM Verifiers、17 个 Text/Multimodal Tasks、72 个 Load Cells 中 70 个最快；需要专用 Head/Target Tree Path，**非通用纯 Runtime 开关**。**KEEP_PREPRINT_EVIDENCED / TRAINED_HEAD / MULTIMODAL_SERVING / NOT_REPRODUCED**。 |
 | 2026 | [Twig: Parallel and Memory-Efficient Tree Speculative Decoding for Hybrid-Attention LLMs](https://arxiv.org/abs/2608.01651) | arXiv 2026 (Aug 3 v1; Nov 5 v2; HPCA 2027 accepted per author notice) | 在含 Recurrent Linear Attention 的 Hybrid LM 中对 Tree 状态递归作 **Factorization**，GPU 并行验证所有节点、只重建 Accepted State，免去每节点完整状态 Snapshot；集成 SGLang 与跨请求验证预算。作者报告 Tree-Verify Kernel 3.4–7.7×、Offline Decode vs AR 最高 4.72×、Online Agent TPOT 改善，**不可把 Kernel 比率当线上加速**。**KEEP_PREPRINT_EVIDENCED / HYBRID_MODEL_ONLY / STATE_RECONSTRUCTION / NOT_REPRODUCED**。 |
 
-### Adaptive Speculation in Serving (21)
+### Serving Control & State Management (22)
 
-动态 Draft 长度、启停决策及异构/分布式部署。
+动态草稿与验证预算、状态提交与驻留、并发和分布式 Serving。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [DiffSpec: Accelerating Long Sequence Generation with Differential Speculative Decoding](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap547.html) | SC26 | 按位置收益选择草稿 KV 与树结构，在引擎中结合缓存驻留和拓扑感知验证。原论文在 4×H100、最长 128K 上评测；[HUST Ascend 移植](https://github.com/vLLM-HUST/vllm-ascend-hust-diffspec) 有独立的版本与上线边界。 |
 | 2026 | [SpecSearch: Towards Hardware-Aware Efficient Speculative Decoding](https://arxiv.org/abs/2611.22296) | arXiv 2026 (preprint) | 结合硬件/Workload Profiling 与 Token Acceptance 预测，在线选择 Draft 方法、Draft 长度及精度，解决 SpecDec 在高并发或短输出时变成负优化的问题；作者跨 RTX5090/H100/L40/MI300X 报告不同校准条件下的吞吐收益。**适配参数选择，不代表新 Draft Model**。（KEEP_PREPRINT_EVIDENCED; REAL_GPU; HARDWARE_AWARE） |
 | 2025 | [AdaSpec: Adaptive Speculative Decoding for Fast, SLO-Aware Large Language Model Serving](https://github.com/cerebellumking/AdaSpec) | SoCC 2025 | 在线感知请求负载与设备环境，动态改变 Draft/Verify 策略，在多 SLO 工作负载下控制投机成本。 |
 | 2025 | [Dovetail: A CPU/GPU Heterogeneous Speculative Decoding for LLM inference](https://aclanthology.org/2025.emnlp-main.879/) | EMNLP 2025 | 在消费级异构设备上将 Draft 部署 GPU、Target Verification 放于 CPU，设计减小验证通信粒度的无损投机解码；真实设备 13B 推理，旧账本误记 EMNLP 2026。 |
@@ -148,7 +160,7 @@ Candidate Tree、并行候选和 Target Verification 效率。
 | 2026 | [ForeSpark: Joint Draft and Verification Budget Scheduling for Parallel Speculative Decoding](https://arxiv.org/abs/2611.13442) | arXiv 2026 (Nov 10 preprint) | **Work-conserving Speculation** 在 Parallel Drafter 运行前预测候选长度的 Acceptance，并对每请求 **联合分配 Draft 与 Verify Budgets**；运行后继续按收益分配验证资源，避免重载下生成未验证 Draft。作者在定制 vLLM、TP8 H100/B200、Qwen3/GLM 的匹配 per-user 速率对照中报告 vs DSpark Throughput 最高 1.77×、SLO 可承载负载最高 1.51×；[官方实现](https://github.com/facebookresearch/ForeSpark)；**不是 910B2 现成支持**。**KEEP_PREPRINT_EVIDENCED / REAL_GPU_E2E / TRAINED_ESTIMATORS / NOT_REPRODUCED**。 |
 | 2026 | [HybridSpec: Throughput-Aware Speculative Decoding for Hybrid GDN-MoE Models](https://arxiv.org/abs/2611.04055) | arXiv 2026 (Nov 2 preprint) | Hybrid GDN-MoE Target 的 Verify Length 增加 Recurrent State + MoE Expert 开销；GPU 端选验证长度，借第一次 Router 的实际 Expert 信息修正 Token Budget，再用 Block-parallel GDN Kernel 重建 Accepted State。作者对三个 Hybrid Target 的 **Single-request Greedy** 报 vs DFlash 1.30–1.33×；**不等于 Dense Qwen、通用采样或高并发收益**。**KEEP_PREPRINT_EVIDENCED / HYBRID_MODEL_SPECIFIC / KERNEL_RUNTIME_CO_DESIGN / NOT_REPRODUCED**。 |
 
-### Diffusion & Non-AR Generation (18)
+### Diffusion & Non-AR Generation (17)
 
 非自回归/扩散解码、并行提交和相邻视觉生成执行。
 
@@ -158,7 +170,6 @@ Candidate Tree、并行候选和 Target Verification 效率。
 | 2026 | [SparseD: Sparse Attention for Diffusion Language Models](https://openreview.net/forum?id=dwbrZtYP04) | ICLR 2026 | 缓存早期去噪步骤的 Sparse Attention Pattern 并跨 Denoising Iteration 复用；Dream/LLaDA + 64K/1024 step 作者报告 **生成最高 1.50× 加速**、近似质量保持，非严格输出等价。公开 [FlexAttention 实现](https://github.com/INV-WZQ/SparseD)，不是现成 vLLM-Ascend AR Serving 优化。（KEEP_STRICT; REAL_GPU_AUTHOR_ONLY; APPROXIMATE_QUALITY_CHECKED; PUBLIC_CODE） |
 | 2026 | [AdaBlock-dLLM: Semantic-Aware Diffusion LLM Inference via Adaptive Block Size](https://openreview.net/pdf?id=0Cv9PwL7cI) | ICLR 2026 | 以语义分隔符置信度和 Volatility Band 动态选择半自回归 DLM 的 Block Size；训练免改造，有 Dream/LLaDA 可执行代码，质量-吞吐需要配套审查。 |
 | 2026 | [CDLM: Consistency Diffusion Language Models for Faster Sampling](https://proceedings.mlsys.org/paper_files/paper/2026/hash/054de805fcceb78a201f5e9d53c85908-Abstract-Conference.html) | MLSys 2026 | 通过一致性建模降低 Diffusion LM 的 Refinement Steps，并通过 Block Causal Mask 与微调实现可复用 KV；训练-推理协同加速，开源实验代码，非无需重训练的纯 Runtime 系统。（REQUIRES_FINETUNING） |
-| 2026 | [DFlash: Block Diffusion for Flash Speculative Decoding](https://openreview.net/forum?id=Oz335dV48X) | ICML 2026 | 用轻量块扩散模型在单次前向中并行生成整块草稿 token，并以目标模型抽取的上下文特征为条件提高接受率，实现超过 6× 无损加速、相对 EAGLE-3 再快最高 2.5×。 |
 | 2026 | [DSB: Dynamic Sliding Block Scheduling for Diffusion LLMs](https://proceedings.mlr.press/v306/luo26o.html) | ICML 2026 | 自适应滑动 Block 和配套 KV Cache 提升扩散语言模型的并行生成效率。 |
 | 2026 | [DyLLM: Efficient Diffusion LLM Inference via Saliency-based Token Selection and Partial Attention](https://proceedings.mlr.press/v306/lee26i.html) | ICML 2026 | 通过相邻去噪步骤 Attention Context 相似性挑选 Salient Tokens，仅重算这些 Token 的 Attention/FFN，复用其余激活；LLaDA、Dream 的推理吞吐与准确率实测。 |
 | 2026 | [Dynamic-dLLM: Dynamic Cache-Budget and Adaptive Parallel Decoding for Training-Free Acceleration of Diffusion LLM](https://openreview.net/forum?id=SdnkB5pGbq) | ICLR 2026 | Dynamic Cache Updating 按层和扩散步骤调整 KV 更新预算，Adaptive Parallel Decoding 基于 Token 分布动态调整提交门槛；在多模型和推理任务中报告时延/精度权衡并有公开代码。 |
