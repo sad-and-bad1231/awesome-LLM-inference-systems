@@ -1,6 +1,6 @@
 # Strict Review: evidence-first curation
 
-**Active G0–G5 gates.** The catalog contains **977 source-curated** research entries across eight technical topics and 44 directions, with historical foundations and focused surveys in their topic homes. Admission is editorial selection, not independent reproduction. Historical reconciliations and unresolved decisions are recorded in [review receipts](reviews/README.md).
+**Active G0–G5 gates.** The catalog contains **981 source-curated** research entries across eight technical topics and 44 directions, with historical foundations and focused surveys in their topic homes. Admission is editorial selection, not independent reproduction. Historical reconciliations and unresolved decisions are recorded in [review receipts](reviews/README.md).
 
 **November 14 additions:** [Eight Decoding Acceleration source reviews](reviews/NOVEMBER_2026_DECODING_SWEEP_20261114.md) raised 930 → 938, followed by [six inference RSI / Kernel / Agent / NPU KV source reviews](reviews/NOVEMBER_2026_INFER_RSI_KERNEL_LABS_20261114.md) bringing 938 → **944** at that historical checkpoint, without modifying G0–G5 evidence thresholds. Earlier totals are historical checkpoints, not the current catalog count.
 
