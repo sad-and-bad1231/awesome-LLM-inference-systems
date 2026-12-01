@@ -26,6 +26,8 @@
 
 ## Ascend full-stack refresh (2026-11-26 / 28)
 
+**December 1 announcement:** [same-day report quoting DeepSeek](https://original.ifeng.com/c/8yVWc84vTIv) confirms public release of production-derived Ascend inference code. The corresponding [DeepInfer Nov 28 release](https://github.com/deepseek-ai/DeepInfer) is the concrete source anchor; the report does not establish that the omitted production infrastructure is now public. Reported online metrics on V4.1 Flash / 950DT-PC16 UBL128: mean input 98.44K tokens, median TTFT 277 ms, single-stream output 137.9 tokens/s, average input cache hit 97.20%; fully loaded prefill 26.03K tokens/s/card excluding hits versus 929.6K including hits. These are vendor-reported production figures via the report, not matched offline benchmarks. Single-stream speed is not aggregate per-card output throughput. Original Dec 1 announcement not directly retrieved.
+
 The [September 30 Huawei/DeepSeek announcement](https://www.hiascend.com/activities/dynamic-news/796) covers native compute, communication and TileLang; the Nov 26 library releases and [Nov 28 DeepInfer performance update](https://github.com/deepseek-ai/DeepInfer) connect these components to a public offline engine.
 
 | Layer | Recent first-party changes | Reading route |
