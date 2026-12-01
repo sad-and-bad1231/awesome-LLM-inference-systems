@@ -12,6 +12,8 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ## Industry practice & engineering developments
 
+**DeepSeek Ascend (Nov 28 / Dec 1):** [offline sweep and Pareto methodology](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/examples/README.md) separates non-cached prefill throughput/latency from decode throughput/per-user speed (950: 8 NPU prefill / 64 NPU decode). [Batch-invariance test](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/tests/models/test_batch_invariant.py) compares the same prompts singly and in batches; deterministic sampling additionally requires fixed sequence seeds and disabled variable-length MTP. The [December 1 production report](https://original.ifeng.com/c/8yVWc84vTIv) reports 97.20% average input-cache hits, so cached input TPS and uncached prefill TPS must not be interpreted as the same device compute rate. [Release scope](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
+
 Follow the benchmark guides above and the [research community directory](../communities/README.md) for methodology, workloads, profiling and real-system evidence. Use the [review rules](../STRICT_REVIEW.md) when comparing claims.
 
 ## Foundations
