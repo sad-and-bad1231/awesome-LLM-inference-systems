@@ -12,6 +12,8 @@ Serving runtime maps requests and their changing state onto token iterations. Co
 
 ## Industry practice & engineering developments
 
+**DeepInfer Nov 28:** [public offline engine](https://github.com/deepseek-ai/DeepInfer) captures target sampling/verification in device graphs with fused pinned-host I/O, overlaps prefill post-processing with execution, and optimizes CP/SWA/EPLB/startup. Read [scheduler](https://github.com/deepseek-ai/DeepInfer/blob/main/csrc/engine/scheduler.hpp) and [Ascend verification input preparation](https://github.com/deepseek-ai/DeepInfer/blob/main/deepinfer/model_executor/layers/tilelang_ops/asc/prepare_verification_input.py); separate step overlap from production admission/routing/SLO scheduling. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
+
 Use [Baidu](../organizations/Baidu.md), [Alibaba](../organizations/Qwen-Alibaba.md) and the [runtime community directory](../communities/README.md) to trace native scheduling, routing and resource control. Agent-program-level contracts are tracked in [Frontiers](../frontiers/README.md).
 
 ## Foundations

@@ -34,6 +34,8 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 
 ## Industry practice & engineering developments
 
+**DeepSeek Ascend Nov 26–28:** [DeepGEMM-Ascend PR #35](https://github.com/deepseek-ai/DeepGEMM-Ascend/pull/35) (BF16/FP8/FP4 and Mega Gate/MHC/MoE), [FlashMLA](https://github.com/deepseek-ai/FlashMLA) (fused norm/RoPE/sparse attention/cast), [DeepJIT](https://github.com/deepseek-ai/DeepJIT) (Bisheng/ACL JIT, dependency-aware atomic cache publication), [DeepSelect](https://github.com/deepseek-ai/DeepSelect) (FP32 sampling TopK), [TileKernels](https://github.com/deepseek-ai/TileKernels) (TileLang quantization and fusion). [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28); [native source and tests](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/docs/OPERATOR_OFFICIAL_SOURCES.md).
+
 Follow mechanisms across layers, not release headlines: [five-ecosystem source map](attention-fusion-map.md#2-first-party-implementation-paths) · [PR and issue cases](attention-fusion-map.md#4-recent-prs-as-mechanism-probes-nov-1824). Particularly useful examples are Ascend MsaIndexScore + TopK (vendor operator → plugin), DeepInfer fused attention preparation (model → library), and SGLang NVIDIA Mega / AMD Mono (model → specialized step runner). The [DeepSeek](../organizations/DeepSeek.md), [Huawei](../organizations/Huawei.md), [Moonshot](../organizations/Moonshot-Kimi.md), [Baidu](../organizations/Baidu.md), [NVIDIA](../organizations/NVIDIA.md) and [AMD](../organizations/AMD.md) profiles retain broader organizational context.
 
 ### Kernel agents: goal-only vs. KDA vs. compiler-agent co-design

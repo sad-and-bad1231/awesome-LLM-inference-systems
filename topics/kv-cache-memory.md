@@ -12,6 +12,8 @@ Autoregressive inference repeatedly reads previous context. KV allocation, resid
 
 ## Industry practice & engineering developments
 
+**DeepInfer V4.1:** [November 28 release](https://github.com/deepseek-ai/DeepInfer) adds hugepage KV allocation on 950DT and optimizes SWA bounded replay (retained suffix covers sliding window plus maximum backtracking); [FlashMLA](https://github.com/deepseek-ai/FlashMLA) consumes FP8/FP4 KV formats changed on Sep 30. Distinguish allocation/layout/replay from external KV pooling, which is described but not delivered as a full production service in [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md). [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
+
 Follow [Mooncake](../organizations/Moonshot-Kimi.md), [DeepSeek](../organizations/DeepSeek.md) and [Alibaba](../organizations/Qwen-Alibaba.md) for production state placement and storage; compare the actual cache manager/connector contracts in the linked engines.
 
 ## Foundations
