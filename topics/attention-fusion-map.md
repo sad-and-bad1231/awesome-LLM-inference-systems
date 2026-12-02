@@ -40,6 +40,8 @@ Treat semantic approximation, arithmetic precision and physical execution as sep
 
 ### DeepInfer and DeepSeek's kernel stack
 
+**Nov 26–28 Ascend refresh:** [FlashMLA sparse kernel body](https://github.com/deepseek-ai/FlashMLA/blob/main/csrc/ascend_kernels/prefill/sparse/kernel_body.h) uses explicit cross-core synchronization and FP4 KV unpacking; new fused Q-norm (when enabled), Q-RoPE, attention, conjugate O-RoPE and FP8 cast. [DeepInfer](https://github.com/deepseek-ai/DeepInfer) integrates fused attention, Mega Gate and Mega-MHC. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
+
 [DeepInfer](https://github.com/deepseek-ai/DeepInfer) uses [FlashMLA](https://github.com/deepseek-ai/FlashMLA), [DeepGEMM](https://github.com/deepseek-ai/DeepGEMM), [DeepEP](https://github.com/deepseek-ai/DeepEP), [DeepSelect](https://github.com/deepseek-ai/DeepSelect), [TileKernels](https://github.com/deepseek-ai/TileKernels) and [DeepJIT](https://github.com/deepseek-ai/DeepJIT). See the [DeepSeek profile](../organizations/DeepSeek.md) for platform/release scope and [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md) for public versus production coverage. For Ascend native code, tests and runtime dependencies, use the [Map](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/docs/OPERATOR_OFFICIAL_SOURCES.md#23-deepseek-native-execution-inspect-implementation-and-tests).
 
 ### CANN / Ascend native ecosystem
