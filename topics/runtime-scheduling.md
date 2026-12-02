@@ -16,6 +16,21 @@ Serving runtime maps requests and their changing state onto token iterations. Co
 
 Use [Baidu](../organizations/Baidu.md), [Alibaba](../organizations/Qwen-Alibaba.md) and the [runtime community directory](../communities/README.md) to trace native scheduling, routing and resource control. Agent-program-level contracts are tracked in [Frontiers](../frontiers/README.md).
 
+### Execution graphs and host–device coordination
+
+Execution graphs reuse a launch/dependency graph as request count, query length, KV slots and sampling state change. They are not compiler IR or fused device kernels. Track coverage, padding, metadata movement, memory-pool lifetime, replay correctness, startup and exposed host gaps.
+
+| Mechanism | First-party reading route | Trade-off |
+|---|---|---|
+| Capture/replay and buckets | [vLLM-Ascend graph mode](https://docs.vllm.ai/projects/ascend/en/main/user_guide/feature_guide/graph_mode.html) · [DeepInfer main runner](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/worker/cuda_graph_runner.py) | Actual rows vs bucket padding, graph memory and fallback; replay does not fuse kernels. |
+| Sampling/verification coverage | [Target sampling](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/worker/target_sampling_cuda_graph_runner.py) · [DFlash graph](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/worker/dflash_cuda_graph_runner.py) | Main/target/draft share a pool and replay sequentially; main/target choose by total_q, draft by request count. Persistent inputs/outputs and replay-done event protect pinned mask lifetime. |
+| Host/device overlap | [Scheduler](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/csrc/engine/scheduler.hpp) · [Sampling metadata](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/csrc/engine/prepare_sample.cpp) · [Copy stream](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/csrc/copy_streams.hpp) | CPU prepares work while device runs; in-flight state ownership and copy completion are correctness constraints. Copy-stream API operates outside capture. |
+| Compilation vs replay | [GraCE (OSDI 2026)](https://www.usenix.org/conference/osdi26/presentation/ghosh) · [CANN graph-autofusion](https://gitcode.com/cann/graph-autofusion) · [Kernels](kernels-compilers.md) | IR rewrite/fusion changes device work, replay reduces submission overhead. |
+
+**DeepInfer scheduling case.** Public scheduler supports separated prompt/decode steps, DP ALL/ANY prefill votes, tracks in-flight writes before releasing state, and feeds MTP runtime by sequence count/graph size/forward and sampler time. [Production Q&A](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md#data-parallel-load-balancing) separately describes a fitted quadratic cost(q,c) solving chunk size from time quota, DP MIN budget and decode routing by request count + total KV length. Compare actual release paths rather than claiming vLLM lacks async scheduling.
+
+Cross-topic reading: [Decoding](decoding-acceleration.md) for verification policy; [Kernels](kernels-compilers.md) for compiler transforms; [Distributed](distributed-serving.md) for graph startup/failover (Foundry/EEP). Keep paper ownership unchanged.
+
 ## Foundations
 
 | Paper | Venue | Representative affiliations | Why it matters |
