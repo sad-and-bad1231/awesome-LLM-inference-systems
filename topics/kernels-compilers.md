@@ -38,6 +38,17 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 
 Follow mechanisms across layers, not release headlines: [five-ecosystem source map](attention-fusion-map.md#2-first-party-implementation-paths) · [PR and issue cases](attention-fusion-map.md#4-recent-prs-as-mechanism-probes-nov-1824). Particularly useful examples are Ascend MsaIndexScore + TopK (vendor operator → plugin), DeepInfer fused attention preparation (model → library), and SGLang NVIDIA Mega / AMD Mono (model → specialized step runner). The [DeepSeek](../organizations/DeepSeek.md), [Huawei](../organizations/Huawei.md), [Moonshot](../organizations/Moonshot-Kimi.md), [Baidu](../organizations/Baidu.md), [NVIDIA](../organizations/NVIDIA.md) and [AMD](../organizations/AMD.md) profiles retain broader organizational context.
 
+### Tile-level compilation and native kernel JIT
+
+| Layer | Official implementation | Research value |
+|---|---|---|
+| Kernel specialization | [DeepGEMM BF16](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/bf16_gemm.hpp) · [cost model](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/csrc/jit_kernels/heuristics.hpp) · [scheduler](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/scheduler.hpp) | Tile/stage search, wave occupancy, cold traffic, first fill, L0 copy amplification, operand cache policy and resident reuse. |
+| JIT infrastructure | [DeepJIT](https://github.com/deepseek-ai/DeepJIT) | C++20 compile/load/launch, source/include/compiler/dependency hash, atomic cache publication and assembly diagnostics. Runtime compilation infrastructure, not the DSL optimizer. |
+| Tile DSL/compiler | [TileLang Ascend](https://github.com/tile-ai/tilelang/blob/main/tilelang/ascend/README.md) · [paper](https://arxiv.org/abs/2504.17577) | TVM-based lowering, native SIMD/SIMT, automatic scheduling and synchronization; 950 support from Sep 30. Independently maintained. |
+| Production kernels | [TileKernels](https://github.com/deepseek-ai/TileKernels) · [DeepInfer metadata kernel](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/layers/tilelang_ops/asc/prepare_cp_prefill_metadata.py) | Native routing, quantization, mHC and persistent vector metadata tasks. |
+
+Kernel JIT and graph compilation are distinct from [runtime graph replay](runtime-scheduling.md#execution-graphs-and-hostdevice-coordination). Current DeepGEMM/TileKernels target 950/CANN9.3; no demonstrated 910B2 compatibility.
+
 ### Kernel agents: goal-only vs. KDA vs. compiler-agent co-design
 
 Automated kernel engineering is an optimization loop: define the operator and workload, choose a reference, generate a candidate, compile, test, measure and revise. The open question is what additional structure improves the search under the same model, hardware and budget.

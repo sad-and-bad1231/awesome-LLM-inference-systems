@@ -16,6 +16,17 @@ Distributed inference changes physical placement of computation and state. TP/PP
 
 Use [DeepSeek](../organizations/DeepSeek.md), [Moonshot](../organizations/Moonshot-Kimi.md), [ByteDance](../organizations/ByteDance.md) and [NVIDIA](../organizations/NVIDIA.md) for communication, disaggregated execution and production topology.
 
+### DeepSeek production topology: parallelism, traffic and fleet lifecycle
+
+[Deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md) describes E/P/D plus dedicated storage nodes. The disclosed production configuration uses Prefill EP2–8/DP2–8 and Decode EP64–128/DP64–128: small groups improve prefill balance/traffic, wide decode EP reduces per-step expert weight traffic. TP and CP are not used in that deployment despite implemented balanced CP; reported CP tradeoff is up to 5% slower end-to-end but lower tail TTFT. Degrees depend on workload/topology.
+
+| Problem | Mechanism |
+|---|---|
+| Token exchange vs expert relocation | [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend) EP dispatch/combine, FP8 dispatch and deferred epilogue; [shuffle backend](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/eplb/shuffle_ops.py) uses SHMEM UDMA and dedicated stream to overlap remote GET/local copy/planning. EPLB replicates hot experts; prefill/decode use different reassignment periods. |
+| Stage sizing | Small prefill groups, wide-EP decode inside scale-up domain, separate storage scaling. Measure exposed communication and slowest rank, not summed bandwidth. |
+| Fleet lifecycle | Scale prefill by uncached tokens, decode by running sequences; grace-period migration with KV, redundancy and EP membership recovery. Online controllers are described, not fully released. |
+| Cache/routing | [KV case](kv-cache-memory.md#deepseek-production-kv-state-and-storage) shows how shared storage changes placement constraints. |
+
 ## Foundations
 
 | Paper | Venue | Representative affiliations | Why it matters |

@@ -16,6 +16,20 @@ Autoregressive inference repeatedly reads previous context. KV allocation, resid
 
 Follow [Mooncake](../organizations/Moonshot-Kimi.md), [DeepSeek](../organizations/DeepSeek.md) and [Alibaba](../organizations/Qwen-Alibaba.md) for production state placement and storage; compare the actual cache manager/connector contracts in the linked engines.
 
+### DeepSeek production KV state and storage
+
+[Deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md#kv-cache-storage) distinguishes state types. Open DeepInfer provides allocation/device operations, not the entire storage/control plane.
+
+| State | Placement and semantics |
+|---|---|
+| In-flight block/state KV | Device memory owned by active engines. |
+| Paged block KV (main KV + indexer K) | Shared 3FS SSD cluster, 10+2 erasure coding. Any prefill engine can hit a prefix, reducing prefix-affinity constraints on routing and decoupling storage scaling/failure domains. |
+| SWA KV | Local host memory; distributed directory for remote fetch; fixed StateBlock, persisted window separate from recomputed YOCO consumer state. Not stored on 3FS. |
+| Bounded replay | Approximate 128-token suffix recomputation; maximum hit leaves 128+6 tokens. Encoder reuses block KV and rebuilds SWA; decoder replay is decode-only and not persisted. Model-specific accuracy contract, not exact reuse. |
+| I/O and compatibility | Metadata matching precedes routing; asynchronous fetch to host shared memory, per-layer swap-in overlaps forward (Q&A's GDR is GPU-specific). Deployment config, weights and user group identify cache compatibility; tokenizer/layout/value changes invalidate old cache. |
+
+Retention: 72h agent / 7d chatbot. Compare reuse intervals, cache hit rate, storage cost, write/read traffic, TTFT and routing freedom. Reported 97.20% online input hit rate is not kernel speedup. [Ascend paged KV load](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/layers/tilelang_ops/asc/load_paged_kv_cache.py) exposes layout/stride/FP4 scale contract, not remote storage implementation. [Distributed topology](distributed-serving.md#deepseek-production-topology-parallelism-traffic-and-fleet-lifecycle).
+
 ## Foundations
 
 | Paper | Venue | Representative affiliations | Why it matters |

@@ -32,6 +32,8 @@ The **primary engineering mechanism** determines the one canonical home; workloa
 
 Hybrid systems may span multiple rows; keep **one full paper entry** under the dominant mechanism and refer to it in prose elsewhere when useful. Do not duplicate bibliography rows to make a category look fuller.
 
+**Execution graphs:** [capture/replay and host–device coordination](runtime-scheduling.md#execution-graphs-and-hostdevice-coordination) is a dedicated engineering route under Runtime. Compiler transformations and fusion stay under Kernels & Compilers; keep one canonical paper home.
+
 ## How to use this index
 
 Start with the bottleneck and execution model, then follow upstream code and representative literature. Treat benchmark results as author-reported unless reproduced explicitly. Submit changes under the [curation policy](../CURATION.md) and [review rules](../STRICT_REVIEW.md).
