@@ -8,11 +8,13 @@ Autoregressive inference repeatedly reads previous context. KV allocation, resid
 
 ## Open-source ecosystem
 
-**Upstream references:** [vLLM KV offloading](https://docs.vllm.ai/en/stable/features/kv_offloading_usage/) · [SGLang HiCache](https://docs.sglang.io/docs/advanced_features/hicache_design) · [MooncakeStoreConnector](https://docs.vllm.ai/en/stable/features/mooncake_store_connector_usage/).
+- **Prefix identity and hybrid state:** [vLLM V1 prefix caching](https://docs.vllm.ai/en/stable/design/prefix_caching/) chains block hashes; the [Hybrid KV Cache Manager](https://docs.vllm.ai/en/stable/design/hybrid_kv_cache_manager/) finds a reusable prefix across cache groups whose layers can have different state lifetimes.
+- **Ascend device, host, and shared pool:** CANN 9.1 [ScatterPaKvCache](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnScatterPaKvCache.md) writes at supplied positions; [SparseFlashAttention](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnSparseFlashAttention.md) can consume a paged block table. These are operator interfaces, not reuse policy. vLLM-Ascend [CPU offload (v0.30.0)](https://docs.vllm.ai/projects/ascend/en/v0.30.0/user_guide/feature_guide/kv_cache_cpu_offload.html) moves blocks over asynchronous NPU streams; [Ascend Store](https://docs.vllm.ai/projects/ascend/en/main/user_guide/feature_guide/kv_cache_pool_ascend_store.html) shares reusable prefixes across replicas, independently of direct P/D handoff. The [V4.1-Flash recipe](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/DeepSeek-V4.1-Flash.html) excludes layerwise pool access for that model's hybrid attention.
+- **GPU comparisons:** [SGLang HiCache](https://docs.sglang.io/docs/advanced_features/hicache_design) extends radix prefix reuse to host memory and optional storage; cross-instance reuse needs a shared backend. [TensorRT LLM](https://nvidia.github.io/TensorRT-LLM/features/kvcache.html) exposes retention-priority eviction and host offload. Compare restore cost and cold/warm TTFT separately. See also [vLLM KV offloading](https://docs.vllm.ai/en/stable/features/kv_offloading_usage/) for a local tier and [MooncakeStoreConnector](https://docs.vllm.ai/en/stable/features/mooncake_store_connector_usage/) for a shared store.
 
 ## Industry practice & engineering developments
 
-**DeepInfer V4.1:** [November 28 release](https://github.com/deepseek-ai/DeepInfer) adds hugepage KV allocation on 950DT and optimizes SWA bounded replay (retained suffix covers sliding window plus maximum backtracking); [FlashMLA](https://github.com/deepseek-ai/FlashMLA) consumes FP8/FP4 KV formats changed on Sep 30. Distinguish allocation/layout/replay from external KV pooling, which is described but not delivered as a full production service in [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md). [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
+**DeepInfer V4.1-Flash:** The [November 28 performance update](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/README.md#news) adds hugepage KV allocation on Ascend 950DT; that stack documents CANN 9.3. [FlashMLA](https://github.com/deepseek-ai/FlashMLA) separately documents V4.1 FP8/FP4 KV layouts and the September 30 packing compatibility break. The [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md#kv-cache-storage) describes a wider service than the public allocator and kernels. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Follow [Mooncake](../organizations/Moonshot-Kimi.md), [DeepSeek](../organizations/DeepSeek.md) and [Alibaba](../organizations/Qwen-Alibaba.md) for production state placement and storage; compare the actual cache manager/connector contracts in the linked engines.
 
@@ -23,7 +25,7 @@ Follow [Mooncake](../organizations/Moonshot-Kimi.md), [DeepSeek](../organization
 | [Efficient Memory Management for Large Language Model Serving with PagedAttention](https://doi.org/10.1145/3600006.3613165) | SOSP 2023 | UC Berkeley · Stanford · UC San Diego | Paged KV Cache 与 vLLM；突破动态 KV 内存碎片和请求间复用。 |
 | [Mooncake: Trading More Storage for Less Computation — A KVCache-centric Architecture for Serving LLM Chatbot](https://www.usenix.org/conference/fast25/presentation/qin) | FAST 2025 | Moonshot AI · Tsinghua University | 生产 KV Cache 共享与分离式存储，构建长上下文 Serving 数据路径。 |
 | [vAttention: Dynamic Memory Management for Serving LLMs without PagedAttention](https://doi.org/10.1145/3669940.3707256) | ASPLOS 2025 | Microsoft Research · IISc | CUDA 虚拟内存实现 KV 虚拟连续、物理按需分配；PagedAttention 的替代。 |
-| [Strata: Hierarchical Context Caching for Long Context Language Model Serving](https://www.usenix.org/conference/osdi26/presentation/xie-zhiqiang) | OSDI 2026 | Stanford · NVIDIA · collaborators | 分层 KV Cache I/O 与 cache-aware scheduling，针对缓存加载瓶颈。 |
+| [Strata: Hierarchical Context Caching for Long Context Language Model Serving](https://www.usenix.org/conference/osdi26/presentation/xie-zhiqiang) | OSDI 2026 | Stanford · NVIDIA · collaborators | 解耦 GPU 与主机 KV 布局以合并 I/O；调度器处理冷加载中的并发命中并重叠加载与计算（SGLang，GPU）。 |
 
 ## Surveys
 
@@ -41,7 +43,7 @@ Engineering directions organize the research literature by primary mechanism; re
 |---|---:|---|
 | [Prefix & Session Reuse](#prefix--session-reuse-48) | 48 | 跨请求 Prefix、RAG Chunk 和多轮会话如何复用已算 KV。 |
 | [Eviction, Compression & Quantization](#eviction-compression--quantization-58) | 58 | 用筛选、淘汰、低比特和压缩节省 KV 容量；同时验证精度。 |
-| [Sparse KV Retrieval](#sparse-kv-retrieval-19) | 18 | 按 Query/Indexer 只取需要的历史 KV，关注检索/索引成本。 |
+| [Sparse KV Retrieval](#sparse-kv-retrieval-19) | 19 | 按 Query/Indexer 只取需要的历史 KV，关注检索/索引成本。 |
 | [Offloading & Tiered Storage](#offloading--tiered-storage-35) | 35 | HBM/CPU/SSD 层级缓存、Prefetch 和数据搬运。 |
 | [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-18) | 18 | 跨实例共享、P/D 传输和 KV 状态池。 |
 | [Paging & Cache Allocation](#paging--cache-allocation-8) | 8 | KV Block 布局、分页、分配、压实和生命周期。 |
@@ -221,7 +223,7 @@ HBM/CPU/SSD 层级缓存、Prefetch 和数据搬运。
 | 2026 | [KVDrive: A Holistic Multi-Tier KV Cache Management System for Long-Context LLM Inference](https://doi.org/10.1145/3802077) | PACMMOD 2026 | 联合管理 GPU/DRAM/SSD KV 驻留、注意力访问模式与跨层 I/O Pipeline，避免稀疏访问被缓存传输阻塞。 |
 | 2026 | [KVSwap: Disk-aware KV Cache Offloading for Long-Context On-device Inference](https://arxiv.org/abs/2511.11907) | MobiSys 2026 | 以磁盘友好的 KV 布局和元数据预测选择性预取，重叠存储读写与设备长上下文 Decode。 |
 | 2026 | [MatKV: Trading Compute for Flash Storage in LLM Inference](https://doi.org/10.1109/ICDE65706.2026.00071) | ICDE 2026 | 离线物化 RAG 文档 KV 到 SSD，在推理时读取替代重复 Prefill，并将 KV 加载与 Decode 重叠；提供真实 GPU/Flash 设备测量与开源实现，需关注上下文拼接正确性。 |
-| 2026 | [No Buffer, No Bottleneck: Efficient Zero-Copy KV Cache Offloading for Long-Context LLMs](https://www.usenix.org/conference/osdi26/presentation/luo) | OSDI 2026 | DirectKV 以 Zero-copy 数据路径取消 Offloading Buffer 拷贝与冗余显存。 |
+| 2026 | [No Buffer, No Bottleneck: Efficient Zero-Copy KV Cache Offloading for Long-Context LLMs](https://www.usenix.org/conference/osdi26/presentation/luo) | OSDI 2026 | DirectKV 利用 NVLink-C2C 让 GPU 在 attention 中直接访问 CPU 驻留 KV，省去 GPU staging buffer；该结果不外推至 PCIe 或 Ascend。 |
 | 2026 | [OrbitFlow: SLO-Aware Long-Context LLM Serving with Fine-Grained KV Cache Reconfiguration](https://doi.org/10.14778/3796195.3796214) | PVLDB 2026 | 用轻量 ILP 动态决定每个请求在 GPU 上保留哪些 Layer KV，运行时反馈更新 Offloading 计划以满足 TPOT SLO。 |
 | 2026 | [Scaling Attention Beyond GPUs for LLM Inference](https://doi.org/10.1145/3806645.3807596) | HPDC 2026 | Beyond 使用 GPU 最近 KV 上的 Dense Attention 与 CPU 重要历史 KV 上的 Sparse Attention 并发执行，再以 LogSumExp 合并，减少 PCIe 搬运并扩大 Batch/Context；实机 CPU–GPU 系统。 |
 | 2026 | [SolidAttention: Low-Latency SSD-based Serving on Memory-Constrained PCs](https://www.usenix.org/conference/fast26/presentation/zheng) | FAST 2026 | 对稀疏 Attention 的 KV 访问按大块写入 SSD 并做时序局部性预测预取，重叠 Attention 与 SSD I/O。 |
