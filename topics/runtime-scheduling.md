@@ -8,11 +8,13 @@ Serving runtime maps requests and their changing state onto token iterations. Co
 
 ## Open-source ecosystem
 
-**Upstream references:** [vLLM tuning](https://docs.vllm.ai/en/latest/configuration/optimization/) · [llm-d router](https://llm-d.ai/docs/architecture/router) · [NVIDIA Dynamo planner](https://docs.dynamo.nvidia.com/dynamo/knowledge-base/modular-components/planner/overview.md).
+- **Ascend queue policy:** [vLLM-Ascend ShortRequestFirst](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/short_request_first.html) changes admission order in the waiting queue, not execution of active decode requests. Short prompts take priority until a waiting long prompt ages into promotion. The documented policy applies to normal, prefill-side, and mixed nodes, not disaggregated decode nodes; check the [feature matrix](https://docs.vllm.ai/projects/ascend/en/main/user_guide/support_matrix/feature_matrix.html) for combinations.
+- **Device execution:** [CANN ACL Graph (9.1.x)](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/910/others/acldevg/runtime_doc_dev_0045.html) describes stream-task capture and replay to reduce host submissions; the linked API overview is marked trial-use. [vLLM-Ascend graph modes](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/graph_mode.html) describe serving integration. Compare with [vLLM CUDA Graph dispatch](https://docs.vllm.ai/en/v0.32.0/design/cuda_graphs/) for uniform-decode and piecewise capture and fallback. Capture coverage depends on the backend.
+- **Online serving control:** [vLLM tuning](https://docs.vllm.ai/en/latest/configuration/optimization/) covers in-engine batching and preemption; [llm-d Request Scheduler](https://llm-d.ai/docs/dev/architecture/router/scheduling) covers replica selection; [NVIDIA Dynamo planner](https://docs.dynamo.nvidia.com/dynamo/knowledge-base/modular-components/planner/overview) covers replica capacity. These control different parts of request latency.
 
 ## Industry practice & engineering developments
 
-**DeepInfer Nov 28:** [public offline engine](https://github.com/deepseek-ai/DeepInfer) captures target sampling/verification in device graphs with fused pinned-host I/O, overlaps prefill post-processing with execution, and optimizes CP/SWA/EPLB/startup. Read [scheduler](https://github.com/deepseek-ai/DeepInfer/blob/main/csrc/engine/scheduler.hpp) and [Ascend verification input preparation](https://github.com/deepseek-ai/DeepInfer/blob/main/deepinfer/model_executor/layers/tilelang_ops/asc/prepare_verification_input.py); separate step overlap from production admission/routing/SLO scheduling. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
+**DeepInfer November 28 performance update:** [public offline engine](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/README.md#news) captures target sampling/verification in device graphs with fused pinned-host I/O, overlaps prefill post-processing with execution, and optimizes CP/SWA/EPLB/startup. Read [scheduler](https://github.com/deepseek-ai/DeepInfer/blob/main/csrc/engine/scheduler.hpp) and [Ascend verification input preparation](https://github.com/deepseek-ai/DeepInfer/blob/main/deepinfer/model_executor/layers/tilelang_ops/asc/prepare_verification_input.py); separate step overlap from production admission/routing/SLO scheduling. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Use [Baidu](../organizations/Baidu.md), [Alibaba](../organizations/Qwen-Alibaba.md) and the [runtime community directory](../communities/README.md) to trace native scheduling, routing and resource control. Agent-program-level contracts are tracked in [Frontiers](../frontiers/README.md).
 
@@ -38,7 +40,7 @@ Engineering directions organize the research literature by primary mechanism; re
 | [Batching, Queues & SLOs](#batching-queues--slos-47) | 47 | Continuous Batching、Chunked Prefill、请求优先级和 SLO。 |
 | [Routing & Load Balancing](#routing--load-balancing-19) | 19 | 副本选择、Cache-aware Dispatch 和负载平衡。 |
 | [P/D Allocation & Autoscaling](#pd-allocation--autoscaling-24) | 24 | Prefill/Decode 资源分配、扩缩容与容量规划。 |
-| [Preemption & Multi-Tenancy](#preemption--multi-tenancy-31) | 30 | 抢占、Fairness、模型/LoRA 驻留和资源竞争。 |
+| [Preemption & Multi-Tenancy](#preemption--multi-tenancy-31) | 31 | 抢占、Fairness、模型/LoRA 驻留和资源竞争。 |
 | [Power & Energy Efficiency](#power--energy-efficiency-11) | 11 | 频率、热设计、功耗和 SLO 下的能效优化。 |
 | [Agent & Workflow Serving](#agent--workflow-serving-32) | 32 | 多轮 Session、RAG/Tool DAG、Agent 调度和跨阶段协同。 |
 | **Total** | **164** | |
