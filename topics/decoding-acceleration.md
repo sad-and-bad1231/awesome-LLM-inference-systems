@@ -19,6 +19,8 @@ Speculative decoding proposes a continuation, verifies it with a target model, a
 
 ## Industry practice & engineering developments
 
+**MiniMax M4 (Dec 2026; first-party report, §§2.4.3, 6.4.2).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): five-layer DSpark replaces pretraining MTP, co-trains with a detached backbone; Rollout Anchor Replay selects actual rejection-induced drafting anchors to maintain acceptance under evolving RL policies. Fig. 27 measures EAL, not serving TPS.
+
 **DeepInfer (Nov 28):** [confidence-budgeted Ascend verification kernel](https://github.com/deepseek-ai/DeepInfer/blob/main/deepinfer/model_executor/layers/tilelang_ops/asc/schedule_mtp_varlen.py) computes cumulative acceptance estimates and variable query lengths on device; target sampling/verification are captured in device graphs. Study verification cost, graph shape and deterministic sampling together. [Release scope](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Read [DeepSeek](../organizations/DeepSeek.md), [MiniMax](../organizations/MiniMax.md) and [Tencent](../organizations/Tencent.md) for model-native MTP, draft paths and engine integration. Track implementation changes in the upstream speculative-decoding code, especially verification and hybrid state handling.
