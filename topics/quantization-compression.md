@@ -8,13 +8,14 @@ Quantization reduces representation and transfer cost, but gains depend on hardw
 
 ## Open-source ecosystem
 
-**Upstream references:** [vLLM quantization](https://docs.vllm.ai/en/stable/features/quantization/) · [NVIDIA Model Optimizer](https://github.com/NVIDIA/Model-Optimizer) · [SGLang quantized KV](https://docs.sglang.io/docs/advanced_features/quantized_kv_cache).
+- **Ascend checkpoint → runtime → operator:** [msModelSlim](https://gitcode.com/Ascend/msmodelslim) handles offline calibration and export; vLLM-Ascend documents [deployment (v0.30.0)](https://docs.vllm.ai/projects/ascend/en/v0.30.0/user_guide/feature_guide/quantization.html) and [runtime method dispatch](https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/Design_Documents/quantization.html); [CANN weight-quantized matmul](https://gitcode.com/cann/ops-nn/blob/master/matmul/weight_quant_batch_matmul_v2/README.md) specifies chip, packing, and group-scale constraints. In the v0.30.0 blockwise-FP8 checkpoint path, 950PR/950DT use native FP8 matmul after MXFP8 regrouping; on other supported Ascend targets the loader dequantizes at load and the documented matmul path is BF16. Checkpoint compatibility does not establish native FP8 execution or an identical resident weight footprint on 910B2.
+- **GPU comparison:** Cross-check [vLLM's hardware and fallback matrix](https://docs.vllm.ai/en/latest/features/quantization/), [NVIDIA Model Optimizer](https://github.com/NVIDIA/Model-Optimizer), and [TensorRT quantized formats](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/quantized-types-schemes.html). Distinguish native weight-and-activation arithmetic from weight-only paths; compressed weights can be retained even if the requested activation format falls back. [SGLang quantized KV](https://docs.sglang.io/docs/advanced_features/quantized_kv_cache) is a separate attention-backend contract.
 
 ## Industry practice & engineering developments
 
 **MiniMax M4 (Dec 2026; first-party report, §2.4.2).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): FP4 routed experts/indexer QK and FP8 attention/shared-expert projections with quantization-aware training from 1M-context mid-training through RL. Match forward, rollout and inference arithmetic; reconstruct quantized operands for backward. Hardware format and kernel support must be verified separately.
 
-**DeepSeek Ascend:** [DeepGEMM-Ascend](https://github.com/deepseek-ai/DeepGEMM-Ascend) provides BF16/FP8/FP4 GEMM, [TileKernels](https://github.com/deepseek-ai/TileKernels/tree/main/tile_kernels/quant) supplies casting/dequantization and fused SwiGLU+quantization, [FlashMLA](https://github.com/deepseek-ai/FlashMLA) handles FP8/FP4 KV layout, and [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend) supports FP8 dispatch/BF16 combine. Follow scale layout, numerical oracle and conversion costs across producer/consumer boundaries; current releases target 950, not a demonstrated 910B2 path. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
+**DeepSeek Ascend:** [DeepGEMM-Ascend](https://github.com/deepseek-ai/DeepGEMM-Ascend) provides BF16/FP8/FP4 GEMM, [TileKernels](https://github.com/deepseek-ai/TileKernels/tree/main/tile_kernels/quant) supplies casting/dequantization and fused SwiGLU+quantization, [FlashMLA](https://github.com/deepseek-ai/FlashMLA) handles FP8/FP4 KV layout, and [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend) supports FP8 dispatch/BF16 combine. Follow scale layouts and conversion costs across producer and consumer. The published Ascend paths target the 950 family, with component-specific requirements for [DeepGEMM-Ascend](https://github.com/deepseek-ai/DeepGEMM-Ascend#requirements) and [FlashMLA](https://github.com/deepseek-ai/FlashMLA#requirements). FlashMLA's September 30 update changed FP8/FP4 KV packing and dropped Hopper and older model support; see the [upstream legacy revision](https://github.com/deepseek-ai/FlashMLA/tree/ba89a3466e9470ad08ab39738d4e7bb66989e1e7) for the earlier layout. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Use [NVIDIA](../organizations/NVIDIA.md), [DeepSeek](../organizations/DeepSeek.md) and [Huawei](../organizations/Huawei.md) to connect numerical formats with deployed accelerator and kernel support.
 
@@ -22,7 +23,7 @@ Use [NVIDIA](../organizations/NVIDIA.md), [DeepSeek](../organizations/DeepSeek.m
 
 | Paper | Venue | Representative affiliations | Why it matters |
 |---|---|---|---|
-| [QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving](https://proceedings.mlsys.org/paper_files/paper/2025/hash/fbe2b2f74a2ece8070d8fb073717bda6-Abstract-Conference.html) | MLSys 2025 | MIT Han Lab · collaborators | 量化算法与 GPU 执行内核协同设计，避免低比特推理的反量化开销。 |
+| [QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving](https://proceedings.mlsys.org/paper_files/paper/2025/hash/fbe2b2f74a2ece8070d8fb073717bda6-Abstract-Conference.html) | MLSys 2025 | MIT Han Lab · collaborators | QoQ 渐进量化与权重重排降低 W4A8 GEMM 的反量化开销；SmoothAttention 缓解 KV4 精度下降。 |
 
 ## Research directions (6)
 
@@ -32,7 +33,7 @@ Engineering directions organize the research literature by primary mechanism; re
 |---|---:|---|
 | [Weight-Only & Rotation](#weight-only--rotation-12) | 12 | GPTQ/AWQ、Codebook 与旋转变换后的权重量化。 |
 | [Weight-Activation & Hardware Formats](#weight-activation--hardware-formats-14) | 14 | W/A 量化、Outlier、FP8/FP4/MX 等格式与硬件映射。 |
-| [Mixed Precision & Bit Allocation](#mixed-precision--bit-allocation-8) | 7 | 不同 Layer/Channel/专家分配 Bitwidth 与误差预算。 |
+| [Mixed Precision & Bit Allocation](#mixed-precision--bit-allocation-8) | 8 | 不同 Layer/Channel/专家分配 Bitwidth 与误差预算。 |
 | [KV Cache Quantization](#kv-cache-quantization-9) | 9 | KV 独立低比特表示和解量化执行；不重复收录到 KV 主类。 |
 | [Recurrent State Quantization](#recurrent-state-quantization-4) | 4 | 线性 Attention/递推模型的持久状态量化，关注误差累积、状态访存与 Serving 内存。 |
 | [Lossless & Delta Compression](#lossless--delta-compression-6) | 6 | 无损熵编码、权重流式解压与多模型 Delta。 |
@@ -131,7 +132,7 @@ KV 独立低比特表示和解量化执行；不重复收录到 KV 主类。
 |---|---|---|---|
 | 2025 | [DeltaZip: Efficient Serving of Multiple Full-Model-Tuned LLMs](https://doi.org/10.1145/3689031.3717468) | EuroSys 2025 | 使用权重 Delta 编码与服务端加载/切换设计支撑多个全量微调模型。 |
 | 2026 | [Approaching Shannon Bound with Lossless LLM Weight Compression](https://doi.org/10.1109/ISCA66397.2026.00024) | ISCA 2026 | 面向推理 GEMM Tile 的熵编码与在线无损解码，实测 Serving。 |
-| 2026 | [ENEC: A Lossless AI Model Compression Method Enabling Fast Inference on Ascend NPUs](https://arxiv.org/abs/2604.03298) | ISCA 2026 | 面向 Ascend NPU 的权重无损压缩：块式定长编码、分层折半位打包、向量化无分支整数变换与段内解耦前缀和扫描；吞吐比 DietGPU 高 3.43 倍，端到端最高加速 6.3 倍。 |
+| 2026 | [ENEC: A Lossless AI Model Compression Method Enabling Fast Inference on Ascend NPUs](https://arxiv.org/abs/2604.03298) | ISCA 2026 | 用块式定长编码、向量化整数变换与逐层流水解压逐位恢复权重。作者在 [单卡 910B2 Transformers 测试](https://arxiv.org/html/2604.03298v1#S6.SS3) 中，相对未压缩且部分权重卸载至 CPU 的基线，报告 Falcon-40B 的 TTFT、TPOT 分别最高改善 6.3×、4.9×；该对照不涵盖全驻留权重或在线 Serving 吞吐。 |
 | 2026 | [LILo: Harnessing the On-chip Accelerators in Intel CPUs for Compressed LLM Inference Acceleration](https://doi.org/10.1109/HPCA68181.2026.11408577) | HPCA 2026 | Intel IAA 无损权重解压与 AMX/AVX 推理计算重叠，并按 MoE 特征选择性压缩以减少超大模型存储卸载；作者公开了 Xeon IAA 实验 Artifact，复现依赖特定 CPU。 |
 | 2026 | [ZipServ: Fast and Memory-Efficient LLM Inference with Hardware-Aware Lossless Compression](https://doi.org/10.1145/3779212.3790250) | ASPLOS 2026 | 压缩态权重和 Tensor Core 友好解码协同，减少无损权重 I/O。 |
 | 2026 | [MINE: Entropy-coded Memory-efficient Inference for Large Language Models](https://arxiv.org/abs/2611.09424) | arXiv 2026 (preprint, Nov 6) | **dtANS-LLM** 让 Entropy-coded Weight 在 GPU 上 Fused Decode+MatVec，通过 per-tensor Auto-tune 平衡额外 Decode Compute 与 HBM Bytes；以 vLLM 插件集成。作者 **Llama3.1-8B-Instruct、RTX4060Ti/5090、单流 B=1** 测多个 Checkpoint/Format，基于 **2.1-bit EntQuant checkpoint** 报告相对最快指定基线 2.52×/1.48×；**Lossless 仅指对已量化权重的熵编码无损，不表示从 BF16 模型整体无损；Prefill 非目标**。**REAL_GPU / SINGLE_STREAM / MODEL_ALREADY_QUANTIZED / NOT_REPRODUCED**。（KEEP_STRICT） |
