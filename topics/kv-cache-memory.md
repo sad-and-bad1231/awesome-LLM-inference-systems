@@ -4,7 +4,23 @@
 
 ## Overview & principles
 
-Autoregressive inference repeatedly reads previous context. KV allocation, residency, reuse, compression, retrieval and transfer change memory capacity and bandwidth, but exact prefix reuse is distinct from approximation and response caching. Measure TTFT, TPOT, cache hit/reuse and eviction costs together.
+### Start here: follow one request
+
+**What is cached?** In a causal decoder with self-attention, adding a token leaves earlier tokens' representations unchanged. Prefill processes the prompt and stores its per-layer keys and values. Each later step computes the current position's query/key/value, adds the new K/V, and attends to accessible history. It does not need earlier queries or recomputed historical projections. Dense attention still reads the historical K/V; avoiding recomputation does not remove that memory traffic.
+
+**How much?** For an ordinary full-attention model with equal K/V head dimensions, no sharding or replication, and a uniform dtype, KV payload bytes are `tokens × layers × 2 × KV heads × head dimension × bytes per element`. With 32 layers, 8 KV heads, head dimension 128 and BF16, that is **128 KiB per token**, or **1 GiB for 8,192 tokens** before allocator rounding, metadata and unused slots. Count KV heads, not query heads; compute per-rank footprints from actual sharding/replication. MLA compressed state and hybrid/sliding-window layers require their own layouts and retention rules.
+
+| Mechanism | What changes | What to measure |
+|---|---|---|
+| [Paged allocation](https://arxiv.org/abs/2309.06180) | Logical token blocks map to physical slots; a growing request does not need contiguous allocation. Paging alone does not shrink KV per token | Free/occupied blocks, wasted tail slots, active sequences |
+| [Prefix reuse](https://docs.vllm.ai/en/stable/design/prefix_caching/) | Reuse already computed full blocks for a matching leading token sequence. Hashing incorporates parent-block identity and relevant request context | Reused **tokens** by tier, remaining prefill, cold/warm TTFT |
+| [Host offload](https://docs.vllm.ai/projects/ascend/en/v0.30.0/user_guide/feature_guide/kv_cache_cpu_offload.html) and shared storage | Retain state outside accelerator memory; a hit may still require a copy back. Local host tiers and shared pools have different placement and cost | Load bytes, exposed restore latency, eviction and reuse distance |
+| [Prefill/decode handoff](distributed-serving.md) | Move one active request's state to the worker that will continue generating. This does not require a hit from a previous request | Exposed handoff latency, transfer bytes, remote failures |
+| Quantized/sparse/windowed KV | Change representation or what each step reads and retains. Quality and kernel support depend on the mechanism and model | Actual bytes read, TPOT, backend support and quality |
+
+**One trace through the code:** in vLLM V1, follow [`KVCacheManager`](https://github.com/vllm-project/vllm/blob/main/vllm/v1/core/kv_cache_manager.py) through `get_computed_blocks` and `allocate_slots`, then [`BlockPool`](https://github.com/vllm-project/vllm/blob/main/vllm/v1/core/block_pool.py) for physical allocation, references and eviction. [Hybrid cache management](https://docs.vllm.ai/en/stable/design/hybrid_kv_cache_manager/) adds group-specific state requirements: a hit in one group alone is not a valid resume point. For Ascend, compare the manager's block IDs with the `blockTable` input in [CANN 9.1 SparseFlashAttention](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnSparseFlashAttention.md). The operator consumes a device layout; it does not choose what a request can reuse.
+
+A useful first comparison is the same prompt and output budget under a cold miss, a device-resident hit and a host/store hit. Track reused tokens and TTFT (time to first token), and separately compare TPOT (time per output token) at a matched live context length. A hit saves prefill work; it does not by itself shorten the context that dense decode reads.
 
 ## Open-source ecosystem
 
@@ -20,17 +36,17 @@ Follow [Mooncake](../organizations/Moonshot-Kimi.md), [DeepSeek](../organization
 
 ### DeepSeek production KV state and storage
 
-[Deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md#kv-cache-storage) distinguishes state types. Open DeepInfer provides allocation/device operations, not the entire storage/control plane.
+[Deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md#kv-cache-storage) documents the production GPU storage path. Open DeepInfer provides allocation/device operations, not the entire storage/control plane.
 
 | State | Placement and semantics |
 |---|---|
 | In-flight block/state KV | Device memory owned by active engines. |
-| Paged block KV (main KV + indexer K) | Shared 3FS SSD cluster, 10+2 erasure coding. Any prefill engine can hit a prefix, reducing prefix-affinity constraints on routing and decoupling storage scaling/failure domains. |
+| Paged block KV (main KV + indexer K) | Dedicated 3FS SSD cluster; [10+2 erasure coding is provided by the file system](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md#L109-L113), not application-level replication. Any prefill engine can hit a prefix, reducing prefix-affinity constraints on routing and decoupling storage scaling/failure domains. |
 | SWA KV | Local host memory; distributed directory for remote fetch; fixed StateBlock, persisted window separate from recomputed YOCO consumer state. Not stored on 3FS. |
-| Bounded replay | Approximate 128-token suffix recomputation; maximum hit leaves 128+6 tokens. Encoder reuses block KV and rebuilds SWA; decoder replay is decode-only and not persisted. Model-specific accuracy contract, not exact reuse. |
+| Bounded replay | [YOCO hit cap and replay](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md#L237-L245): for input length `L` the hit cap is `L − 134` (128-token window + 6 speculative backtracking slots). The candidate block hit is 128-token aligned; a missing SWA state causes a one-block fallback. Encoder replay reuses block KV unchanged and rebuilds approximate SWA state; decoder replay state is used only for decode and is not persisted. |
 | I/O and compatibility | Metadata matching precedes routing; asynchronous fetch to host shared memory, per-layer swap-in overlaps forward (Q&A's GDR is GPU-specific). Deployment config, weights and user group identify cache compatibility; tokenizer/layout/value changes invalidate old cache. |
 
-Retention: 72h agent / 7d chatbot. Compare reuse intervals, cache hit rate, storage cost, write/read traffic, TTFT and routing freedom. Reported 97.20% online input hit rate is not kernel speedup. [Ascend paged KV load](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/layers/tilelang_ops/asc/load_paged_kv_cache.py) exposes layout/stride/FP4 scale contract, not remote storage implementation. [Distributed topology](distributed-serving.md#deepseek-production-topology-parallelism-traffic-and-fleet-lifecycle).
+Retention: 72h agent / 7d chatbot. Compare reuse intervals, cache hit rate, storage cost, write/read traffic, TTFT and routing freedom. [Ascend paged KV load](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/layers/tilelang_ops/asc/load_paged_kv_cache.py) exposes layout/stride/FP4 scale contract, not remote storage implementation. [Distributed topology](distributed-serving.md#deepseek-production-topology-parallelism-traffic-and-fleet-lifecycle).
 
 ## Foundations
 
