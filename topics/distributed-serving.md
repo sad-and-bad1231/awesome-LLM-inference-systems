@@ -12,6 +12,8 @@ Distributed inference changes physical placement of computation and state. TP/PP
 
 ## Industry practice & engineering developments
 
+**MiniMax M4 (Dec 2026; first-party report, §§3.3.1–3, 6.4.1).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): separate indexer devices, DP-to-TP fused GEMM/communication, and AFD with EP16 microbatch aggregation and INT8 combine; Forge adds dynamic P/D roles, KV migration and RDMA checkpoint/teacher switching. Supernode and non-supernode designs have distinct constraints.
+
 **Ascend 950 scale-up:** [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend) exposes EP dispatch/combine, cached handles and deferred epilogues via HCOMM/UBMEM/URMA; [DeepInfer EPLB UDMA copy](https://github.com/deepseek-ai/DeepInfer/blob/main/csrc/eplb/asc/udma_copy.asc) exposes expert relocation. [Huawei co-development report](https://www.hiascend.com/activities/dynamic-news/796) links supernode, TP and communication recipes. Production E/P/D topology is described in [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md), not fully shipped in the offline engine. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Use [DeepSeek](../organizations/DeepSeek.md), [Moonshot](../organizations/Moonshot-Kimi.md), [ByteDance](../organizations/ByteDance.md) and [NVIDIA](../organizations/NVIDIA.md) for communication, disaggregated execution and production topology.
