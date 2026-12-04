@@ -14,6 +14,8 @@ Serving runtime maps requests and their changing state onto token iterations. Co
 
 ## Industry practice & engineering developments
 
+**MiniMax M4 (Dec 2026; first-party report, §§3.3.4–5, 6.4).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): shared frequency state introduces cross-kernel power externalities; Fast MegaEngine handles sparse-concurrency latency; Forge uses tool-return and remaining-trajectory forecasts to proactively hot-switch P/D and route long tails. RL's closed workload differs from open-world serving.
+
 **DeepInfer November 28 performance update:** [public offline engine](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/README.md#news) captures target sampling/verification in device graphs with fused pinned-host I/O, overlaps prefill post-processing with execution, and optimizes CP/SWA/EPLB/startup. Read [scheduler](https://github.com/deepseek-ai/DeepInfer/blob/main/csrc/engine/scheduler.hpp) and [Ascend verification input preparation](https://github.com/deepseek-ai/DeepInfer/blob/main/deepinfer/model_executor/layers/tilelang_ops/asc/prepare_verification_input.py); separate step overlap from production admission/routing/SLO scheduling. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Use [Baidu](../organizations/Baidu.md), [Alibaba](../organizations/Qwen-Alibaba.md) and the [runtime community directory](../communities/README.md) to trace native scheduling, routing and resource control. Agent-program-level contracts are tracked in [Frontiers](../frontiers/README.md).

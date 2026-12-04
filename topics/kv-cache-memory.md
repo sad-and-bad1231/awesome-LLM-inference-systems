@@ -30,6 +30,8 @@ A useful first comparison is the same prompt and output budget under a cold miss
 
 ## Industry practice & engineering developments
 
+**MiniMax M4 / MFlashKV (Dec 2026; first-party report, §§2.1, 3.1, 3.3.2).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): two-layer indexer lookahead exposes exact future sparse block addresses; shared FP8 KV maps 16 tokens to a 4 KiB SSD page. GPU-driven submission/completion, deduplication and protected HBM slots enable active decode with SSD-backed history; I/O misses beyond the overlap window remain critical-path stalls.
+
 **DeepInfer V4.1-Flash:** The [November 28 performance update](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/README.md#news) adds hugepage KV allocation on Ascend 950DT; that stack documents CANN 9.3. [FlashMLA](https://github.com/deepseek-ai/FlashMLA) separately documents V4.1 FP8/FP4 KV layouts and the September 30 packing compatibility break. The [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/doc/inference_deployment_qa.md#kv-cache-storage) describes a wider service than the public allocator and kernels. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Follow [Mooncake](../organizations/Moonshot-Kimi.md), [DeepSeek](../organizations/DeepSeek.md) and [Alibaba](../organizations/Qwen-Alibaba.md) for production state placement and storage; compare the actual cache manager/connector contracts in the linked engines.

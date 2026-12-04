@@ -12,6 +12,8 @@ Conditional computation reduces active arithmetic but introduces irregular token
 
 ## Industry practice & engineering developments
 
+**MiniMax M4 (Dec 2026; first-party report, §§2.1, 2.4.1, 3.3.3, 6.4.2).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): MSA2 shared-KV sparse attention; top-4 of 384 routed experts plus shared expert; AFD aggregates FFN microbatches; rollout routing statistics drive placement and transient training replicas. Distinguish conditional compute from actual balanced execution.
+
 **DeepSeek Ascend:** compare [MegaMoE and Mega Gate](https://github.com/deepseek-ai/DeepGEMM-Ascend/tree/main/deep_gemm/include/deep_gemm) with [DeepEP EP handle](https://github.com/deepseek-ai/DeepEP-Ascend/blob/main/deep_ep/buffers/ep.py) and [DeepInfer EPLB shuffle](https://github.com/deepseek-ai/DeepInfer/blob/main/deepinfer/model_executor/eplb/shuffle.py). Separate local routed computation, token exchange and expert-weight relocation; measure skew, padded tokens, communication issue/drain and end-to-end tail latency. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Use [DeepSeek](../organizations/DeepSeek.md) and [Moonshot](../organizations/Moonshot-Kimi.md) to trace expert parallelism, token dispatch, grouped kernels and architecture-specific sparse execution.
