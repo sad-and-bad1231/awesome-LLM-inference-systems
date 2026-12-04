@@ -12,6 +12,8 @@ Autoregressive inference repeatedly reads previous context. KV allocation, resid
 
 ## Industry practice & engineering developments
 
+**MiniMax M4 / MFlashKV (Dec 2026; first-party report, §§2.1, 3.1, 3.3.2).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): two-layer indexer lookahead exposes exact future sparse block addresses; shared FP8 KV maps 16 tokens to a 4 KiB SSD page. GPU-driven submission/completion, deduplication and protected HBM slots enable active decode with SSD-backed history; I/O misses beyond the overlap window remain critical-path stalls.
+
 **DeepInfer V4.1:** [November 28 release](https://github.com/deepseek-ai/DeepInfer) adds hugepage KV allocation on 950DT and optimizes SWA bounded replay (retained suffix covers sliding window plus maximum backtracking); [FlashMLA](https://github.com/deepseek-ai/FlashMLA) consumes FP8/FP4 KV formats changed on Sep 30. Distinguish allocation/layout/replay from external KV pooling, which is described but not delivered as a full production service in [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md). [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Follow [Mooncake](../organizations/Moonshot-Kimi.md), [DeepSeek](../organizations/DeepSeek.md) and [Alibaba](../organizations/Qwen-Alibaba.md) for production state placement and storage; compare the actual cache manager/connector contracts in the linked engines.
