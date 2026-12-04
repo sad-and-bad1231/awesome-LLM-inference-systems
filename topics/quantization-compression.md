@@ -12,6 +12,8 @@ Quantization reduces representation and transfer cost, but gains depend on hardw
 
 ## Industry practice & engineering developments
 
+**MiniMax M4 (Dec 2026; first-party report, §2.4.2).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): FP4 routed experts/indexer QK and FP8 attention/shared-expert projections with quantization-aware training from 1M-context mid-training through RL. Match forward, rollout and inference arithmetic; reconstruct quantized operands for backward. Hardware format and kernel support must be verified separately.
+
 **DeepSeek Ascend:** [DeepGEMM-Ascend](https://github.com/deepseek-ai/DeepGEMM-Ascend) provides BF16/FP8/FP4 GEMM, [TileKernels](https://github.com/deepseek-ai/TileKernels/tree/main/tile_kernels/quant) supplies casting/dequantization and fused SwiGLU+quantization, [FlashMLA](https://github.com/deepseek-ai/FlashMLA) handles FP8/FP4 KV layout, and [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend) supports FP8 dispatch/BF16 combine. Follow scale layout, numerical oracle and conversion costs across producer/consumer boundaries; current releases target 950, not a demonstrated 910B2 path. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
 Use [NVIDIA](../organizations/NVIDIA.md), [DeepSeek](../organizations/DeepSeek.md) and [Huawei](../organizations/Huawei.md) to connect numerical formats with deployed accelerator and kernel support.
