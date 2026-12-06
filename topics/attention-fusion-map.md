@@ -2,7 +2,7 @@
 
 [← Kernel topic](kernels-compilers.md) · [← Topics](README.md) · [Communities](../communities/README.md)
 
-A discovery index for five principal inference ecosystems: model semantics → backend → library/custom op → physical kernel → serving step. Detailed Ascend source paths and version-specific engineering references are maintained in the [Ascend Inference Profile Map](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/tracks/kernels-compilers.md).
+A discovery index for five principal inference ecosystems: model semantics → backend → library/custom op → physical kernel → serving step.
 
 ## 1. Separate the execution layers
 
@@ -32,7 +32,7 @@ Treat semantic approximation, arithmetic precision and physical execution as sep
 
 ### vLLM-Ascend
 
-[Attention backend](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/attention) → [native custom ops](https://github.com/vllm-project/vllm-ascend/tree/main/csrc) → [compilation](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/compilation). Distinguish TorchNPU/CANN kernels, plugin-native fused ops, graph rewrites and ACLGraph/SuperKernel. Follow the [support matrix](https://docs.vllm.ai/projects/ascend/en/main/user_guide/support_matrix/feature_matrix.html) and [releases](https://github.com/vllm-project/vllm-ascend/releases). Installed-stack source and operator-level qualification belong to the [Map](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/docs/OPERATOR_OFFICIAL_SOURCES.md).
+[Attention backend](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/attention) → [native custom ops](https://github.com/vllm-project/vllm-ascend/tree/main/csrc) → [compilation](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/compilation). Distinguish TorchNPU/CANN kernels, plugin-native fused ops, graph rewrites and ACLGraph/SuperKernel. Follow the [support matrix](https://docs.vllm.ai/projects/ascend/en/main/user_guide/support_matrix/feature_matrix.html) and [releases](https://github.com/vllm-project/vllm-ascend/releases). Qualification requires checking the actual installed stack.
 
 ### SGLang
 
@@ -42,13 +42,13 @@ Treat semantic approximation, arithmetic precision and physical execution as sep
 
 **Nov 26–28 Ascend refresh:** [FlashMLA sparse kernel body](https://github.com/deepseek-ai/FlashMLA/blob/main/csrc/ascend_kernels/prefill/sparse/kernel_body.h) uses explicit cross-core synchronization and FP4 KV unpacking; new fused Q-norm (when enabled), Q-RoPE, attention, conjugate O-RoPE and FP8 cast. [DeepInfer](https://github.com/deepseek-ai/DeepInfer) integrates fused attention, Mega Gate and Mega-MHC. [Stack overview](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
-[DeepInfer](https://github.com/deepseek-ai/DeepInfer) uses [FlashMLA](https://github.com/deepseek-ai/FlashMLA), [DeepGEMM](https://github.com/deepseek-ai/DeepGEMM), [DeepEP](https://github.com/deepseek-ai/DeepEP), [DeepSelect](https://github.com/deepseek-ai/DeepSelect), [TileKernels](https://github.com/deepseek-ai/TileKernels) and [DeepJIT](https://github.com/deepseek-ai/DeepJIT). See the [DeepSeek profile](../organizations/DeepSeek.md) for platform/release scope and [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md) for public versus production coverage. For Ascend native code, tests and runtime dependencies, use the [Map](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/docs/OPERATOR_OFFICIAL_SOURCES.md#23-deepseek-native-execution-inspect-implementation-and-tests).
+[DeepInfer](https://github.com/deepseek-ai/DeepInfer) uses [FlashMLA](https://github.com/deepseek-ai/FlashMLA), [DeepGEMM](https://github.com/deepseek-ai/DeepGEMM), [DeepEP](https://github.com/deepseek-ai/DeepEP), [DeepSelect](https://github.com/deepseek-ai/DeepSelect), [TileKernels](https://github.com/deepseek-ai/TileKernels) and [DeepJIT](https://github.com/deepseek-ai/DeepJIT). See the [DeepSeek profile](../organizations/DeepSeek.md) for platform/release scope and [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md) for public versus production coverage. See [Ascend sparse prefill kernel](https://github.com/deepseek-ai/FlashMLA/blob/main/csrc/ascend_kernels/prefill/sparse/kernel_body.h) for a concrete implementation entry.
 
 ### CANN / Ascend native ecosystem
 
 [Huawei profile](../organizations/Huawei.md) · [CANN community](https://gitcode.com/cann/community) · [CANN learning hub](https://gitcode.com/cann/cann-learning-hub) · [CANNBot](https://gitcode.com/cann/cannbot). Follow the upstream projects for new operator, compiler and device-runtime mechanisms.
 
-**Engineering handoff:** [Operators track](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/tracks/kernels-compilers.md) → [Official source map](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/docs/OPERATOR_OFFICIAL_SOURCES.md) → [Profiling toolchain](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/docs/PROFILING_TOOLCHAIN.md) → [Experiment playbook](https://github.com/sad-and-bad1231/Ascend-Inference-Profile-Map/blob/main/docs/OPERATOR_EXPERIMENT_PLAYBOOK.md). These own native CANN libraries, PTO/DSL, specific implementation paths, version qualification and experiment methods; do not duplicate them here.
+**Engineering handoff:** use the upstream version, backend dispatch, operator source, correctness tests and device profiler; do not infer installed compatibility from a discovery index.
 
 ### Shared libraries and programming models
 
