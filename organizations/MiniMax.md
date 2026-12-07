@@ -51,6 +51,8 @@ M4 targets intelligence per unit of available compute across heterogeneous accel
 
 ### Training and RL infrastructure (adjacent systems context)
 
+[Forge V2.0 (Dec 4, 2026)](https://www.minimax.io/blog/forge-v2) complements the M4 report with predictive EPD switching, fast-lane routing, and rollout/training bitwise-alignment goals. Treat these as first-party production disclosures, not a released Forge implementation.
+
 | Mechanism | Reported design |
 |---|---|
 | Architecture / optimization (§2, §4–5) | Native multimodal vision encoder with spatiotemporal compression and modality-separated MoE balancing (text routing bias; visual block-wise expert choice). Muon semantic matrix boundaries and 10-step Newton–Schulz schedule for small singular values; pretrain at 24K, extend to 192K then 1M with agent trajectories and SFT. |
