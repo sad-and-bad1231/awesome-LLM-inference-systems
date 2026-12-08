@@ -10,7 +10,7 @@ The research inventory contains **981 source-curated papers across 44 engineerin
 |---|---:|---:|---|
 | [Kernels & Compilers](kernels-compilers.md) | 137 | 6 | Attention, GEMM, fusion, DSLs, kernel agents and upstream implementations |
 | [KV Cache & Context Memory](kv-cache-memory.md) | 186 | 6 | Reuse, eviction, compression, offloading and distributed KV state. |
-| [Decoding Acceleration](decoding-acceleration.md) | 104 | 5 | Speculative, blockwise and parallel generation |
+| [Decoding Acceleration](decoding-acceleration.md) | 112 | 5 | Speculative, blockwise and parallel generation |
 | [Quantization & Compression](quantization-compression.md) | 53 | 6 | Low-bit representation with executable system gains |
 | [MoE & Sparse Execution](moe-sparse-execution.md) | 91 | 4 | Expert movement, conditional computation and sparse attention |
 | [Runtime & Scheduling](runtime-scheduling.md) | 164 | 6 | Batching, routing, SLO, fairness and request-level control |

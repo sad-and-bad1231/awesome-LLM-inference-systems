@@ -23,6 +23,8 @@ Speculative decoding proposes a continuation, verifies it with a target model, a
 
 **DeepInfer (Nov 28):** [confidence-budgeted Ascend verification kernel](https://github.com/deepseek-ai/DeepInfer/blob/main/deepinfer/model_executor/layers/tilelang_ops/asc/schedule_mtp_varlen.py) computes cumulative acceptance estimates and variable query lengths on device; [target sampling](https://github.com/deepseek-ai/DeepInfer/blob/main/deepinfer/model_executor/layers/target_sampling.py) and verification are captured in device graphs. The [current scheduler](https://github.com/deepseek-ai/DeepInfer/blob/68f0edbe7f273b2465303b014a5b763b0d3643df/csrc/engine/mtp_varlen.hpp#L160-L337) combines startup graph costs, online forward/sampler estimates and DP budget coordination; compare [vLLM MRV2 Adaptive Verification](https://github.com/vllm-project/vllm/blob/main/vllm/v1/worker/gpu/spec_decode/adaptive_verification.py) and [SGLang DSpark planner](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/speculative/dspark_components/dspark_planner.py). The [deployment Q&A](https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md#speculative-decoding) estimates −1.5% to +11% throughput vs fixed-5 across 16–96 sequences/rank (EP64/DP64); reduced verification alone is not a speedup. [Release scope](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
+**Upstream PRs (Dec 1–8; implementation evidence, not release guarantees).** Physical draft width: [vLLM #71059](https://github.com/vllm-project/vllm/pull/71059), [Ascend #23825](https://github.com/vllm-project/vllm-ascend/pull/23825); capture sampling/verification: [Ascend #24338](https://github.com/vllm-project/vllm-ascend/pull/24338). Runtime profitability and capacity: [vLLM #72106](https://github.com/vllm-project/vllm/pull/72106) (realized acceptance fallback, K0 not resource release), [#72618](https://github.com/vllm-project/vllm/pull/72618) (profile rejection-sampling peak memory). DMTP integration: [#71185](https://github.com/vllm-project/vllm/pull/71185) (native MTP eager overhead offsets acceptance gain). State/accuracy: [Ascend #24605](https://github.com/vllm-project/vllm-ascend/pull/24605) and [#23540](https://github.com/vllm-project/vllm-ascend/pull/23540) (merged, short-query checkpoint and K0 KV lifecycle); [#24719](https://github.com/vllm-project/vllm-ascend/pull/24719) (probabilistic resampling precision).
+
 Read [DeepSeek](../organizations/DeepSeek.md), [MiniMax](../organizations/MiniMax.md) and [Tencent](../organizations/Tencent.md) for model-native MTP, draft paths and engine integration. Track implementation changes in the upstream speculative-decoding code, especially verification and hybrid state handling.
 
 ## Foundations
@@ -40,21 +42,24 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Draft Models & Candidate Generation](#draft-models--candidate-generation-26) | 26 | Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。 |
-| [Training-Free & Self-Speculation](#training-free--self-speculation-24) | 24 | N-gram/检索/自投机与模型自身的低成本草稿路径。 |
+| [Draft Models & Candidate Generation](#draft-models--candidate-generation-29) | 29 | Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。 |
+| [Training-Free & Self-Speculation](#training-free--self-speculation-26) | 26 | N-gram/检索/自投机与模型自身的低成本草稿路径。 |
 | [Tree & Parallel Verification](#tree--parallel-verification-15) | 15 | Candidate Tree、并行候选和 Target Verification 效率。 |
-| [Serving Control & State Management](#serving-control--state-management-22) | 22 | 动态草稿与验证预算、状态提交与驻留、并发和分布式 Serving。 |
+| [Serving Control & State Management](#serving-control--state-management-25) | 25 | 动态草稿与验证预算、状态提交与驻留、并发和分布式 Serving。 |
 | [Diffusion & Non-AR Generation](#diffusion--non-ar-generation-17) | 17 | 非自回归/扩散解码、并行提交和相邻视觉生成执行。 |
-| **Total** | **104** | |
+| **Total** | **112** | |
 
-## Papers (104)
+## Papers (112)
 
-### Draft Models & Candidate Generation (26)
+### Draft Models & Candidate Generation (29)
 
 Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [DStreamer: Acceptance-Aligned Diffusion Streaming for High-Throughput Serving and Online RLVR](https://arxiv.org/abs/2612.04814v1) | arXiv 2026 (preprint) | 八层 adapter 读取 target KV，无独立 draft cache；consistency distillation 后用 prefix-sensitive path reward 优化。单 H100 vLLM 并发64–1024，GSM8K 匹配 per-request rate 的 aggregate throughput 最高3.8× AR；同步 RLVR 8×H100 端到端1.93–2.15×。Factorized proposal 与同步训练为主要边界。[Code](https://github.com/apple-aiml-research/ml-dStreamer) |
+| 2026 | [DMTP: A Better First Token for Block Drafting via MTP](https://arxiv.org/abs/2611.37561v2) | arXiv 2026 (preprint) | Native MTP 生成 T1，以 A/T1 双 anchor 与 T1-only hidden residual 条件化 DFlash 后续块。Qwen3.6-35B-A3B SGLang TP4 B32 相对 DFlash +17.10–23.75% 吞吐；额外 MTP/head 约0.40–0.55ms/round，依赖图执行与 MTP 预训练质量。 |
+| 2026 | [LinearSpec: Drafting from the Target’s Memory for Long-Context Speculative Decoding in Hybrid Vision-Language Models](https://arxiv.org/abs/2612.02985v1) | arXiv 2026 (preprint) | 继承顶层3 GDN+1 Attention，草稿只读目标 KV、在 scratch GDN/conv state 上执行，丢弃未提交状态。Qwen3.5-4B SGLang 128K 文档比 DFlash/DSpark 快17.1%/8.6%；32K c32 的 pool 962K vs555K、TTFT18.6 vs41.5s、吞吐+7.7%（DSpark）。紧凑窗口分配会缩小容量差距。 |
 | 2026 | [DFlash: Block Diffusion for Flash Speculative Decoding](https://openreview.net/forum?id=Oz335dV48X) | ICML 2026 | 以 Target 隐状态为条件，一次并行前向生成整块草稿，交给 AR Target 验证。论文测量绑定其模型和部署设置；草稿前向次数减少仍需用整轮延迟核实。 |
 | 2026 | [DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation](https://arxiv.org/abs/2607.05147) | arXiv 2026 (preprint) | 并行主干加轻量顺序模块建模块内依赖，再按前缀通过概率和引擎成本分配验证预算。作者在 DeepSeek-V4 的匹配吞吐对照报告单用户解码速率相对 MTP-1 提升 60%–85%。 |
 | 2026 | [DFly2: Turbocharging Long-Context Speculative Decoding by Sharing the Target’s Sparsity](https://arxiv.org/abs/2611.34776) | arXiv 2026 (preprint) | 并行草稿复用原生稀疏 Target 的 KV 与索引选择，省去独立草稿缓存与重新打分。作者在 DeepSeek-V4.1-Flash、GLM-5.3-Flash 和 Hy4-flash 评测，收益依赖可复用的稀疏注意力接口。 |
@@ -82,12 +87,14 @@ Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 | 2026 | [REAL Loss: Optimizing Real Expected Acceptance Length for Speculative Decoding](https://arxiv.org/abs/2611.14399) | arXiv 2026 (Nov 10 preprint) | 从沿单条验证路径的实际 **Expected Acceptance Length** 推导带 Path Weights 与 Rao–Blackwellization 的 Draft Training Loss，修正部分 Token/Block 代理目标的条件路径偏差。作者在 Qwen3.6-35B-A3B + Domino、9 个任务子集/5 个种子比较 Loss-level EAL；**不是已报告的完整 E2E Serving Speedup**；[参考实现](https://github.com/King-ty/speculators/tree/real-loss)。**KEEP_PREPRINT_EXPLORE / DRAFT_RETRAINING / LOSS_LEVEL / AUTHOR_REPORTED**。 |
 | 2026 | [Phrase-Level Speculative Decoding on a Frozen Target](https://arxiv.org/abs/2611.12464) | arXiv 2026 (Nov 9 preprint) | 用独立短 Phrase Vocabulary + 训练得到的轻量 MLP Head 预测 1–3 词短语，再展开回冻结 Target 的 Tokenizer 并用 Prefix-tree Verify；改的是 **Draft Unit** 而非简单增加树宽。作者在单张 A5000、Qwen3-4B、Batch1 的 HuggingFace greedy 基线测 GSM8K/MATH/MT-Bench；仅声称 **Greedy Argmax Identity**，未验证通用采样合同/生产 Serving Goodput。**KEEP_PREPRINT_EXPLORE / TRAINED_HEAD / GREEDY_ONLY / NOT_REPRODUCED**。 |
 
-### Training-Free & Self-Speculation (24)
+### Training-Free & Self-Speculation (26)
 
 N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [Far, Not Just Long: What Limits Long-Context Speculative Decoding (FreeLong)](https://arxiv.org/abs/2612.03576v1) | arXiv 2026 (preprint) | 将相关信息距离与输入长度正交分离；目标 semantic retrieval heads 选句并重编号至2K工作集，目标验证保留完整上下文。单 H100 SGLang 32K/128K 单请求首 token 后速度为原草稿1.2–2.3×，需计入检索和 gather 成本。 |
+| 2026 | [RIVET: Router-Informed, Verifier-Guided Expert Tailoring for MoE Self-Speculative Decoding](https://arxiv.org/abs/2612.01990v1) | AAAI 2027 (author-reported acceptance) | 由历史 verifier 反馈选择 FFN 跳过层，router mass/entropy 决定逐层专家预算并动态选择 K。单 RTX PRO 6000 Blackwell 上 DeepSeek-MoE-16B/Qwen3-30B-A3B 平均1.44×/1.40× AR，最高1.55×；B≤16，基线为自投机与固定专家预算，尚需对照原生 MTP/现代并行草稿。 |
 | 2026 | [Windowed-MTP: Removing the Full-Context Draft-KV Tax at Million-Token Context](https://arxiv.org/abs/2607.21535) | arXiv 2026 (preprint) | 将现有 MTP 草稿头的注意力限制在近期窗口与 attention sink，Target 仍用完整上下文验证。作者在 SGLang 的百万 token 长度实验比较整步成本与接受长度。 |
 | 2024 | [Break the Sequential Dependency of LLM Inference Using Lookahead Decoding](https://proceedings.mlr.press/v235/fu24a.html) | ICML 2024 | 以 Jacobi 风格的并行序列修正与 N-gram 验证加速自回归推理，减少独立 Draft Model 依赖。 |
 | 2024 | [LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding](https://aclanthology.org/2024.acl-long.681/) | ACL 2024 | 训练时对浅层施加低 dropout 并共享 early-exit 损失，推理时从浅层退出草稿、用剩余层自推测验证修正，无需额外草稿模型且共享草稿与验证计算；Llama 上摘要最高 2.16 倍、编码 1.82 倍加速，代码开源。 |
@@ -135,12 +142,15 @@ Candidate Tree、并行候选和 Target Verification 效率。
 | 2026 | [D3Tree: Learning to Prune Block-Diffusion Draft Trees for Efficient Verification](https://arxiv.org/abs/2611.11371) | arXiv 2026 (Nov 8 preprint) | 用训练出的轻量 **Node-survival Head** 为验证树剪枝，并让 Batch-wide Node Budget 对齐 Target GEMM Tile；轻载保留宽树、重载按预期收益分配 Verification Capacity。作者在 6 个 VLM Verifiers、17 个 Text/Multimodal Tasks、72 个 Load Cells 中 70 个最快；需要专用 Head/Target Tree Path，**非通用纯 Runtime 开关**。**KEEP_PREPRINT_EVIDENCED / TRAINED_HEAD / MULTIMODAL_SERVING / NOT_REPRODUCED**。 |
 | 2026 | [Twig: Parallel and Memory-Efficient Tree Speculative Decoding for Hybrid-Attention LLMs](https://arxiv.org/abs/2608.01651) | arXiv 2026 (Aug 3 v1; Nov 5 v2; HPCA 2027 accepted per author notice) | 在含 Recurrent Linear Attention 的 Hybrid LM 中对 Tree 状态递归作 **Factorization**，GPU 并行验证所有节点、只重建 Accepted State，免去每节点完整状态 Snapshot；集成 SGLang 与跨请求验证预算。作者报告 Tree-Verify Kernel 3.4–7.7×、Offline Decode vs AR 最高 4.72×、Online Agent TPOT 改善，**不可把 Kernel 比率当线上加速**。**KEEP_PREPRINT_EVIDENCED / HYBRID_MODEL_ONLY / STATE_RECONSTRUCTION / NOT_REPRODUCED**。 |
 
-### Serving Control & State Management (22)
+### Serving Control & State Management (25)
 
 动态草稿与验证预算、状态提交与驻留、并发和分布式 Serving。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [CurveK: Throughput-Curve Estimation for Batched Speculative Decoding](https://arxiv.org/abs/2612.05252v1) | arXiv 2026 (preprint) | 逐请求 accepted-depth EWMA，全接受截尾用 k+1 启发式，先截断再聚合后选择批共享 K；支持 K0 后周期探测。vLLM A100/H20 8B/70B 对照；8B 平均较 OTF/TurboSpec +8.5%/+9.9%，混合流紧 SLO 达标≥90%至10 req/s（与 BanditSpec 并列）。成本预标定，不是逐请求物理预算。[Code](https://github.com/Alibaba-VELLDEPTH/CurveK) |
+| 2026 | [HeadStart: Verifier-Guided Parallel Drafting for Speculative Decoding](https://arxiv.org/abs/2612.06227v1) | arXiv 2026 (preprint) | 中间 verifier tap 预测 correction/bonus outcome，低秩补偿 late context，第二 stream 打包候选续写并匹配复用。单 H200 batch1 greedy，paired DFlash/DSpark 1.03–1.11×，verifier contention +4.6%；需训练 probe/adapter，DSpark Markov head 仍在 verdict 后。 |
+| 2026 | [Parallel-Parallel Speculative Decoding (PaPaSpec)](https://arxiv.org/abs/2611.37439v1) | arXiv 2026 (preprint) | Prefix/depth-causal latent conditioning 与循环 draft layers，SSD cache 提前草拟；并发采用 anchor-free placeholder + correction head。双 H100 对单 H100 D-PACE，Qwen3-8B greedy 5.98× vs5.08× AR；vLLM Gemma4 c1–16 +1.7–11.1%，c32负收益。CPU AMX offload +3.1%。 |
 | 2026 | [DiffSpec: Accelerating Long Sequence Generation with Differential Speculative Decoding](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap547.html) | SC26 | 按位置收益选择草稿 KV 与树结构，在引擎中结合缓存驻留和拓扑感知验证。原论文在 4×H100、最长 128K 上评测；[HUST Ascend 移植](https://github.com/vLLM-HUST/vllm-ascend-hust-diffspec) 有独立的版本与上线边界。 |
 | 2026 | [SpecSearch: Towards Hardware-Aware Efficient Speculative Decoding](https://arxiv.org/abs/2611.22296) | arXiv 2026 (preprint) | 结合硬件/Workload Profiling 与 Token Acceptance 预测，在线选择 Draft 方法、Draft 长度及精度，解决 SpecDec 在高并发或短输出时变成负优化的问题；作者跨 RTX5090/H100/L40/MI300X 报告不同校准条件下的吞吐收益。**适配参数选择，不代表新 Draft Model**。（KEEP_PREPRINT_EVIDENCED; REAL_GPU; HARDWARE_AWARE） |
 | 2025 | [AdaSpec: Adaptive Speculative Decoding for Fast, SLO-Aware Large Language Model Serving](https://github.com/cerebellumking/AdaSpec) | SoCC 2025 | 在线感知请求负载与设备环境，动态改变 Draft/Verify 策略，在多 SLO 工作负载下控制投机成本。 |
@@ -191,3 +201,11 @@ Candidate Tree、并行候选和 Target Verification 效率。
 | 2026 | [Step-dLLM: Adaptive Step-aware Sparse Attention for Efficient Diffusion LLM Inference](https://arxiv.org/abs/2611.01320) | arXiv 2026 | **Denoising Step Anchor Refresh + Head-adaptive Sparse Budget + IO-aware Triton Block Sparse Attention**；适应 Diffusion LM 跨 Step 的局部 Attention 稳定性，不能套用 AR KV Cache。作者摘要报告 **LLaDA1.5/Dream7B-Instruct** 上无需重新训练，LLaDA1.5 **8K/256 Steps/90% Sparsity 相对 Dense FlashAttention 2.78× E2E**；**原 HTML Full Evaluation 当前无法稳定访问，具体 GPU/Variance/全任务 Quality 尚未逐项审计，因此只能是早期候选，不是 Verified Serving Speedup**。**KEEP_PREPRINT_EXPLORE / ABSTRACT_LEVEL_METRIC / NO_INDEPENDENT_REPRO**。 |
 
 *Paper links, venue, and mechanism notes are preserved from the prior curation. Inline HOLD/KEEP labels are review notes, not G0–G5 acceptance verdicts. Reported speedups are not independently reproduced.*
+
+## Reading queue
+
+Recent abstracts worth following; not included in the reviewed paper counts.
+
+- [Spancast](https://arxiv.org/abs/2612.05048) — native non-Transformer draft architecture and masked parallel tree decoding for code.
+- [Bi-SSD](https://arxiv.org/abs/2612.05672) — verifier-aligned block/MLP-channel draft subnets, training-free self-speculation.
+- [LOON](https://arxiv.org/abs/2612.05572) — cross-round self-speculative execution for looped models on mobile NPUs; different hardware and model regime from Ascend serving.
