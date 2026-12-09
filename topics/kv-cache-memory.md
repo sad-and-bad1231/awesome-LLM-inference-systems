@@ -152,7 +152,7 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 |---|---|---|---|
 | 2025 | [Cache-Craft: Managing Chunk-Caches for Efficient Retrieval-Augmented Generation](https://doi.org/10.1145/3725273) | PACMMOD 2025 | 跨 RAG Query 复用非连续 Chunk KV，按位置与依赖修正少量重计算，结合 Cache Admission/Eviction 控制质量。 |
 | 2025 | [CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion](https://doi.org/10.1145/3689031.3696098) | EuroSys 2025 | 支持非连续知识块 KV 复用，降低 RAG 请求的 Prefill 重计算。（KEEP_FOUNDATIONAL） |
-| 2025 | [DepCache: A KV Cache Management Framework for GraphRAG with Dependency Attention](https://doi.org/10.1145/3769778) | PACMMOD 2025 | 按 GraphRAG 依赖掩码拆解可复用计算，用 RoPE 重编码与前缀树组织；作者报告需微调以缓解依赖注意力造成的质量退化，不是标准稠密 RAG 等价复用。[作者报告 pp. 8–15](https://drive.google.com/file/d/1Yabt8VeWsED_OKSEL7OCR6LrRSQcom9s/edit) · [代码](https://github.com/Sanzo00/DepCache)；未核对 ACM 定稿全文。 |
+| 2025 | [DepCache: A KV Cache Management Framework for GraphRAG with Dependency Attention](https://doi.org/10.1145/3769778) | PACMMOD 2025 | GraphRAG 用祖先依赖掩码、位置重编码和压缩前缀树组织部分复用。[正式全文 §6.5](https://dl.acm.org/doi/pdf/10.1145/3769778) 单独去掉微调时，三数据集准确率下降 17.8%／10.2%／6.3%；不是标准稠密 RAG 等价复用。[制品](https://github.com/Sanzo00/DepCache)。 |
 | 2026 | [AdaCache: Adaptive Caching and Context Augmentation for Efficient LLM Serving](https://iclr.cc/virtual/2026/poster/10010915) | ICLR 2026 | RAG 中区分精确前缀、软匹配与独立块回退，选择性重算；自适应检索深度另改实际输入。图 5 是组合方案对 CacheBlend，图 6 才将检索策略加到不同缓存基线；不能把全部收益归给 KV 复用或推成等价输出。[作者定稿](https://openreview.net/pdf?id=Bmvx8ybDzo) |
 | 2026 | [AdapShot: Adaptive Many-Shot In-Context Learning with Semantic-Aware KV Cache Reuse](https://aclanthology.org/2026.acl-long.1990/) | ACL 2026 | 按输出熵调整 ICL shots 并做语义/位置对齐和 RoPE 重编码；作者在 8×910B2 评估，选取 shots 本身改变了上下文，质量数字不是任意前缀语义等价。 |
 | 2026 | [CacheSlide: Unlocking Cross Position-Aware KV Cache Reuse for Accelerating LLM Serving](https://www.usenix.org/conference/fast26/presentation/liu-yang) | FAST 2026 | 用 Chunk Positional Encoding 保留重定位片段的相对位置。[FAST 全文 §5.1/图 10](https://www.usenix.org/system/files/fast26-liu-yang.pdf) 在 vLLM 0.8.5/A100 上比较；CoPE 需要 LoRA 继续预训练，基线保留原生 RoPE/ALiBi，不是相同权重的无损换缓存。 |
@@ -421,7 +421,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 | 2024 | [vTensor: Flexible Virtual Tensor Management for Efficient LLM Serving](https://arxiv.org/abs/2407.15309) | arXiv 2024 (preprint) | 基于 GPU 虚拟内存管理把张量抽象为可动态映射的 vTensor：计算与显存整理解耦，按需扩展或回收物理页以消除分页碎片，并用 CPU-GPU 异构路径维护映射表；作者报告较 vLLM 平均 1.86× 提速、多轮对话最高 2.42×。 |
 | 2025 | [DiffKV: Differentiated Memory Management for Large Language Models with Parallel KV Compaction](https://doi.org/10.1145/3731569.3764810) | SOSP 2025 | 按 KV 类型、Head 与 Token 非均匀分配缓存预算，并行压缩和布局整理减少 Cache Compaction 关键路径。 |
 | 2025 | [Jenga: Effective Memory Management for Serving LLM with Heterogeneity](https://doi.org/10.1145/3731569.3764823) | SOSP 2025 | 统一管理 Hybrid LLM 的异构推理状态及跨请求缓存驻留，适配 Attention/SSM 等不同内存需求。 |
-| 2026 | [ConServe: Contiguity-Preserving Memory Management for Multi-Turn LLM Serving](https://doi.org/10.1109/ISCA66397.2026.00075) | ISCA 2026 | 按会话讨论多轮 KV 的连续性及动态增长；保留 ISCA 原始题录，暂不写论文全文未核实的 CUDA ABI 或性能比较。 |
+| 2026 | [ConServe: Contiguity-Preserving Memory Management for Multi-Turn LLM Serving](https://doi.org/10.1109/ISCA66397.2026.00075) | ISCA 2026 | [IEEE 摘要](https://ieeexplore.ieee.org/document/11617719/) 描述每会话一个连续虚拟区间、物理页按需映射与 lazy remap；不是 GPU 上物理连续内存。正式图表与完整对照尚未取得，不引倍率。 |
 | 2026 | [ELORA: Efficient LoRA and KV Cache Management for Multi-LoRA LLM Serving](https://2026.hpca-conf.org/details/hpca-2026-main-conference/13/ELORA-Efficient-LoRA-and-KV-Cache-Management-for-Multi-LoRA-LLM-Serving) | HPCA 2026 | 统一缓存管理器协调 LoRA Adapter 与 KV 驻留及替换。 |
 
 #### A2 Fit other data and stage device reads
@@ -433,6 +433,6 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 | 2025 | [Oneiros: KV Cache Optimization through Parameter Remapping for Multi-tenant LLM Serving](https://doi.org/10.1145/3772052.3772215) | SoCC 2025 | 借助 GH200 相干路径将部分静态模型参数映射到主机，让活跃 KV 留在设备；不属于动态 KV 换入换出，收益依赖互联和共置负载。 |
 | 2026 | [Accelerating LLM Inference Throughput via Asynchronous KV Cache Prefetching](https://doi.org/10.1609/aaai.v40i25.39224) | AAAI 2026 (full paper) | Hopper device-only 异步预取将 HBM 中的历史 KV block 提前搬入 L2，重叠 attention 计算；不是 CPU/SSD 恢复。论文 H20 对比具体 kernel 与 batch/liveness 组合，L2 溢出边界仍需检查。 |
 
-**Adjacent visual state:** [VLMCache](../reviews/KV_RUNTIME_EVIDENCE_FOLLOWUP_20261209.md#publication-and-scope) has a public implementation that reuses visual embeddings, not per-layer text KV pages.
+**Adjacent visual state:** [VLMCache](../reviews/KV_RUNTIME_EVIDENCE_FOLLOWUP_20261209.md#publication-and-scope) describes composite visual embeddings and LLM background KV in the paper. The checked public Qwen path confirms visual-embedding reuse, not the paper’s full prefix injection; this is distinct from text APC.
 
 **Cross-topic boundary:** [Stream2LLM](runtime-scheduling.md) handles arriving inputs and incremental-prefill decisions. [BidKV](runtime-scheduling.md) ranks active requests under KV pressure, not cached-prefix eviction or pool routing.
