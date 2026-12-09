@@ -4,19 +4,19 @@
 
 Eight technical topics connect principles, upstream implementations, engineering developments, industry practice and research literature. Each publication has one primary home; cross-links are encouraged.
 
-The research inventory contains **979 source-curated papers across 44 engineering directions**, plus 30 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
+The research inventory contains **977 source-curated papers across 44 engineering directions**, plus 30 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
 | Mechanism | Canonical entries | Sub-groups | Scope |
 |---|---:|---:|---|
 | [Kernels & Compilers](kernels-compilers.md) | 137 | 6 | Attention, GEMM, fusion, DSLs, kernel agents and upstream implementations |
-| [KV Cache & Context Memory](kv-cache-memory.md) | 181 | 6 | Reuse, eviction, compression, offloading and distributed KV state. |
+| [KV Cache & Context Memory](kv-cache-memory.md) | 180 | 6 | Reuse, eviction, compression, offloading and distributed KV state. |
 | [Decoding Acceleration](decoding-acceleration.md) | 104 | 5 | Speculative, blockwise and parallel generation |
 | [Quantization & Compression](quantization-compression.md) | 53 | 6 | Low-bit representation with executable system gains |
 | [MoE & Sparse Execution](moe-sparse-execution.md) | 91 | 4 | Expert movement, conditional computation and sparse attention |
-| [Runtime & Scheduling](runtime-scheduling.md) | 167 | 6 | Batching, routing, SLO, fairness and request-level control |
+| [Runtime & Scheduling](runtime-scheduling.md) | 166 | 6 | Batching, routing, SLO, fairness and request-level control |
 | [Distributed & Disaggregated Serving](distributed-serving.md) | 146 | 5 | Parallelism, multi-node orchestration, memory/compute disaggregation |
 | [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 100 | 6 | Validated models, traces, benchmarks and production diagnosis |
-| **Total** | **979** | **44** | |
+| **Total** | **977** | **44** | |
 
 ## Classification boundaries
 

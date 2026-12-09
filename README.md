@@ -2,7 +2,7 @@
 
 A curated, engineering-first map of LLM inference systems: principles, research literature, upstream implementations, industrial systems and emerging execution paradigms.
 
-**979 source-curated papers** across eight technical topics, with 30 historical foundations and dedicated surveys in their topic homes. Selection indicates reading and research value, not independent performance reproduction.
+**977 source-curated papers** across eight technical topics, with 30 historical foundations and dedicated surveys in their topic homes. Selection indicates reading and research value, not independent performance reproduction.
 
 ## Surveys — start here
 
