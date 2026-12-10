@@ -342,7 +342,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 | 2026 | [SAGE: A Dataflow-Native Framework for Modular, Controllable, and Transparent LLM-Augmented Reasoning](https://proceedings.mlr.press/v306/liu26co.html) | ICML 2026 | **[problem]** 检索、生成、存储和工具以 RPC 各自扩容时，下游堵塞会沿 Agent 工作流放大尾延迟。<br>**[gap]** 每段只调自己的吞吐和队列，无法统一控制入口并看到等待由哪个算子造成。<br>**[approach]** SAGE 将声明式工作流编成带有界队列和背压的执行计划，在共同控制面做 admission 和 operator 级观测。<br>**[evidence]** [正式稿 PDF](https://raw.githubusercontent.com/mlresearch/v306/main/assets/liu26co/liu26co.pdf) §5.5 Fig. 6 在多工作流争用中错峰 admission 对同时启动将 P99 从 77 s 降至 33 s，吞吐从 43.6 降至 30.7 tasks/s。<br>**[takeaway]** 降低利用率换尾延迟不是免费加速；这是工作流执行而非 vLLM token scheduler 的实验。 |
 | 2026 | [TensorHub: Scalable and Elastic Weight Transfer for LLM RL Training](https://arxiv.org/abs/2604.09107) | SOSP 2026 (preprint Apr; UW–ByteDance Seed) | **[problem]** RL rollout 扩缩容或训练更新权重时，大批 rollout 同时拉同一份 tensor 会堵住 trainer 出口。<br>**[gap]** 固定 collective group 在节点弹性变化下协调重，所有副本直接拉 trainer 又易争用。<br>**[approach]** TensorHub 用全局引用目录和拓扑感知的流水 P2P 转发，让最先接收的 rollout 自己成为中继。<br>**[evidence]** §6 Fig. 7 在 8 GPU worker group 的单 shard 50 GB 微基准中为 2.2 s、22 GB/s，NCCL/UCX 分别为 18.8/18.1 GB/s。<br>**[takeaway]** 这里传的是 RL rollout 权重而非在线用户 KV，吞吐对比也不是训练或 rollout 完成时间。 |
 
-### Heterogeneous & Edge (27)
+### Heterogeneous & Edge Serving (27)
 
 异构部署真正的边界在接口：谁生产什么精度和布局的状态、何时能交给下一阶段，以及显存或带宽不够时是否还有可接受的退路。
 
