@@ -36,7 +36,7 @@
 
 | Paper | Venue | Representative affiliations | Why it matters |
 |---|---|---|---|
-| [QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving](https://proceedings.mlsys.org/paper_files/paper/2025/hash/fbe2b2f74a2ece8070d8fb073717bda6-Abstract-Conference.html) | MLSys 2025 | MIT Han Lab · collaborators | QoQ 渐进量化与权重重排降低 W4A8 GEMM 的反量化开销；SmoothAttention 缓解 KV4 精度下降。 |
+| [QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving](https://proceedings.mlsys.org/paper_files/paper/2025/hash/fbe2b2f74a2ece8070d8fb073717bda6-Abstract-Conference.html) | MLSys 2025 | MIT Han Lab · collaborators | **[problem]** decode 同时读权重和 KV，两者都低位化后解量化可能变成 GPU 瓶颈。<br>**[gap]** 朴素 W4A4/低位 KV 会把时间移到低吞吐 CUDA cores，少读字节不等于更快。<br>**[approach]** QoQ 逐级量化和重排以降低 INT4→INT8 成本，SmoothAttention 缓解 KV4 误差，系统走 W4A8KV4。<br>**[evidence]** [全文](https://arxiv.org/html/2405.04532) §6.2/Fig. 15：L40S 的七模型较最快 TensorRT-LLM 配置最大批生成吞吐为 1.47–3.47×，固定批对照另见 Fig. 17。<br>**[takeaway]** 同一 KV4 核在不同 GPU 的瓶颈不同，需分别检查算子、匹配 batch 和容量上限。 |
 
 ## Research directions (6)
 
@@ -199,15 +199,25 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ### Lossless & Delta Compression (6)
 
-无损熵编码、权重流式解压与多模型 Delta。
+无损是对特定输入 checkpoint 的承诺；重建已量化权重不等于恢复原始 BF16。这里另保留共享基座的有损差分服务。
+
+#### 同一基座托管多个全量微调版本
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2025 | [DeltaZip: Efficient Serving of Multiple Full-Model-Tuned LLMs](https://doi.org/10.1145/3689031.3717468) | EuroSys 2025 | 使用权重 Delta 编码与服务端加载/切换设计支撑多个全量微调模型。 |
-| 2026 | [Approaching Shannon Bound with Lossless LLM Weight Compression](https://doi.org/10.1109/ISCA66397.2026.00024) | ISCA 2026 | 面向推理 GEMM Tile 的熵编码与在线无损解码，实测 Serving。 |
-| 2026 | [ENEC: A Lossless AI Model Compression Method Enabling Fast Inference on Ascend NPUs](https://arxiv.org/abs/2604.03298) | ISCA 2026 | 用块式定长编码、向量化整数变换与逐层流水解压逐位恢复权重。作者在 [单卡 910B2 Transformers 测试](https://arxiv.org/html/2604.03298v1#S6.SS3) 中，相对未压缩且部分权重卸载至 CPU 的基线，报告 Falcon-40B 的 TTFT、TPOT 分别最高改善 6.3×、4.9×；该对照不涵盖全驻留权重或在线 Serving 吞吐。 |
-| 2026 | [LILo: Harnessing the On-chip Accelerators in Intel CPUs for Compressed LLM Inference Acceleration](https://doi.org/10.1109/HPCA68181.2026.11408577) | HPCA 2026 | Intel IAA 无损权重解压与 AMX/AVX 推理计算重叠，并按 MoE 特征选择性压缩以减少超大模型存储卸载；作者公开了 Xeon IAA 实验 Artifact，复现依赖特定 CPU。 |
-| 2026 | [ZipServ: Fast and Memory-Efficient LLM Inference with Hardware-Aware Lossless Compression](https://doi.org/10.1145/3779212.3790250) | ASPLOS 2026 | 压缩态权重和 Tensor Core 友好解码协同，减少无损权重 I/O。 |
-| 2026 | [MINE: Entropy-coded Memory-efficient Inference for Large Language Models](https://arxiv.org/abs/2611.09424) | arXiv 2026 (preprint, Nov 6) | **dtANS-LLM** 让 Entropy-coded Weight 在 GPU 上 Fused Decode+MatVec，通过 per-tensor Auto-tune 平衡额外 Decode Compute 与 HBM Bytes；以 vLLM 插件集成。作者 **Llama3.1-8B-Instruct、RTX4060Ti/5090、单流 B=1** 测多个 Checkpoint/Format，基于 **2.1-bit EntQuant checkpoint** 报告相对最快指定基线 2.52×/1.48×；**Lossless 仅指对已量化权重的熵编码无损，不表示从 BF16 模型整体无损；Prefill 非目标**。**REAL_GPU / SINGLE_STREAM / MODEL_ALREADY_QUANTIZED / NOT_REPRODUCED**。（KEEP_STRICT） |
+| 2025 | [DeltaZip: Efficient Serving of Multiple Full-Model-Tuned LLMs](https://doi.org/10.1145/3689031.3717468) | EuroSys 2025 | **[problem]** 多种 full fine-tuned 模型同时服务时，各自驻留整套权重使换模和显存成为瓶颈。<br>**[gap]** LoRA 不是同一批 full-tuned checkpoint，逐模型装载又浪费相同基座。<br>**[approach]** 共享基座，用低位和稀疏编码压缩各 FMT 差值，同批计算多个版本。<br>**[evidence]** [EuroSys 全文](https://anakli.inf.ethz.ch/papers/deltazip.pdf) Fig. 11：13B、Poisson 到达率 0.5/1.0、Azure/uniform/Zipf 下的吞吐较选用 vLLM 基线高 2–12×，均匀高负载收益较小。<br>**[takeaway]** 这是有损 delta 的多模型服务问题，不是 bit-identical 权重 codec。 |
 
-*Paper links, venue, and mechanism notes are preserved from the prior curation. Inline HOLD/KEEP labels are review notes, not G0–G5 acceptance verdicts. Reported speedups are not independently reproduced.*
+#### 保持权重 bit pattern，解决压缩后怎么喂算子
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [Approaching Shannon Bound with Lossless LLM Weight Compression](https://doi.org/10.1109/ISCA66397.2026.00024) | ISCA 2026 | **[problem]** 浮点权重分布存在可压缩冗余，但 GPU 热路径先完全解压又写读一次 HBM。<br>**[gap]** 通用熵码不适合 GPU 按 tile 并行；独立解码会吃掉传输收益。<br>**[approach]** 分 tile 熵编码，利用流水把并行解码融合进 GEMM，不物化全权重。<br>**[evidence]** [全文](https://arxiv.org/html/2606.15789) Table II：4×A100/SGLang EP、Mixtral-176B、1024 上下文，最大 batch 20→95、吞吐 241→391 tok/s。<br>**[takeaway]** 这是同显存支持更大 batch 的收益，不是等 batch 每 token 计算快 1.6×。 |
+| 2026 | [ZipServ: Fast and Memory-Efficient LLM Inference with Hardware-Aware Lossless Compression](https://doi.org/10.1145/3779212.3790250) | ASPLOS 2026 | **[problem]** BF16 权重在 GPU decode 中占带宽，但未对齐的压缩流会把省下的流量换成分支与随机访存。<br>**[gap]** 通用压缩块不适配 Tensor Core 操作数和 decode 合并访存。<br>**[approach]** 把常见指数用按 tile 排列的多个 bitmap 编码，融合 GPU 权重重建与 GEMM。<br>**[evidence]** [全文](https://arxiv.org/html/2603.17435) Fig. 16 的 RTX 4090/L40S、batch 8/32 三组端到端配置平均吞吐为 vLLM 的 1.22×；Fig. 18 的 A100/H800 算子不总胜 cuBLAS。<br>**[takeaway]** 无损不保证更快，取决于带宽与解码开销的比值。 |
+| 2026 | [MINE: Entropy-coded Memory-efficient Inference for Large Language Models](https://arxiv.org/abs/2611.09424) | arXiv 2026 (preprint, Nov 6) | **[problem]** 量化权重分布仍可能偏斜，名义位宽低不等于接近熵界，也不保证小批性能。<br>**[gap]** 单一 codec 在不同 GPU 或 checkpoint 上难兼顾解码、压缩率和已有 kernel。<br>**[approach]** 将 dtANS-LLM 集成到 vLLM，按 GPU、checkpoint、显存预算选 codec/kernel，不划算时回退。<br>**[evidence]** [全文](https://arxiv.org/html/2611.09424) Fig. 3：Llama 3.1 8B EntQuant 2.1-bit、单流，4060 Ti/5090 稳态吞吐为该 checkpoint 最快基线的 2.52×/1.48×；5090 prefill 另有开销。<br>**[takeaway]** 无损指重建输入的已量化 checkpoint，不是恢复其原始 BF16，也不是线上多请求结论。 |
+
+#### 隐藏权重搬运或解压开销，而非改变数学精度
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [ENEC: A Lossless AI Model Compression Method Enabling Fast Inference on Ascend NPUs](https://arxiv.org/abs/2604.03298) | ISCA 2026 | **[problem]** CPU offload 推理中逐层搬权重的 CPU→NPU 流量可压过计算，同时不容许有损权重。<br>**[gap]** 通用 codec 吞吐低，串行解压又与实际计算争关键路径。<br>**[approach]** 按浮点分量无损编码，在 Ascend 上做并行解压并缩短 offload inference 的搬运。<br>**[evidence]** [ISCA 全文](https://arxiv.org/html/2604.03298) Fig. 10：Ascend 910B2/Transformers 的 CPU offload 对照中，Falcon-40B 最大 TTFT 6.3×、TPOT 4.9×；相对 HANS 分别 1.8×、1.7×。<br>**[takeaway]** 6.3× 是特定搬运瓶颈下的 TTFT，不是全驻留推理或在线吞吐。 |
+| 2026 | [LILo: Harnessing the On-chip Accelerators in Intel CPUs for Compressed LLM Inference Acceleration](https://doi.org/10.1109/HPCA68181.2026.11408577) | HPCA 2026 | [full-text pending] [HPCA 记录](https://2026.hpca-conf.org/details/hpca-2026-main-conference/54/LILo-Harnessing-the-On-chip-Accelerators-in-Intel-CPUs-for-Compressed-LLM-Inference-)描述 IAA、AVX 和 AMX 的协作；[作者实验仓](https://github.com/ece-fast-lab/HPCA-2026-LILo)可查，出版社正文未取到，不写未核验的性能倍数。 |
