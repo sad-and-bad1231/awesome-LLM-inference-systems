@@ -203,7 +203,7 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 
 #### C1 Size the retained working set
 
-读这些方案先问三件事：**删了还能不能取回**（H2O 永久逐出，ArkVale／FlexiCache 保留外部副本）；**何时决定保留什么**（SnapKV 在 Prefill 尾部、BeaconKV 在 Decode 中、WG-KV 在写入前）；**匹配的是预算、质量，还是 batch**（例如 BeaconKV 的等预算质量比较和对 Full KV 的峰值吞吐不是同一组）。EVICPRESS 优化的是冷前缀恢复，和活跃 Decode KV 的回收不同，部署可再看 [Offload & Hierarchy](#offload--hierarchy-30)。
+读这些方案先问三件事：**删了还能不能取回**（H2O 永久逐出，ArkVale／FlexiCache 保留外部副本）；**何时决定保留什么**（SnapKV 在 Prefill 尾部、BeaconKV 在 Decode 中、WG-KV 在写入前）；**匹配的是预算、质量，还是 batch**（例如 BeaconKV 的等预算质量比较和对 Full KV 的峰值吞吐不是同一组）。EVICPRESS 优化的是冷前缀恢复，和活跃 Decode KV 的回收不同，部署可再看 [Offloading & Tiered Storage](#offloading--tiered-storage-30)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
