@@ -87,6 +87,20 @@ No crawler, JSONL store, generated views, CI publication pipeline, deep research
 
 If removing a row for editorial scope, preserve the primary proceedings source and precise reason in `reviews/`; do not delete the historical reading signal. If retaining a paper with changed models/semantics, record the non-equivalence and task/hardware boundaries. See the [2026-11-05 complete adjacent-scope triage](reviews/ADJACENT_FULL_SCOPE_REVIEW_20261105.md); this 75-row pass includes explicit `INDEXED_SOURCE` caveats and **does not** claim independent reproduction.
 
+## Seven-question full-text review
+
+Read the paper itself before marking its card complete. Pin the final version when available; otherwise pin the author manuscript version and distinguish it from published metadata. Read the problem setup and relevant prior work, the method, the comparison, and the limitations or appendix that constrain that comparison. A title, abstract, secondary summary, earlier catalog row, or unavailable PDF is not a completed review.
+
+Use five sentences next to the canonical paper entry, in this order:
+
+1. **Context + problem (Q1–2).** In what workload and execution setting does which bottleneck or failure occur?
+2. **Why it matters + why prior work falls short (Q3).** Name the relevant baseline and the assumption or cost it misses, not just that it is slower.
+3. **Key idea + concrete design (Q4–5).** Explain what changes and where in the system, including the state or correctness contract when it matters.
+4. **Experiment and result (Q6).** Give a concrete matched comparison with metric and conditions, link to the table, figure or section, and disclose when the paper does not supply the decisive control.
+5. **Takeaway (Q7).** Say what transfers, what does not, or the next control that would settle the claim.
+
+Use the tighter problem group to make papers comparable, not to copy the same opening into every card. Separate a measured result from an author estimate, simulation, or our inference. Leave unread or abstract-only entries visibly short, and track progress separately from catalog totals. Do not create a second canonical bibliography entry.
+
 ## Offline repository integrity check
 
 Before submitting any Markdown curation PR, run:
