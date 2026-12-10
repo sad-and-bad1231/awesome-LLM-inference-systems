@@ -10,7 +10,9 @@ Choose a project by the **execution boundary** you want to understand: token-ste
 
 The later research-lab sections index source-producing teams and collaborations, **not 22 additional canonical papers or 22 verified independent laboratories**. Inclusion requires a concrete inference-systems paper, upstream artifact, maintainer contribution or first-party technical report. Company and university credit must be checked per project; dated discovery notes are not claims of active maintenance or reproduced performance.
 
-[Jump to research labs](#research-labs-and-source-linked-systems-signals) · [Company profiles](../organizations/README.md) · [Paper mechanisms](../topics/README.md)
+[Current project categories](#open-source-systems--grouped-by-execution-boundary) · [Research-source roles](#research-source-directory--stable-roles) · [Dated evidence](#october-2026-labindustry-research-cross-check) · [Company profiles](../organizations/README.md) · [Paper mechanisms](../topics/README.md)
+
+Use the project categories for current upstream entry points and the dated sections for why an entry was included. When a project's scope changes, update its stable category row; keep the dated receipt as history rather than replacing it with a live compatibility claim.
 
 ## Attention and fusion engineering paths
 
