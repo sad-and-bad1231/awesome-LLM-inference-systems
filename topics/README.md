@@ -6,16 +6,16 @@ Eight technical topics connect principles, upstream implementations, engineering
 
 The research inventory contains **977 source-curated papers across 44 engineering directions**, plus 30 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
-| Mechanism | Canonical entries | Sub-groups | Scope |
+| Mechanism | Canonical entries | Sub-groups | Start with this question |
 |---|---:|---:|---|
-| [Kernels & Compilers](kernels-compilers.md) | 137 | 6 | Attention, GEMM, fusion, DSLs, kernel agents and upstream implementations |
-| [KV Cache & Context Memory](kv-cache-memory.md) | 180 | 6 | Reuse, eviction, compression, offloading and distributed KV state. |
-| [Decoding Acceleration](decoding-acceleration.md) | 104 | 5 | Speculative, blockwise and parallel generation |
-| [Quantization & Compression](quantization-compression.md) | 53 | 6 | Low-bit representation with executable system gains |
-| [MoE & Sparse Execution](moe-sparse-execution.md) | 91 | 4 | Expert movement, conditional computation and sparse attention |
-| [Runtime & Scheduling](runtime-scheduling.md) | 166 | 6 | Batching, routing, SLO, fairness and request-level control |
-| [Distributed & Disaggregated Serving](distributed-serving.md) | 146 | 5 | Parallelism, multi-node orchestration, memory/compute disaggregation |
-| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 100 | 6 | Validated models, traces, benchmarks and production diagnosis |
+| [Kernels & Compilers](kernels-compilers.md) | 137 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
+| [KV Cache & Context Memory](kv-cache-memory.md) | 180 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
+| [Decoding Acceleration](decoding-acceleration.md) | 104 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
+| [Quantization & Compression](quantization-compression.md) | 53 | 6 | Does a smaller format reduce bytes, or also change arithmetic? [Follow the backend contract](quantization-compression.md#open-source-ecosystem). |
+| [MoE & Sparse Execution](moe-sparse-execution.md) | 91 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Start with the measurement recipe](moe-sparse-execution.md#a-measurement-recipe-for-unfamiliar-moe-bottlenecks). |
+| [Runtime & Scheduling](runtime-scheduling.md) | 166 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
+| [Distributed & Disaggregated Serving](distributed-serving.md) | 146 | 5 | Which phase owns the state, and who pays for moving it? [Follow the production topology](distributed-serving.md#deepseek-production-topology-parallelism-traffic-and-fleet-lifecycle). |
+| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 100 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
 | **Total** | **977** | **44** | |
 
 ## Classification boundaries
@@ -36,6 +36,11 @@ Hybrid systems may span multiple rows; keep **one full paper entry** under the d
 
 ## How to use this index
 
-Start with the bottleneck and execution model, then follow upstream code and representative literature. Treat benchmark results as author-reported unless reproduced explicitly. Submit changes under the [curation policy](../CURATION.md) and [review rules](../STRICT_REVIEW.md).
+Read a topic in three passes:
+1. **Mechanism:** start with the question above and its execution path; identify what work or state changes and where it is on the critical path.
+2. **Implementation:** follow the upstream docs and a pinned source path before reading an applicable industry case. Separate source availability, release support, device results and production disclosure.
+3. **Evidence:** open the problem group that matches your bottleneck, then check the paper's baseline, workload, hardware, metric and limits. Treat results as author-reported unless independently reproduced.
+
+When editing a topic, preserve the canonical paper home and existing heading anchors. Put stable mechanics and runnable source entry points in the topic; keep dated audits and access-gap receipts in [reviews](../reviews/README.md). Check catalog structure with the process in [CURATION.md](../CURATION.md); a passing catalog check does not prove scientific claims.
 
 [Review receipts and historical inventory](../reviews/README.md).
