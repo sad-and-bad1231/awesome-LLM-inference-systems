@@ -8,7 +8,28 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ## Open-source ecosystem
 
-**Upstream references:** [vLLM bench](https://docs.vllm.ai/en/latest/cli/bench/) · [SGLang benchmark guide](https://docs.sglang.io/docs/developer_guide/bench_serving) · [MLPerf Inference](https://mlcommons.org/benchmarks/inference-datacenter/).
+### 从压测的到达过程读起
+
+- **vLLM：配置的速率不等于打到 server 的速率。** [接口](https://docs.vllm.ai/en/latest/cli/bench/serve/)与[主线压测代码](https://github.com/vllm-project/vllm/blob/d4167fa44dcdf9d5ff0fb202b9aa8833172f1d92/vllm/benchmarks/serve.py#L455)区分无限速 burst、有限速率的随机间隔（burstiness=1 为指数间隔）、trace self-timed；`--max-concurrency` 又能限制 client in-flight。一次测试至少报告计划到达率、实发率、完成率和失败数。用 `--goodput` 显式写 TTFT/TPOT/E2EL 门槛，不把 request goodput 当 output tok/s 或逐 gap 全通过。
+- **SGLang：基线、回放、profile 是三种运行。** [版本固定的指南](https://github.com/sgl-project/sglang/blob/7b45c744300d009291840da94a548e95303474b0/docs/docs/developer_guide/bench_serving.mdx)和[压测代码](https://github.com/sgl-project/sglang/blob/7b45c744300d009291840da94a548e95303474b0/python/sglang/benchmark/serving.py)区分 random/ShareGPT 请求长度、client 并发门槛和基于 Mooncake 的到达过程；profile 另开窗口，用无 profile 的同负载运行报服务数值。vLLM [OpenAI completions 客户端](https://github.com/vllm-project/vllm/blob/d4167fa44dcdf9d5ff0fb202b9aa8833172f1d92/vllm/benchmarks/lib/endpoint_request_func.py#L279-L303)却是对收到的带 `choices` 的流事件打时间戳：当事件合并多个 token，client inter-chunk gap 不等于 engine 每 token 的时间。需要两者时分别保留字段、服务事件和统计口径。
+- **MLPerf：区分 scenario、合规指标和目标部署。** [LoadGen](https://github.com/mlcommons/inference/blob/master/loadgen/README.md)的 Offline/Server 是不同的到达和指标设定；[规则](https://github.com/mlcommons/inference_policies/blob/master/inference_rules.adoc)还约束准确率和有效运行。比较官方结果要固定版本、模型/质量档、division、scenario 和系统规模；Server 的随机到达不能代替你的 trace 或用户会话模型。
+
+### Trace 要保留哪一种因果关系？
+
+| 输入与回放 | 能保留 | 不能据此推出 |
+|---|---|---|
+| [BurstGPT 请求日志](https://github.com/HPMLL/BurstGPT/blob/main/README.md) | 到达时间、请求和响应长度、状态等生产分布，用于外生波动 | 原始 prompt、prefix identity、逐轮依赖；相同长度不代表相同 KV |
+| [Mooncake FAST’25](https://github.com/kvcache-ai/Mooncake/blob/main/FAST25-release/README.md) + [GuideLLM Mooncake 模式](https://vllm-project.github.io/guidellm/stable/guides/trace_replay/) | 固定到达偏移、长度与共享的重映射 prefix block ID；记录粒度 512 token | GuideLLM 每行是独立请求，即使文件名含 tool/agent；hash 相同不证明目标引擎一定命中或做到相同 TP/设备 KV layout |
+| GuideLLM 支持的多轮格式 + `schedule_turn` | 有 session/先后关系及时间的输入，可按 predecessor 完成后重放观测的空闲间隔，或按原时间且不早于 predecessor 完成 | 没有 duration 时无法还原完成后 think time；固定回复 token 也不等于重新执行工具或保证任务成功 |
+| [TraceLab cache accounting](https://github.com/uw-syfi/TraceLab/blob/main/docs/prompt_cache_accounting.md) 与 [FreeInference §7](https://arxiv.org/html/2612.11778v1) | 前者让人核对各提供方已缓存和新增 token 的口径；后者区分 benchmark agent 与真实人驱动会话的长间隔与上下文增长 | `prefix_tokens` 单个计数不构造每段共享身份；FreeInference Fig. 10 的 15 分钟成本最低是该定价假设下的建模，不是测出来的 GPU/NPU 统一 TTL |
+
+**最小反例。** 原 trace 第 1 轮 0 ms 发出、100 ms 完成，第 2 轮 300 ms 发出。目标端第 1 轮若变成 360 ms，独立请求的固定到达仍在 300 ms 发送；有依赖的 `timestamp` 最早 360 ms，`idle_gap` 则在 560 ms。三者对 queueing、活跃会话数和 warm KV 的压力不同；要先说明要复现什么才有资格比较。
+
+### 把 client、engine 与设备日志对齐
+
+1. **固定输入与负载。** 写明 trace 来源版本/采样区间，以及输入/输出长度、tokenizer、prefix 重用和冷暖策略；注明闭环并发或开环到达、实际发出和失败/取消，单独测隔离负载及逼近 SLO 的负载。
+2. **分清时间边界。** client 报 TTFT/inter-chunk gap/端到端与联合 SLO goodput；engine 保留排队、prefill、decode、KV transfer、preemption 与 draft/verify；如果是 Agent，再报每会话完成时间/质量，不用生成 TPS 代替完成率。对不同进程用关联 ID 和可对齐的时钟边界，不直接把独立 rank 的 kernel 时长相加。
+3. **Ascend 先写实际路径，再看设备归因。** [CANN 9.1 `msprof`](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/devaids/Profiling/atlasprofiling_16_0010.html)可采任务与设备 profile；同轮记录 CANN/driver、engine/plugin pin、型号、TP/EP、选中的 attention/runtime、ACLGraph 模式、shape 与 capture/warmup、KV 格式及 connector。把 host enqueue、device timeline、collective 和空档对上具体 step，单独核验 profiler 是否扰动。
 
 ## Industry practice & engineering developments
 
@@ -16,7 +37,7 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 **DeepSeek Ascend (Nov 28 / Dec 1):** [offline sweep and Pareto methodology](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/examples/README.md) separates non-cached prefill throughput/latency from decode throughput/per-user speed (950: 8 NPU prefill / 64 NPU decode). [Batch-invariance test](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/tests/models/test_batch_invariant.py) compares the same prompts singly and in batches; deterministic sampling additionally requires fixed sequence seeds and disabled variable-length MTP. The [December 1 production report](https://original.ifeng.com/c/8yVWc84vTIv) reports 97.20% average input-cache hits, so cached input TPS and uncached prefill TPS must not be interpreted as the same device compute rate. [Release scope](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28).
 
-Follow the benchmark guides above and the [research community directory](../communities/README.md) for methodology, workloads, profiling and real-system evidence. Use the [review rules](../STRICT_REVIEW.md) when comparing claims.
+**证据顺序。** 先用公开配方重建 shape、parallelism 和 oracle；再用实时 trace 或固定 SLO 对比；最后才用离线 sweep 或仿真解释现象。MiniMax 的跨 rank what-if 与 DeepSeek 的 offline Pareto 都是分析方法，不是另一套 benchmark result。可按[核验规则](../STRICT_REVIEW.md)复查数据来源。
 
 ## Foundations
 
@@ -32,8 +53,8 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-23) | 22 | Benchmark 定义、真实 Trace、Agent/多模态负载。 |
-| [Performance & Efficiency Studies](#performance--efficiency-studies-28) | 27 | 端到端吞吐、尾延迟、能耗以及优化技术的独立评估。 |
+| [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-23) | 23 | Benchmark 定义、真实 Trace、Agent/多模态负载。 |
+| [Performance & Efficiency Studies](#performance--efficiency-studies-28) | 28 | 端到端吞吐、尾延迟、能耗以及优化技术的独立评估。 |
 | [Profiling & Diagnosis](#profiling--diagnosis-7) | 7 | 性能分析器、Tracing、可观测性和异常定位。 |
 | [Models & Simulators](#models--simulators-17) | 17 | 性能建模、容量估计、仿真和边界分析。 |
 | [Correctness & Reliability](#correctness--reliability-15) | 15 | 输出一致性、运行时 Bug、可靠性及数值语义检查。 |
