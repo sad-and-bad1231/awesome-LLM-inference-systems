@@ -1,32 +1,17 @@
 # Anyscale / Ray Serve
 
-A cloud operator and major contributor to the open **Ray Serve** ecosystem. The inference value is **multi-replica control-plane and engine orchestration**, rather than inventing vLLM/SGLang kernel implementations.
-
 [← Organizations](README.md)
 
-## First-party and community code
+Anyscale operates a cloud platform and maintains [deployment recipes](https://github.com/anyscale/ai-infra-cookbook). [Ray Serve LLM](https://github.com/ray-project/ray/blob/c2fc392e13b39fa880e787f2a3dc968dab94c496/doc/source/serve/llm/index.md) is a community project. Its control-plane decision is **which engine replica gets the request**; vLLM or SGLang still owns token scheduling and kernel selection within that replica.
 
-| Artifact | Executed mechanism | Attribution and limits |
+## Follow one request
+
+| Decision | Source | What actually happens |
 |---|---|---|
-| [Ray Serve LLM](https://github.com/ray-project/ray/blob/master/doc/source/serve/llm/index.md) | Multi-node/multi-model serving, autoscaling, load balancing, TP/PP/EP, P/D disaggregation, prefix-aware routing, multi-LoRA serving and engine-agnostic vLLM/SGLang adapters. | **Ray open-source project**, not wholly Anyscale-owned code; supports distributed serving above engines. Backend version and compatibility must be pinned. |
-| [Anyscale AI Infra Cookbook](https://github.com/anyscale/ai-infra-cookbook) | Runnable online-service examples: multi-node SGLang TP×PP, vLLM wide-EP gang restart, model-load acceleration and multiple deployment patterns. | Example recipes and author benchmarks, not published claims of universal fleet performance. |
-| [Ray Serve LLM benchmarks](https://github.com/ray-project/ray/blob/master/doc/source/serve/llm/benchmarks.md) | Differentiates orchestration overhead, router policy, replica startup and real TTFT/TPOT measurements. | Benchmark snapshots vary by software/hardware; do not compare deployment patterns without equal SLO and load. |
+| Infer locality, or observe it? | [Text-affinity router](https://github.com/ray-project/ray/blob/c2fc392e13b39fa880e787f2a3dc968dab94c496/python/ray/llm/_internal/serve/routing_policies/prefix_aware/prefix_aware_router.py#L263-L299) · [KV-aware router](https://github.com/ray-project/ray/blob/c2fc392e13b39fa880e787f2a3dc968dab94c496/python/ray/llm/_internal/serve/routing_policies/kv_aware/kv_aware_router.py#L74-L143) · [configuration and session affinity](https://github.com/ray-project/ray/blob/c2fc392e13b39fa880e787f2a3dc968dab94c496/doc/source/serve/llm/user-guides/kv-aware-routing.md#use-session-pinning) | Text affinity matches prompt history and falls back to power-of-two choices under queue imbalance. The alpha KV-aware path instead uses vLLM block events and Dynamo’s in-process selection service to weigh uncached prefill and active token load. It requires direct streaming; without prompt token IDs it selects a random eligible replica. With session pinning, later turns can stay put even when a different replica scores better. |
+| Which replica owns the P/D handoff? | [Decode-side orchestration](https://github.com/ray-project/ray/blob/c2fc392e13b39fa880e787f2a3dc968dab94c496/python/ray/llm/_internal/serve/serving_patterns/prefill_decode/pd_server.py#L247-L342) | The decode server calls a remote prefill deployment; the connector determines whether a peer must be bound before dispatch and whether handoff can be concurrent. Forwarding the multiplexed adapter ID to prefill keeps both sides on the same model. A routing decision is not a completed KV transfer. |
+| What survives a failed MoE rank? | [Anyscale configuration](https://github.com/anyscale/ai-infra-cookbook/blob/98d1a18c02e02c0fd8f2e3fca870ad8eabbb9f0a/wide_ep_fault_tolerance/service.yaml#L21-L57) · [fault-recovery observations](https://github.com/anyscale/ai-infra-cookbook/blob/98d1a18c02e02c0fd8f2e3fca870ad8eabbb9f0a/wide_ep_fault_tolerance/README.md#fault-tolerance-demo) | The Phi-tiny-MoE example groups two data-parallel ranks, with 1–4 groups under autoscaling. A failed rank restarts its group; another live group can continue serving. The published exercise expects a transient error spike, not lossless recovery for in-flight requests. |
 
-## Inspectable execution architecture (Ray Serve LLM)
+## Reading the cold-start result
 
-The [Ray Serve LLM architecture](https://docs.ray.io/en/latest/serve/llm/architecture/overview.html) separates **OpenAI ingress / model routing**, **replica routing**, and an **LLMServer** deployment running an engine such as vLLM or SGLang. A Ray Serve deployment/replica is a cluster control-plane unit; an engine's token scheduler, KV block manager and CUDA/NPU kernels remain separate responsibilities.
-
-| Execution boundary | Source and specific decision to learn | Evidence caution |
-|---|---|---|
-| [Request routing](https://docs.ray.io/en/latest/serve/llm/architecture/routing-policies.html) | Distinguish `model_id`→deployment from per-deployment replica selection; default Power-of-Two Choices versus prefix-aware KV locality and queue/load constraints | Prefix affinity does not prove reused KV hits; version and engine/backend affect available policies |
-| [P/D disaggregation](https://docs.ray.io/en/latest/serve/llm/architecture/serving-patterns/prefill-decode.html) | Separate Prefill/Decode engine replicas and lifecycle, independent scaling and KV handoff | Transfer overhead, load mix, connector and engine versions determine gains |
-| [Data-parallel attention](https://docs.ray.io/en/latest/serve/llm/architecture/serving-patterns/data-parallel.html) | Coordinate Attention replicas with expert-parallel execution; rank synchronization is not the same as independent stateless replicas | Compare GPU/NPU topology, EP communication and synchronized Rank stalls |
-| [Engine interfaces](https://docs.ray.io/en/latest/serve/llm/architecture/overview.html) | `LLMEngine` protocol and deployment builders decouple topology/routing from underlying inference engine | Framework interface alone does not guarantee feature parity across vLLM/SGLang |
-
-**Suggested read:** trace ingress → replica router → `LLMServer` → engine scheduler → KV/Prefill/Decode events, then profile TTFT/TPOT/Goodput alongside request-route cache hit rate, queue depth, replica scaling and transfer time at fixed model/precision and version.
-
-## Engineering focus
-
-The reusable problem is **composing proven model engines into resilient services**: routing, cache affinity, admission, resource packing, scale-out and failure recovery. A GPU kernel speedup does not establish multi-tenant SLO or goodput at the Ray routing layer.
-
-**Status:** runnable open source and vendor-maintained examples; performance not independently reproduced in this bibliography.
+The [Ray benchmark page](https://github.com/ray-project/ray/blob/c2fc392e13b39fa880e787f2a3dc968dab94c496/doc/source/serve/llm/benchmarks.md) cites a 3.88× cold-start improvement for Qwen3-235B-A22B. The [underlying TP8 / 8×H100 comparison](https://github.com/anyscale/ray-serve-llm-perf-examples/blob/04ba8ab40727da4e10adce75b6a3777360582b6e/replica_initialization/README.md#hardware-configuration) starts from zero replicas and changes the weight source/loader and compile cache together. Despite the README’s “TTFT” label, the [client](https://github.com/anyscale/ray-serve-llm-perf-examples/blob/04ba8ab40727da4e10adce75b6a3777360582b6e/replica_initialization/client.py#L15-L42) requests up to 50 tokens **without streaming** and stops after the whole HTTP response. To measure first-token latency, timestamp the first non-empty streamed token; to explain startup, use phase logs for download, weight load and compilation separately.

@@ -4,17 +4,17 @@ Only **publicly documented inference-relevant model designs, execution tooling a
 
 [← Organizations](../README.md#organizations)
 
-## Official model-family / API listing (checked 2026-11-20)
+## Model families and the public API (catalog checked 2026-12-11)
 
 **Authority:** [OpenAI API model catalog](https://developers.openai.com/api/docs/models/all). These are **published product/model interfaces**, not a public specification of internal training, attention architecture or serving engines.
 
 | Family | Named first-party models / inference relevance | Source |
 |---|---|---|
-| GPT-6 | **GPT-6.2 Astra** (frontier, complex projects) and **GPT-6.2 Sol** (efficient general work), official Nov 17 API models; older **GPT-6 Astra / GPT-6.1 Sol / GPT-6 Sol / GPT-6 Luna** remain historical/live by endpoint. API cost/effort tiers do not expose internal kernel/scheduler implementation. | [Nov 17 official announcement](https://openai.com/index/introducing-gpt-6-2-astra-sol/) · [API changelog](https://developers.openai.com/api/docs/changelog) · [models](https://developers.openai.com/api/docs/models/all) |
-| GPT-5.x | GPT-5.6 Sol / Terra / Luna and GPT-5.5, GPT-5.4, GPT-5.2 legacy families, including dated snapshots and coding-focused variants | [Official model catalog](https://developers.openai.com/api/docs/models/all) |
+| GPT-6 | The catalog highlights **GPT-6.2 Astra / Sol, GPT-6.1 Terra, and GPT-6 Luna**; earlier GPT-6 entries are listed separately. An API model ID tells you which interface you requested, not the underlying hardware or decoding algorithm. | [Model catalog](https://developers.openai.com/api/docs/models/all) · [API changelog](https://developers.openai.com/api/docs/changelog) |
+| GPT-5.x | Prior GPT-5.6 Sol / Terra / Luna and GPT-5.x entries remain useful when comparing dated runs; use the endpoint page, not the family name, to establish availability. | [Model catalog](https://developers.openai.com/api/docs/models/all) |
 | gpt-oss | **gpt-oss-120b; gpt-oss-20b** open-weight MoE; code/backends and checkpoint-level evidence distinct from closed GPT-6 internals | [Official model repository](https://github.com/openai/gpt-oss) |
-| GPT-Image | GPT-Image-2.5 Sunburst, GPT-Image-2.5 Flare, GPT-Image-2; image generation is outside autoregressive text serving | [Official model catalog](https://developers.openai.com/api/docs/models/all) |
-| GPT-Live / Realtime / Audio | GPT-Live 1, Realtime-2.x/Mini/Translate, Audio-1.5, speech recognition/transcription; low-latency bidirectional audio workload | [Official model catalog](https://developers.openai.com/api/docs/models/all) |
+| GPT-Image | GPT-Image-2.6 Sunburst / Flare and 2.5 variants have their own generation interface; GPT-Image-2 is marked deprecated. Image generation is not a text-decode benchmark. | [Model catalog](https://developers.openai.com/api/docs/models/all) |
+| GPT-Live / Realtime / Audio | GPT-Live-1.1 and GPT-Realtime-2.1 serve interactive audio; GPT-Live-1 and GPT-Realtime-2 are marked deprecated. Audio turn latency is not text tokens/s. | [Model catalog](https://developers.openai.com/api/docs/models/all) |
 | Embeddings and specialized | text-embedding-3-large/small, GPT-5.6 Cyber, GPT-Rosalind and task-specific models | [Official model catalog](https://developers.openai.com/api/docs/models/all) |
 
 **Coverage limit:** the API supports many exact dated model strings and deprecations; the canonical model page is the complete live **endpoint registry**. Do not present consumer marketing names, alias IDs, publicly downloaded checkpoints or unpublished internal serving stacks as equivalent.
@@ -28,8 +28,8 @@ Only **publicly documented inference-relevant model designs, execution tooling a
 | Work | Inference relevance | Official source |
 |---|---|---|
 | **gpt-oss (20B / 120B)** | Open-weight MoE reasoning models with documented quantized deployment and reference inference paths. | [Model + reference code](https://github.com/openai/gpt-oss) |
-| **gpt-oss reference backends** | PyTorch, Triton and Metal inference implementations; examples are **reference implementations**, not a claim about OpenAI production serving. | [Inference implementations](https://github.com/openai/gpt-oss) |
-| **GPT-4o** | Public low-latency multimodal interaction design and model capabilities; not a published kernel/serving architecture. | [Official announcement](https://openai.com/index/hello-gpt-4o/) |
+| **Same gpt-oss-120b checkpoint, different execution paths** | Only MoE projection weights are stored in MXFP4. The PyTorch reference expands them to BF16 (example: 4×H100); the Triton route packs expert matrices with block scales and supports a single 80 GB GPU. Its K/V buffers are BF16, not FP4. | [Backend comparison](https://github.com/openai/gpt-oss/blob/277020131d524f06bed5f66b694a92ed7f6e5224/README.md#reference-pytorch-implementation) · [expert matmuls](https://github.com/openai/gpt-oss/blob/277020131d524f06bed5f66b694a92ed7f6e5224/gpt_oss/triton/moe.py#L34-L59) · [KV allocation](https://github.com/openai/gpt-oss/blob/277020131d524f06bed5f66b694a92ed7f6e5224/gpt_oss/triton/model.py#L118-L125) |
+| **GPT-4o (2024 release)** | Public low-latency multimodal interaction design and model capabilities; not a published kernel/serving architecture. | [Official announcement](https://openai.com/index/hello-gpt-4o/) |
 
 ## Infrastructure and interfaces
 
@@ -39,4 +39,8 @@ Only **publicly documented inference-relevant model designs, execution tooling a
 | **Harmony** | Public serialization/conversation format, relevant to inference I/O and tool interaction, **not** a scheduler. | [GitHub](https://github.com/openai/harmony) |
 | **tiktoken** | Tokenization library used in input processing and token budgeting. | [GitHub](https://github.com/openai/tiktoken) |
 
-**Boundary.** No claims about unpublished model architecture, distributed inference topology, GPU fleet or internal batching policies. The Responses API is an external interface, not evidence of the underlying implementation.
+### When a cache hit still bills uncached input
+
+For GPT-5.6 and later, prefix caching starts at **1,024 visible input tokens**; eligible boundaries, not every matching token, determine reported reuse. On GPT-6.2 Responses, top-level `instructions` follows `input` and is charged as uncached even on a hit. Put a stable policy in the first developer message if you want to reuse it across calls. [Prompt caching: model differences](https://developers.openai.com/api/docs/guides/prompt-caching)
+
+To distinguish a changed prefix from a longer uncached suffix, compare against a completed response with `prompt_cache_options.comparison_response_id`; check `usage.input_tokens_details.cached_tokens` for the actual credited tokens. A diagnostic hit does not make the new suffix free or reveal which worker served the request. [Cache diagnostics](https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics)

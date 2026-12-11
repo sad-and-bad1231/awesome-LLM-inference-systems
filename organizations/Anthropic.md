@@ -4,17 +4,15 @@ Anthropic publishes **model-family tradeoffs and serving API behavior**, but com
 
 [← Organizations](../README.md#organizations)
 
-## Official Claude model-family / API catalog (updated 2026-11-09)
+## Claude model families (catalog checked 2026-12-11)
 
 The [Claude Platform model overview](https://platform.claude.com/docs/en/models/overview) is the authority for active models, platform-specific IDs, retirement schedules and caching/effort specifications.
 
-| Model line | Current named model / status | Primary source |
+| Claude API family | Model ID / access at this check | Why it matters for a comparison |
 |---|---|---|
-| Claude Fable | **Fable 5.2**, public Nov 9 model; older Fable 5.1 historical | [Claude official model table](https://platform.claude.com/docs/en/models/overview) |
-| Claude Opus | **Opus 5.5**, current long-horizon reasoning tier; previous Opus 5/4.8/4.7/4.6 historical | [Claude official model table](https://platform.claude.com/docs/en/models/overview) |
-| Claude Sonnet | **Sonnet 5.5**, current speed/intelligence compromise; previous Sonnet 5/4.x historical | [Claude official model table](https://platform.claude.com/docs/en/models/overview) |
-| Claude Haiku | **Haiku 5.5**, current low-latency tier; earlier Haiku 4.5/3 historical | [Claude official model table](https://platform.claude.com/docs/en/models/overview) |
-| Claude Mythos | **Mythos 5.2**, restricted access; same underlying model as Fable 5.2, older Mythos 5/5.1 historical | [Official Claude model documentation](https://platform.claude.com/docs/en/models/overview) |
+| Fable / Opus | `claude-fable-5-2` · `claude-opus-5-5` | Adaptive thinking is always on; their documented default effort differs (high / medium). |
+| Sonnet / Haiku | `claude-sonnet-5-5` · `claude-haiku-5-5` | Both support adaptive thinking. Record the effort and generated length before comparing response latency across tiers. |
+| Mythos | **Mythos 5.2** is restricted. | [Anthropic's release](https://www.anthropic.com/claude-fable-and-mythos-5-2) identifies it as the same underlying model as Fable 5.2 with different access/safeguards. Older catalog entries do not by themselves establish retirement. |
 
 **Systems evidence rule:** context, pricing, caching, Batch, reasoning effort and latency expose a model's **client-visible execution contract** only. Claude scheduler, attention kernels and cluster topology remain undocumented; no inference-system claims from API menus.
 
@@ -32,7 +30,7 @@ The [Claude Platform model overview](https://platform.claude.com/docs/en/models/
 
 | Feature | Meaning for systems readers | Official source |
 |---|---|---|
-| **Prompt caching** | Public API feature for reusable prompt prefixes and cache lifetimes; internal KV implementation is **not** disclosed. | [Platform documentation](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
-| **Message Batches** | Asynchronous bulk inference API; documents the interface, not an internal scheduler. | [API reference](https://platform.claude.com/docs/en/api/messages/batches/create) |
+| **Prompt caching** | The Claude API checks the prefix in `tools → system → messages` order. Fable 5.2 and Opus/Sonnet/Haiku 5.5 require at least 512 tokens; a shorter marked prefix is processed normally without a cache write. Amazon Bedrock has its own model limits. | [Cache rules and platform scope](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
+| **Message Batches** | Equal prefixes in one batch do not guarantee reuse: work can start concurrently or out of order. In interactive traffic, a new entry can be read once the first response starts, not as soon as its request is sent. | [Batch behavior and cache timing](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) · [Batches API](https://platform.claude.com/docs/en/build-with-claude/batch-processing) |
 
-**Boundary.** Do not infer KV layout, quantization strategy, request placement, or prefill/decode architecture from the existence of a commercial feature.
+**Read the counters before attributing a latency change.** On the Claude API, total input is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`; a write is not a read. Replay once after the first response starts with the same tools and breakpoint, comparing TTFT separately from read tokens. The default five-minute lifetime runs from request start, not response completion, so a long generation consumes part of the window. The [cache docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) describe in-memory KV representations and hashes, not the tensor layout, hardware or routing algorithm.

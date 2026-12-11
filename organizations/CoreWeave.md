@@ -1,19 +1,15 @@
 # CoreWeave
 
-An AI cloud/infrastructure provider and **founding co-contributor** to distributed inference research infrastructure. Its documented role is in serving control planes and cluster deployment—not training its own frontier model.
-
 [← Organizations](README.md)
 
-## Primary sources
+CoreWeave exposes three different layers: an open weight loader, a managed object-storage cache, and a managed inference service. They shorten different parts of a request’s path.
 
-| Source | Engineering focus | Evidence boundary |
+| Boundary | Direct source | Useful inference, and its limit |
 |---|---|---|
-| [CoreWeave on llm-d and CNCF](https://www.coreweave.com/blog/the-next-chapter-for-ai-infrastructure-why-llm-ds-move-to-cncf-matters) (2026-03-24) | CoreWeave explicitly identifies itself as a founding contributor with Red Hat, IBM, Google and NVIDIA. Focus: distributed, interoperable production inference and cloud-native orchestration. | **Multi-organization community code**, not a privately owned CoreWeave engine or a product-specific speedup. |
-| [llm-d source](https://github.com/llm-d/llm-d) | Prefix-aware request routing, P/D allocation, KV offloading, wide-EP and production SLO control across accelerator fleets. | These are **joint project capabilities**; do not attribute every commit to CoreWeave. |
-| [Red Hat × CoreWeave validated deployment blueprint](https://www.redhat.com/en/blog/red-hat-ai-inference-brings-llm-d-any-managed-kubernetes-starting-coreweave-and-microsoft-azure) | Managed-Kubernetes llm-d deployment and operational recipe on CoreWeave Kubernetes Service. | Partnership/product packaging, not evidence of a new scheduling algorithm unless a separately audited design is published. |
+| Artifact → resident weights | [Tensorizer](https://github.com/coreweave/tensorizer/blob/27ecd6d44e7cad112070ce8ab2660a48213a63f0/README.md) · [deserializer](https://github.com/coreweave/tensorizer/blob/27ecd6d44e7cad112070ce8ab2660a48213a63f0/tensorizer/serialization.py#L1899-L1950) · [vLLM integration](https://docs.vllm.ai/en/latest/models/extensions/tensorizer/) | Serialize model tensors in advance, then load from a file or a compatible HTTP/S3 endpoint. Parallel readers need a reopenable source and byte-range support on HTTP: auto-selection can drop to one reader, while explicitly requesting unsupported parallel reads raises an error. This loads weights, not attention KV. |
+| Object store → local node cache | [CoreWeave’s LOTA design](https://www.coreweave.com/blog/new-in-coreweave-ai-object-storage-cross-region-writes-and-archive-storage) | The CKS proxy caches objects on node-local NVMe. A warm object read is not a restored KV prefix: the serving engine must still establish model/prefix identity, layout and readiness. |
+| Weights + runtime → endpoint | [Dedicated Inference](https://www.coreweave.com/products/dedicated-inference) · [validated Red Hat stack on CKS](https://www.redhat.com/en/blog/red-hat-ai-inference-brings-llm-d-any-managed-kubernetes-starting-coreweave-and-microsoft-azure) | Dedicated Inference lets customers choose GPUs, vLLM/SGLang and replica bounds while CoreWeave operates the serving infrastructure. Running inference on CKS instead leaves the serving stack to the customer. The portfolio does not disclose a universal routing policy or cache-hit rate. |
 
-## Research reading angle
+**Measurement boundary.** The [Tensorizer benchmark protocol](https://github.com/coreweave/tensorizer/blob/27ecd6d44e7cad112070ce8ab2660a48213a63f0/examples/benchmark/README.md#pvc) compares deserializers on the same NVMe-backed volume, not one remote object store against another. Its [timer](https://github.com/coreweave/tensorizer/blob/27ecd6d44e7cad112070ce8ab2660a48213a63f0/examples/benchmark/deserialize_benchmark.py#L81-L116) stops after populating the model; the optional generation check runs later. Separate storage bytes/s, time until weights are resident, replica-ready time and first streamed token before reporting a cold-start improvement.
 
-This profile emphasizes **infrastructure repeatability, routing, accelerated networking, and the distinction between an engine's per-replica throughput and a cluster's production Goodput**. The public source set is narrower than the underlying cloud capability.
-
-**Status:** official company/community sources. No independent performance receipt and no exclusive ownership claim.
+CoreWeave is also a [founding contributor to llm-d](https://www.coreweave.com/blog/the-next-chapter-for-ai-infrastructure-why-llm-ds-move-to-cncf-matters). [Community release notes](https://github.com/llm-d/llm-d/releases/tag/v1.1.0) describe shared functionality, not the private implementation or measured performance of Dedicated Inference.

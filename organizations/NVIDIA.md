@@ -15,14 +15,14 @@ NVIDIA's **first-party inference software stack**, from serving engines and clus
 | Nemotron retrieval / document | Nemotron 3/3.5 Embed, Rerank, OCR, Parse; distinct encoder/retrieval/document workloads from text decoding | [Official model catalog](https://build.nvidia.com/nvidia) |
 | Other NVIDIA models | Speech/safety/content-specific Nemotron and non-LLM physical/vision foundation models live in the **provider catalog**; do not imply the 67 catalog records are 67 new LLM architectures | [Official model catalog](https://build.nvidia.com/nvidia) |
 
-**Do not confuse model ownership with support:** NVIDIA NIM can *host* DeepSeek or Qwen models, but that does not make them NVIDIA-designed model families. NVIDIA's runtime/kernel artifacts belong above this line under Execution.
+**Model ownership is separate from runtime support.** NIM can host DeepSeek or Qwen checkpoints without making them NVIDIA model families.
 
 ## Inference and serving
 
 | Project | Role | Official source |
 |---|---|---|
 | **TensorRT-LLM** | LLM inference engine: quantization, batching, attention kernels and distributed execution. | [GitHub](https://github.com/NVIDIA/TensorRT-LLM) |
-| **Dynamo** | Distributed inference orchestration, KV-aware request routing, disaggregated serving and cache management. | [GitHub](https://github.com/ai-dynamo/dynamo) |
+| **Dynamo** | Routes using overlap and assigned work. In [v1.7.1's router](https://docs.dynamo.nvidia.com/dynamo/v1.7.1/knowledge-base/modular-components/router/router-design), a prefix a peer *might* supply can improve the routing score but remains in the booked prefill load: a fetch hint can miss. Compare the hint with the worker's completed transfer before counting saved prefill. | [GitHub](https://github.com/ai-dynamo/dynamo) |
 | **Triton Inference Server** | General model-serving server and backend/scheduling integration; broader than LLMs. | [GitHub](https://github.com/triton-inference-server/server) |
 | **NVIDIA Model Optimizer** | Quantization and model compression workflows supporting efficient deployment. | [GitHub](https://github.com/NVIDIA/Model-Optimizer) |
 
@@ -35,9 +35,13 @@ NVIDIA's **first-party inference software stack**, from serving engines and clus
 | **Transformer Engine** | Low-precision Transformer execution primitives. | [GitHub](https://github.com/NVIDIA/TransformerEngine) |
 | **NCCL / NVSHMEM** | Multi-GPU collective communication and GPU-initiated communication substrates. | [NCCL](https://github.com/NVIDIA/nccl) · [NVSHMEM](https://github.com/NVIDIA/nvshmem) |
 
-## November 2026: TensorRT-LLM 1.4 runtime migration
+## TensorRT-LLM 1.4 release candidate: which path actually runs?
 
-[Official TensorRT-LLM 1.4 release notes](https://nvidia.github.io/TensorRT-LLM/release-notes) state that **KV Cache Manager V2** and the **Python/NIXL Cache Transceiver** are the preferred paths; V1 KV Manager and legacy C++ transceiver are deprecated with a migration window. Important exceptions (including sleep mode and some experimental cache modes) still depend on V1. TRTLLM-Gen BF16/quantized MoE execution consolidates native kernels and removes earlier FlashInfer TRTLLM-Gen wrappers in certain backends. **This is a software compatibility/serving state transfer engineering milestone, not standalone proof of better throughput.** Check exact engine version and backend flags before comparing to vLLM/Ascend.
+In [v1.4.0rc6](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc6), V2 is the default KV manager; under `auto`, disaggregated serving retains a model's V2 preference only with Python/NIXL. [The selection rules](https://github.com/NVIDIA/TensorRT-LLM/blob/1921d69f852a4cae110b7414739a24e1d5f8d818/docs/source/features/kvcache.md#selecting-the-kv-cache-manager) also identify model-specific overrides. Sleep no longer forces V1: [V2 can release its KV pools](https://github.com/NVIDIA/TensorRT-LLM/blob/1921d69f852a4cae110b7414739a24e1d5f8d818/docs/source/features/sleep-wakeup.md#L199-L210), but a KV-moving connector or transceiver blocks KV release. That restriction is on **sleep**, not ordinary V2 serving.
+
+For BF16 [TRTLLM-Gen MoE](https://github.com/NVIDIA/TensorRT-LLM/blob/1921d69f852a4cae110b7414739a24e1d5f8d818/docs/source/release-notes.md#L84-L89), both hidden size and the **per-rank** intermediate shard must be multiples of 128 for the native path; other shapes fall back to CUTLASS. Changing TP can thus change the kernel even when model, dtype and backend setting stay the same.
+
+**After rc6: reusing the manager does not mean reusing its tokens.** On December 11, [main PR #23372](https://github.com/NVIDIA/TensorRT-LLM/pull/23372) let an eligible single-pool V2 manager grow its existing GPU (and, if present, host) allocation after startup profiling. [The gate and resize contract](https://github.com/NVIDIA/TensorRT-LLM/blob/5c51d1e4053317e20a89c39c45c9f3b3e7f1d4e9/tensorrt_llm/_torch/pyexecutor/kv_cache/kv_cache_manager_v2.py#L5569-L5634) exclude cold-page codecs, mixed-precision KV and KV connectors, among other configurations; they keep the rebuild path. The [resize clears profiling blocks](https://github.com/NVIDIA/TensorRT-LLM/blob/5c51d1e4053317e20a89c39c45c9f3b3e7f1d4e9/tensorrt_llm/_torch/pyexecutor/kv_cache/kv_cache_manager_v2.py#L5661-L5679) but preserves pool virtual addresses. This avoids a second initialization, not a production prompt prefill or a decode step.
 
 ## November 5, 2026: co-designed agent KV memory hierarchy
 

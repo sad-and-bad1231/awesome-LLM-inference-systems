@@ -8,6 +8,7 @@ Historical source receipts record editorial decisions, evidence limits and unres
 
 | Receipt | What it establishes | What it does **not** establish |
 |---|---|---|
+| [December 11 eight-topic evidence review](EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md) | Upstream execution paths, primary-text coverage and measurement controls | Not an independent accelerator reproduction |
 | [December 10 full-text review checkpoint](FULL_TEXT_REVIEW_20261210.md) | Five-part note coverage across eight topics and the 48 dated papers still awaiting full-text verification | Not a second bibliography or a hardware reproduction |
 | [December 9 KV and Runtime evidence follow-up](KV_RUNTIME_EVIDENCE_FOLLOWUP_20261209.md) | Publication status and matched comparison corrections | No independent accelerator reproduction |
 | [November 21 independent category-first high-recall audit](NOVEMBER_2026_HIGH_RECALL_RESWEEP_20261121.md) | 90 already-canonical 2611-ID titles enumerated; 12 newly admitted source-reviewed works (10 EVIDENCED/2 EXPLORE), with actual search axes and engine release evidence | No complete arXiv recall, unlogged raw query denominator or hardware reproduction |
