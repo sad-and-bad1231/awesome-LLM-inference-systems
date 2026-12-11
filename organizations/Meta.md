@@ -1,6 +1,6 @@
 # Meta
 
-Selected **Llama architectural choices and first-party execution components**. Model announcements and research infrastructure are distinguished.
+Selected **Llama and open-weight Muse architectures, production inference engineering, and public execution components**. A released checkpoint, a documented serving recipe and a proprietary Meta endpoint answer different questions.
 
 [← Organizations](../README.md#organizations)
 
@@ -12,7 +12,9 @@ Selected **Llama architectural choices and first-party execution components**. M
 | Llama 3 / 3.1 / 3.2 / 3.3 | Dense/GQA, edge/multimodal sizes, 405B deployment history, documented historical variants | [Official Llama 3.1 release](https://ai.meta.com/blog/meta-llama-3-1/) |
 | Open model runtimes | [ExecuTorch](https://github.com/pytorch/executorch), [torchao](https://github.com/pytorch/ao), [xFormers](https://github.com/facebookresearch/xformers), FBGEMM | [First-party GitHub](https://github.com/pytorch/executorch) |
 
-This is the **public Llama model-family** inventory, not an unsupported enumeration of Meta proprietary production/consumer endpoints. No newer Llama base architecture is asserted without a first-party release.
+**Open Muse is a separate family, not a Llama 5 release.** The [Meta cookbook](https://github.com/meta-models/meta-oss-cookbook/blob/2c1081054b78621f90c90f8867c1c3f14598b2a3/muse-spark/README.md#L12-L30) distinguishes Muse Spark Open's **816B total** from **42B active** parameters. Active parameters help explain token compute; static placement still needs the rest of the experts. Meta lists ~1.65 TB of BF16 weights versus ~537 GB for the mixed NVFP4 publication, before runtime and KV. [Muse Glimmer](https://github.com/meta-models/meta-oss-cookbook/blob/2c1081054b78621f90c90f8867c1c3f14598b2a3/muse-glimmer/README.md#L43-L53) instead has a 30B dense decoder and a separate vision encoder; quantized single-GPU text serving does not establish support for images on every backend.
+
+**Why the deployment recipe is not a quantization A/B.** The [first-party SGLang settings](https://github.com/meta-models/meta-oss-cookbook/blob/2c1081054b78621f90c90f8867c1c3f14598b2a3/muse-spark/inference-server/sglang.md#L69-L94) use MegaMoE for NVFP4 prefill and a separate TRT-LLM MoE path for decode. The commands also enable an external DFlash2 drafter and HiCache. `--hicache-size 200` is **per TP rank**: four NVFP4 ranks reserve 800 GB of host cache, eight BF16 ranks 1.6 TB. Freeze the draft policy and comparable host/device KV budgets before attributing a latency difference to weight format. The recipe is observable; Meta's internal API deployment is not.
 
 ## Llama model families
 
@@ -20,7 +22,7 @@ This is the **public Llama model-family** inventory, not an unsupported enumerat
 |---|---|---|
 | **Llama 3** (2024) | GQA in 8B and 70B models, with tokenizer efficiency improvements. | [Meta announcement](https://ai.meta.com/blog/meta-llama-3/) |
 | **Llama 3.1** (2024) | 405B deployment and FP8 inference choices; longer-context model serving requirements. | [Meta announcement](https://ai.meta.com/blog/meta-llama-3-1/) |
-| **Llama 4** (2025) | MoE with limited active parameters per token and natively multimodal execution, introducing expert routing requirements. | [Meta announcement](https://ai.meta.com/blog/llama-4-multimodal-intelligence/) |
+| **Llama 4** (2025) | The [reference block](https://github.com/meta-llama/llama-models/blob/0e0b8c519242d5833d8c11bffc1232b77ad7f301/models/llama4/model.py#L253-L274) decides MoE vs dense FFN by layer interval, independently of which layers skip RoPE; the [mask path](https://github.com/meta-llama/llama-models/blob/0e0b8c519242d5833d8c11bffc1232b77ad7f301/models/llama4/model.py#L322-L334) uses global attention for NoPE layers, local chunk masking otherwise when configured. A single “local attention + MoE” label cannot predict every layer's KV traffic or all-to-all. | [Meta announcement](https://ai.meta.com/blog/llama-4-multimodal-intelligence/) · [reference checkpoint/memory recipes](https://github.com/meta-llama/llama-models/blob/0e0b8c519242d5833d8c11bffc1232b77ad7f301/README.md#L76-L101) |
 
 ## Production inference-system engineering (2025–2026)
 
@@ -28,7 +30,7 @@ This is the **public Llama model-family** inventory, not an unsupported enumerat
 |---|---|---|
 | [Cap-and-Track: Optimizing LLM Inference Request Dispatch Across Shifting Capacity](https://arxiv.org/abs/2611.24891) (Nov 18, 2026) | Meta's production traffic shaper uses backend **fail-fast Cap refusals** plus feedback-driven **Track** dispatch and durable external priority queues to adapt to changing LLM provider capacity without predicting output-token lengths. | Author primary manuscript and same-traffic **production A/B** on post/live-video understanding; capacity claim is configuration/workload-scoped. Canonical paper is in [Runtime Routing](../topics/runtime-scheduling.md), not duplicated here. |
 | [KernelEvolve](https://engineering.fb.com/2026/04/02/developer-tools/kernelevolve-how-metas-ranking-engineer-agent-optimizes-ai-infrastructure/) (2026-04-02) | Meta's **evaluator-guided kernel optimization agent** searches candidates for GPU/AMD/MTIA/CPU inference and training kernels with operational deployment feedback. | Meta reports **60% ads-model inference throughput** improvement in a specified deployment; this is **not** LLM decoding engine speedup or a verified recursive change to the agent's own model weights. |
-| [LLM inference TP/CP/EP engineering](https://engineering.fb.com/2025/10/17/ai-research/scaling-llm-inference-innovations-tensor-parallelism-context-parallelism-expert-parallelism/) (2025) | Practical parallel execution choices for production LLM inference, communication/memory tradeoffs and deployment efficiency. | Team engineering evidence; do not attribute every Meta service to this configuration. |
+| [LLM inference TP/CP/EP engineering](https://engineering.fb.com/2025/10/17/ai-research/scaling-llm-inference-innovations-tensor-parallelism-context-parallelism-expert-parallelism/) (2025) | The team distinguishes Pass-KV from Pass-Q context parallelism; Llama 3 405B prefilled 128K tokens in 3.8 s with CP over 16 nodes. Its separate MoE discussion places decode all-to-all messages at 100 KB–2 MB and describes balancing/routing costs. | The 3.8 s is prefill, not time per generated token; the small-message EP case is a different path, not another latency term to add to that measurement. |
 | [Opportunistic inference capacity](https://engineering.fb.com/2026/10/12/ml-applications/turning-opportunistic-ai-inference-capacity-into-better-ads-recommendations/) (2026-10-12) | Exploits idle inference fleet capacity with elasticity controls while guarding baseline request performance. | **Advertising recommendation inference**, not autoregressive text generation; a useful workload elasticity analogue, not canonical LLM-serving performance. |
 | [Meta Adaptive Ranking Model](https://engineering.fb.com/2026/03/31/ml-applications/meta-adaptive-ranking-model-bending-the-inference-scaling-curve-to-serve-llm-scale-models-for-ads/) (2026) | Context-aware request-dependent inference complexity / routing for large ads recommender networks. | “LLM-scale” **RecSys** does not mean a causal LLM token decoder; apply as an adjacent systems idea only. |
 

@@ -36,11 +36,13 @@ These **49 China/US profiles** are an engineering-source map, **not** a company 
 
 ## United States
 
+Use the profiles to distinguish public accelerator/compiler paths, serving and fleet policies, and reproducible workloads. Published API behavior does not identify a provider’s internal engine.
+
 | Organization | Primary focus |
 |---|---|
 | [NVIDIA](NVIDIA.md) | TensorRT-LLM · Dynamo · NIXL · GPU kernels |
 | [Google](Google.md) | **Gemini 4 Carbon/Hydrogen/Neon · TorchTPU vLLM/SGLang** · **TPU Sync / Agent Compute Engine (Nov 9)** · **XLA Serving Engine (Nov 5)** · llm-d / Ragged Paged Attention · AlphaEvolve |
-| [Microsoft](Microsoft.md) | DeepSpeed · Splitwise · vAttention · ONNX Runtime |
+| [Microsoft](Microsoft.md) | DeepSpeed · Splitwise · vAttention · ONNX Runtime GenAI · Azure/Copilot workload traces |
 | [AMD](AMD.md) | ROCm · AITER · **vLLM FlyDSL MonoKernels** · **ATOM** engine · **MORI** EP/KV communication · **InferaSim** |
 | [OpenAI](OpenAI.md) | **GPT-6.2 Astra/Sol** · gpt-oss · Triton · token/runtime formats |
 | [Anthropic](Anthropic.md) | **Fable/Mythos 5.2 (Nov 9)** public API behavior; no inferred internals |
@@ -59,10 +61,10 @@ These **49 China/US profiles** are an engineering-source map, **not** a company 
 | [Databricks](Databricks.md) | **[CASE STUDY]** CPU+kernel+FP8 full-stack optimization · Model Serving |
 | [Red Hat / llm-d](Red-Hat.md) | **[COMMUNITY CODE]** distributed inference router · KV/P-D · multi-tenant QoS |
 | [Cloudflare / Workers AI](Cloudflare.md) | **[PRODUCTION ENGINEERING]** P/D · KV compression/cache · SGLang isolation fixes |
-| [Predibase / LoRAX](Predibase.md) | **[CODE]** multi-adapter batching · LoRA load/evict/prefetch scheduler |
+| [Predibase / LoRAX](Predibase.md) | **[HISTORICAL CODE]** Archived LoRAX · per-adapter KV and batch admission |
 | [CoreWeave](CoreWeave.md) | **[COMMUNITY + PLATFORM]** llm-d founding contributor · K8s production inference |
 | [Modular](Modular.md) | **[COMPILER + SERVER CODE]** MAX graph compiler/runtime · Mojo kernels · OpenAI-compatible model server |
-| [Hugging Face](Hugging-Face.md) | **[CODE + ARCHIVE]** Transformers/Optimum · TGI now archived; cross-runtime interoperability |
+| [Hugging Face](Hugging-Face.md) | **[CODE + ARCHIVE]** Transformers continuous batching · Optimum · archived TGI |
 | [Inferact](Inferact.md) | **[CODE + COLLAB]** vLLM maintainers · joint TorchTPU backend / CI with Google |
 | [RadixArk](RadixArk.md) | **[CODE + COLLAB]** SGLang community · joint TorchTPU backend with Google |
 | [Tenstorrent](Tenstorrent.md) | **[KERNEL + HARDWARE]** TT-Metal / TT-NN · low-level kernel / multi-chip LLM programming |

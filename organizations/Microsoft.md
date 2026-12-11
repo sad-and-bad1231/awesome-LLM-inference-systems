@@ -26,6 +26,12 @@ Azure Foundry **hosts other providers'** models, including OpenAI and Meta; thes
 | **Splitwise** (ISCA 2024) | Split Prefill and Decode phases across suitable resource pools; joint latency and cost considerations. | [Microsoft Research](https://www.microsoft.com/en-us/research/publication/splitwise-efficient-generative-llm-inference-using-phase-splitting/) |
 | **vAttention** (ASPLOS 2025) | GPU virtual-memory approach to dynamic KV allocation without paged attention kernels. | [Publisher](https://doi.org/10.1145/3669940.3707256) |
 
+## Trace and cache reading paths
+
+- [Azure Public Dataset](https://github.com/Azure/AzurePublicDataset/blob/77ed9f007086c68a9780a2091a1259523fef508d/README.md) separates older code/conversation and multimodal request traces from the [2026 Copilot coding-agent sessions](https://github.com/Azure/AzurePublicDataset/blob/77ed9f007086c68a9780a2091a1259523fef508d/GitHubCopilotCodingAgentDataset2026.md). The latter has LLM/tool timing and cached-token counts, not prompts, tool outputs or a KV block map.
+- [vAttention’s original implementation](https://github.com/microsoft/vattention/blob/71a0e91aa46ff8fa985bcca3327efe0ab9929a39/README.md#using-smaller-page-sizes) is a Sarathi-Serve fork. Its A100 64–256 KiB experiments require the project UVM modification; the 2 MiB route does not.
+- [ONNX Runtime GenAI’s standard cache factory](https://github.com/microsoft/onnxruntime-genai/blob/8367065fe6778ea1e77fa075cfaa7315af7989b8/src/models/io/kv_cache.cpp#L63-L97) gates shared, windowed, regular and low-bit paths. [Dynamic batching’s paged path](https://github.com/microsoft/onnxruntime-genai/blob/8367065fe6778ea1e77fa075cfaa7315af7989b8/src/engine/paged_key_value_cache.cpp#L268-L319) budgets K, V and optional scales separately. Past/present aliasing is distinct from paging, and these development paths are not Azure deployment disclosures.
+
 ## Libraries and models
 
 | Project | Role | Official source |

@@ -1,20 +1,17 @@
 # Red Hat / llm-d
 
-Red Hat is a **founding contributor and industrial distributor** of the community-governed llm-d distributed inference stack. This profile covers inference routing and reliability, not an exclusive claim to the vLLM/SGLang engine.
-
 [← Organizations](README.md)
 
-## Public stack and deployment
+Red Hat is a founding contributor and distributor of **llm-d**, not the sole owner of its router or vLLM. Follow the distinction from desired service state to an individual request:
 
-| Source | Systems mechanism | Attribution / scope |
+| Boundary | Primary source | What it decides |
 |---|---|---|
-| [llm-d v1.0](https://llm-d.ai/blog) · [project code](https://github.com/llm-d/llm-d) (2026-10-20) | Kubernetes-native distributed inference **above model-server replicas**: prefix/cache-aware routing, P/D separation, KV offloading, wide EP, agent-session affinity, multi-tenant QoS, high-availability routers and coordinated updates. | **CNCF community project**, jointly founded by Red Hat, Google Cloud, IBM Research, CoreWeave and NVIDIA. Neither the engine nor all components are Red-Hat-owned. |
-| [llm-d Router](https://github.com/llm-d/llm-d-router) | Endpoint Picker, request scoring/flow control and L7 gateway integration; chooses among running model-server pods rather than replacing their attention kernels. | Distinguish endpoint routing from within-replica token scheduling. |
-| [Red Hat AI Inference](https://www.redhat.com/en/blog/red-hat-ai-inference-brings-llm-d-any-managed-kubernetes-starting-coreweave-and-microsoft-azure) (2026-05-12) | Vendor-supported packaging of vLLM-based inference with llm-d distributed orchestration for managed Kubernetes. | **Product release** with versioned support matrix; cannot assume shipped versions track upstream llm-d tip. |
-| [Red Hat v1.0 release](https://www.redhat.com/en/about/press-releases/llm-d-1-advances-open-cost-efficient-ai-inference-production-scale) | Production SLO, multi-tenant fairness, zero-downtime migration and agent-aware session handling. | Performance figures come from specified author/operator deployments and should not be generalized. |
+| Create or update the service | [KServe’s LLMInferenceService reconciler](https://github.com/kserve/kserve/blob/28dda6440bb3c3a0ae1ebd474d92a5067507a578/pkg/controller/v1alpha2/llmisvc/controller.go#L310-L374) | The controller resolves base configs, reconciles model workloads and then networking/router resources. This is Kubernetes reconciliation, not the per-request endpoint choice. |
+| Discover candidates and express priority | [Gateway API InferencePool schema](https://github.com/kubernetes-sigs/gateway-api-inference-extension/blob/f6274684049e1fdda587d8adfe6d7f07032c083e/api/v1/inferencepool_types.go#L57-L105) · [llm-d Router InferenceObjective v1](https://github.com/llm-d/llm-d-router/blob/8baa9fa2e85452efaddea95e12e78ad7fe8d97cc/apix/v1/inferenceobjective_types.go#L53-L91) | A pool selects pods in its namespace; an objective assigns priority to requests targeting named or label-selected pools. A priority is not a latency guarantee and does not allocate GPUs. |
+| Admit and pick | [Endpoint Picker architecture](https://github.com/llm-d/llm-d-router/blob/8baa9fa2e85452efaddea95e12e78ad7fe8d97cc/docs/architecture.md#filters-scorers-and-the-data-layer) · [standalone routing experiment](https://github.com/llm-d/llm-d-router/blob/8baa9fa2e85452efaddea95e12e78ad7fe8d97cc/test/perf/config/studyanalysis/precise_prefix_scaling_analysis.md#1-executive-performance-matrix) | Filters and scorers apply the configured policy to eligible endpoints. With 10 simulator replicas, 100k-token prompts and 10 QPS, precise-prefix picker p95 was 6.78 / 4.85 / 6.65 ms at 1 / 2 / 3 EPP replicas: this measures the routing path, not GPU TTFT or a monotonic scaling law. |
 
-## Engineering focus
+## Community release versus supported product
 
-**KV locality vs queueing**, **P/D topology and transfer**, **multi-tenant fairness**, **day-2 rollouts**, **routing safety**. For baselines compare model-server-alone versus llm-d with identical checkpoint, hardware and traffic. An llm-d orchestration improvement is not kernel speedup.
+The [v1.0 milestone](https://www.redhat.com/en/about/press-releases/llm-d-1-advances-open-cost-efficient-ai-inference-production-scale) and [upstream v1.1.0 release](https://github.com/llm-d/llm-d/releases/tag/v1.1.0) are community artifacts. In v1.1 the multi-cluster routing guide is experimental; its benchmark package stays at v1.0.0 even while other core components move to v1.1.0. Read the [Red Hat component matrix](https://access.redhat.com/kb/llm-d_components) for the shipped pair (e.g., 3.5 lists llm-d 0.9 and vLLM 0.24).
 
-**Status:** open software and official shipped product references; no independent local benchmark.
+The [3.4 AKS/CKS guide](https://docs.redhat.com/en/documentation/red_hat_ai_inference/3.4/html/deploy_distributed_inference_with_llm-d_on_azure_or_coreweave_kubernetes_service/pr01) explicitly labels that managed-Kubernetes deployment a Technology Preview. [Red Hat AI 3.6, Dec 8](https://www.redhat.com/en/blog/ai-agents-are-reshaping-enterprise-applications-red-hat-ai-evolving-them) makes batch inference generally available and makes P/D generally available **on OpenShift with NVIDIA GPUs over InfiniBand**. Neither an upstream tag nor that qualified GA statement establishes support on all Kubernetes/network/accelerator combinations.

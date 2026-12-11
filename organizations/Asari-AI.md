@@ -1,18 +1,13 @@
 # Asari AI
 
-A narrowly scoped research signal: **agent-led optimization of a complete, existing inference stack**, rather than a hosted-model catalog or a generic AI coding announcement.
+[← Organizations](README.md) · [Autonomous optimization](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi)
 
-[← Organizations](README.md) · [← Frontiers](../frontiers/README.md)
+Asari provides two different kinds of evidence: a **paired engine-optimization experiment** on DeepSeek V4 Pro and GLM 5.2, and a **hosted DeepSeek V4.1 Flash** endpoint. The product number is not a replication or continuation of the paper-style experiment.
 
-## Public inference work
-
-| Source | Mechanism | Evidence and limits |
+| Question | What the first-party source shows | What to carry forward |
 |---|---|---|
-| **[Speeding up end-to-end inference with self-improving agents](https://asari.ai/blog/inference-optimization)** (2026-07-28) | Multiple agents diagnose and change vLLM kernels, scheduling, load balancing and configuration; profiling + hierarchical micro/E2E evaluations + token-distribution checks; experiment lessons transfer between model optimization tasks. | Author reports **up to 16%** gains across selected concurrency settings for **DeepSeek V4 Pro / GLM 5.2**, **8×B200**, **vLLM 0.23**. These are first-party findings, **not independently reproduced**, and should not be compared directly to SEIS mini-SGLang or Together Compiler results. |
-| **Experiment memory and verification** | Stores reusable optimization insights, including avoidance of distributed deadlock and improved experimental workflows; matches token-probability distributions on a prompt corpus. | A few documented transfer examples are evidence of **workflow adaptation**, not a controlled demonstration of open-ended recursive improvements to the underlying foundation model. |
+| **Did changing vLLM improve serving?** | The [July engineering report](https://asari.ai/blog/inference-optimization) compares modified and stock vLLM 0.23 on 8×B200. Across selected maximum concurrencies the authors report up to 16% improvements in throughput and interactivity; each concurrency took about one day of search. Changes included small-M GEMMs and glue code, not just server flags. | InferenceX and default vLLM bench produced different request/batch patterns at high concurrency. Compare each change to its own baseline under the **same client**, not to an absolute value from the other driver. |
+| **How was correctness or learning tested?** | The same report compares token-level probability distributions on multilingual C4 prompts. A workflow lesson transferred from DeepSeek to GLM reportedly avoided a 44-minute wait on a distributed deadlock. | The first tests output drift without proving bitwise equivalence. The second is a documented transfer case, not evidence that every new task gets faster; a held-out, budget-matched agent ablation would answer the latter question. |
+| **What can an API user actually measure?** | The [service page](https://asari.ai/) advertises 500+ tokens/s **per user**, defined there as AgentX p90 end-to-end normalized interactivity for V4.1 Flash. The [API documentation](https://docs.asari.ai/) exposes an OpenAI-compatible client and a versioned model ID. | This is a hosted workload metric, not aggregate throughput, per-layer latency or a speedup against stock vLLM. The API does not establish that the endpoint uses July's hardware, serving version or patches. |
 
-## Research questions
-
-The interesting systems boundary is whether hardware/trace evidence **causally improves** agent search quality relative to a generic coding agent, and whether learning persists on unseen models, traffic shapes and hardware **under equal compute budgets**. Correctness should cover output behavior, distributional drift, adverse concurrency cases and hidden workloads. A single isolated speedup or agent-memory demonstration is not self-sustaining RSI.
-
-**Status:** a first-party engineering/research blog with reported real-GPU experiments, not a released general-purpose framework or peer-reviewed publication. Its vLLM 0.23 experiments cannot be automatically projected onto other engine versions or Ascend.
+Use the report for experimental design and the API docs for the client contract. Neither publishes a general-purpose optimizer implementation. [Frontiers](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi) compares Asari's evidence with other optimization loops.
