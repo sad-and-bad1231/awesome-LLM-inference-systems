@@ -6,6 +6,21 @@
 
 Distributed inference changes physical placement of computation and state. TP/PP/EP/CP, disaggregation, KV transfer and topology interact with communication, load imbalance and failure recovery; evaluate goodput and cost, not just aggregate throughput.
 
+### Locate the bottleneck before choosing a parallelism strategy
+
+先标出**什么状态留在谁手里，下一步在等谁**。TP 组共同执行一层，PP 阶段传相邻层的激活，CP 分片序列并合并注意力结果，P/D 则在两个引擎之间交接一份可继续解码的状态。四者都可能在 trace 上出现“等通信”，但修复路径不同。下表是论文的另一种读法，不另建一份书目。
+
+| 观察到的症状 | 怎样排除最相似的另一种原因 | 该读哪组工作 |
+|---|---|---|
+| **卡加倍，短 decode 反而变慢。** 是算子变小、链路传得慢，还是某个 rank 来得晚？ | 在同一 batch、相同 token 位置上对齐各 rank **上游最后一个 kernel → 同一 collective → 下一消费者**。多数 rank 先到、一个 rank 晚到，先查慢 rank 上游；近同时到达且传输时间随 payload 或映射改变，再查互连。比较相同物理卡数下一个宽 TP 与多个窄 TP 副本，另报每请求 ITL 和全机 goodput。 | [TP 与 fabric](#reduce-tp-communication-or-map-execution-onto-the-fabric)；若空白只在相邻 stage 间出现，转 [PP 气泡](#keep-pipeline-stages-and-microbatches-busy)。 |
+| **长历史续写，TTFT 随节点数改善，短续写却不改善。** | 固定完整历史长度，独立扫未缓存后缀；再固定后缀扫历史。新 Q 短时比较传 Q、归并部分注意力与移动大块历史 KV，不把偏离全局注意力语义的方法当等价 CP。 | [Pass-Q/Pass-KV、LoongServe 与近似方法](#distribute-long-context-attention-and-manage-sequence-shards)：前者解决固定上下文下搬什么，后者还解决谁可借出算力、弹性重分片搬多少。 |
+| **长 prompt 把别人的 token 间隔拉长；拆 P/D 后 P 排队或 D 空等。** | 先以同卡数的 chunked 共置为对照，固定请求到达、前缀热度和输出长度，区分 prefill 干扰、静态配比错误和交接开销。若 D 无余量，借 D 做 prefill 可能以更差 ITL 换 TTFT。 | [DistServe、Splitwise](#foundations)分别关心双 SLO 容量和阶段设备成本；[阶段借用](#isolate-prefill-and-decode-without-freezing-capacity)与 [EcoServe](https://www.usenix.org/conference/osdi26/presentation/du)的少搬运路线不是同一方案。 |
+| **链路没打满，D 已预留页却迟迟没有 token。** | 分开量等分配、等地址/布局、复制、等其余 rank 和可运行后排队。用可用页数、在途字节、每个 rank 最后完成时刻区分容量、传输与状态可消费三种阻塞。只升级网卡不会缩短“第一笔还未提交”的空隙。 | [交接与恢复](#pd-交接前缀恢复与迁移)、[远端显存与活跃 KV 访问](#远端显存与活跃-kv-访问)。一次交接按请求付费，远端注意力则可能每层、每个 decode step 都付费。 |
+| **Attention rank 空闲而专家侧落后；或换卡型后流水头尾速度失配。** | 前者按 dispatch→各专家计算→combine 对齐最慢分支，区分 token 倾斜和跨域链路；后者先按设备测本地 stage 服务率，再检查跨设备 layout 转换、复制及两侧排队。不能用平均卡利用率代替其中任一项。 | [Attention/FFN 拆分](#separate-attention-from-expert-or-other-compute)、[异构放置](#异构集群放置pd-配比与跨芯片-kv-交接)。谁被路由到哪个专家属于 [MoE](moe-sparse-execution.md)。 |
+| **副本已启动，长请求仍没续上。** | 分别打点：最后一个源端可见 token、源页可释放、目标端首个新增 token、恢复目标吞吐。冷启动看权重/执行图；有状态迁移还须核已提交 token 边界、KV 或循环状态与追赶日志。提前通知下成功迁移不是无预警丢卡恢复。 | [副本冷启动](#权重执行图与副本冷启动)、[请求连续性](#请求连续性迁移和局部故障)：SpotServe、DéjàVu、GDNShift 分别依赖通知窗口、冗余状态与追赶机制。 |
+
+**专题分工。** 页面是否命中、哪些历史必须保留，归 [KV](kv-cache-memory.md)；状态已就绪后，哪条请求先占 step 的 token/slot，归 [Runtime](runtime-scheduling.md)。这里关心的是跨哪个 rank/设备/实例、移动了什么、何时才可消费；同一请求往往要连读三页。
+
 ## Open-source ecosystem
 
 - **Ascend serving:** [vLLM-Ascend P/D design (v0.27.1rc)](https://docs.vllm.ai/projects/ascend/en/v0.27.1rc/developer_guide/Design_Documents/disaggregated_prefill.html) distinguishes decode-side pull from prefill-side layerwise push. The documented asymmetric TP path requires prefill TP to be a larger integer multiple of decode TP; the guide does not support mixing A2 and A3 across the two stages.
@@ -26,6 +41,16 @@ Reading snapshot: 2026-12-10. The links below pin independently inspected `main`
 
 **Measure the handoff.** Compare aggregated serving, disaggregated read, and disaggregated push under the same accelerator budget, request trace, prefix-warmth policy and SLOs. Timestamp P/D queueing, the destination reservation, payload bytes and read/write completion, and D's first runnable step separately. Report how long the destination holds blocks before first use and after failure, plus P99 TTFT, P99 TPOT and goodput at the same offered load. Sweep the uncached suffix and the number of decode slots independently: a faster copy can improve TTFT while extra outstanding reservations reduce decode capacity. See [KV cache](kv-cache-memory.md) for reuse, restore, and ownership inside the engine.
 
+### Three source checks: group membership, reservation, and usable state
+
+2026-12-11 源码快照。以下 vLLM、SGLang 与 vLLM-Ascend 分别核对；[此版 Ascend 的 CI 配对](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/.github/vllm-main-verified.commit)是 vLLM `9d86a6a3`，不是下面举例的 vLLM main，也不是历史 910B2 基线。
+
+- **不要从并行度猜通信域。** [vLLM `initialize_model_parallel`](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/distributed/parallel_state.py#L2128-L2155) 给出 TP2/PP4 八 rank 的反例：TP 对是 (0,1)、(2,3)…，首个 PP 组却是 (0,2,4,6)。[DCP 建组](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/distributed/parallel_state.py#L2311-L2331) 在既有 rank 上重组，覆盖完整 TP×PCP 时还要保证 rank 顺序与 collective 输出一致。判断“是否跨慢链路”，要拿实际 group 成员去对物理拓扑，不能把每个并行度都乘作新增设备。
+- **有空闲 HBM ≠ 能预留 ≠ 传输完成。** SGLang [`_admit_preallocation`](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L699-L745) 看分池预算、可回收页和所需状态槽；[`process_decode_queue`](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L4702-L4744) 有待恢复的 retracted 请求时暂缓新预分配，但已占页的 transfer 仍会轮询，完成后才移入 waiting queue。三种积压要分别数：没拿到页的请求、持页在途的请求、已可调度而未执行的请求。
+- **源端释放与目标端可运行是两个时刻。** Ascend [Mooncake D2RH 设计](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/developer_guide/Design_Documents/disaggregated_prefill.md#L173-L203)及[分组 staged copy 实现](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_d2rh_connector.py#L1356-L1436)：P HBM→D DRAM 完成就允许 P 释放；D 还要分配 HBM、等 H2D 完成。D 主存已有前缀只省第一跳，命中本地 HBM 才可能再省第二跳。这个 connector 不能与“P 逐层写 D HBM”或“D 每步访问远端 KV”互换。
+
+**一个能区分控制面和数据面的 PR。** [vLLM-Ascend #23060（已合入）](https://github.com/vllm-project/vllm-ascend/pull/23060) 把 layerwise AscendStore MemCache 的去重地址查询和 read lease 提前到 scheduler，worker 复用地址并处理余项；它没有给链路提速。开启此项需要 `mp`。作者在两机 16×A5、PP2/PCP8/TP1、128K 输入/1 输出、并发 24 的 DRAM 对 DRAM 试验中，平均 TTFT 从 8.688 s 降为 8.231 s。那是恢复前缀后做 prefill，不是 910B2 的 Mooncake P/D decode；比较 HBM 时前缀分布也不同。
+
 ## Industry practice & engineering developments
 
 **MiniMax M4 (Dec 2026; first-party report, §§3.3.1–3, 6.4.1).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): separate indexer devices, DP-to-TP fused GEMM/communication, and AFD with EP16 microbatch aggregation and INT8 combine; Forge adds dynamic P/D roles, KV migration and RDMA checkpoint/teacher switching. Supernode and non-supernode designs have distinct constraints.
@@ -42,6 +67,7 @@ Use [DeepSeek](../organizations/DeepSeek.md), [Moonshot](../organizations/Moonsh
 | MiniMax M4 / Forge / MFlashKV | [Forge V2.0](https://www.minimax.io/blog/forge-v2) describes predictive rollout scheduling: AFlow collects live sessions, Forge weighs expected savings against switching cost, and reports a 5–10 s in-place P/D role switch with graphs/address space prepared at startup and weights resharded at the switch. [MFlashKV's public API](https://github.com/MiniMax-AI/MFlashKV/blob/3bcbf26cca40efcdc13659608851bdfb58d89649/API_IOLINK.md) exposes submit/finish on a native stream; caller-owned pages remain live through finish and consumption requires per-request success. | Forge's 5–10 s is a rollout-plane reconfiguration time, not per-request latency. MFlashKV is released storage transport, not the full M4 scheduler or model-aware cache planner. Its pinned [support matrix](https://github.com/MiniMax-AI/MFlashKV/blob/3bcbf26cca40efcdc13659608851bdfb58d89649/README.md#build) distinguishes CUDA Hopper+/RoCE and Ascend 950 AIV/UDMA; the public Ascend example is a same-host DRAM target, not evidence of 910B2 or a full remote-SSD serving run. |
 | Huawei xDeepServe / CloudMatrix384 | [Primary system report §5](https://arxiv.org/html/2508.02520) describes D-side capacity checks triggering a DistFlow receive, explicit completion before P releases pages, and a separate A2E/E2A path for Attention–MoE activations. It reports a 910B-P/910C-D deployment over RoCE/VPC. | This is evidence for that stack, not an override of the vLLM-Ascend Mooncake A2/A3 support matrix. The headline 2400 tokens/s per 910C chip at about 50 ms TPOT and the 35 ms TPOT production target are different points. |
 | Alibaba RTP-LLM | [P/D transpose design](https://rtp-llm.ai/build/en/backend/pd_entrance_transpose.html) documents P notifying D at layer completion so D can issue an RDMA READ; it first decodes once all KV is loaded. [Public engine snapshot](https://github.com/alibaba/rtp-llm/tree/0b124930277e2de3690ed315d12737af6f131983) and [engine evaluation](https://arxiv.org/html/2605.29639) provide separate implementation and performance entry points. | A layer-ready notification is not the data plane direction: here it triggers D-pull, whereas Mooncake layerwise push writes from P. Do not infer release or hardware compatibility for another backend from the design guide. |
+| NVIDIA Dynamo / GMS | [Shadow engine 设计](https://developer.nvidia.com/blog/restore-llm-inference-capacity-in-seconds-with-shadow-engine-recovery-in-nvidia-dynamo/)将 GPU 权重映射的生命周期与活跃进程分开，热备提前准备通信组和图，针对的是进程退出后的服务能力恢复。[v1.7.0 已知问题](https://docs.dynamo.nvidia.com/dynamo/reference/releases/known-issues)给出两个失效边界。 | 一是 TensorRT-LLM 的 P/D 中，P 上等待 KV 容量的请求可能不计入负载，planner 看见零负载却有积压；二是 vLLM 的 TP、显式 KV 字节预算与 persisted-KV failover 组合可让热备拒绝旧页布局。前者量不到排队需求，后者权重可用却无法接管 KV；都不能用“副本健康”诊断。 |
 
 ### DeepSeek production topology: parallelism, traffic and fleet lifecycle
 
@@ -53,6 +79,16 @@ Use [DeepSeek](../organizations/DeepSeek.md), [Moonshot](../organizations/Moonsh
 | Stage sizing | Small prefill groups, wide-EP decode inside scale-up domain, separate storage scaling. Measure exposed communication and slowest rank, not summed bandwidth. |
 | Fleet lifecycle | Scale prefill by uncached tokens, decode by running sequences; grace-period migration with KV, redundancy and EP membership recovery. Online controllers are described, not fully released. |
 | Cache/routing | [KV case](kv-cache-memory.md#deepseek-production-kv-state-and-storage) shows how shared storage changes placement constraints. |
+
+### A single-host experiment that separates bandwidth from capacity
+
+设一个可证伪的问题：**拆 P/D 后的首个 token 间隔变长，是 KV 搬得慢，还是 D 在等页？** 先确认第一个客户端 token 在哪侧发出：若由 P 流出，交接延迟可能可见于第一个到第二个 token 的间隔，而不在 TTFT。不能把“D 首个 runnable step”和“客户端首个 token”当成同一时钟事件。
+
+1. **固定比较单位。** 在 1–8 张 910B2 的一台机上，先记录芯片拓扑、CANN、vLLM/Ascend 配对、实际 connector/缓存布局及图模式。若所选模型以 TP2 放得下且该配对支持同机 P/D，四卡比较 **两套共置 TP2 副本** 与 **1P(TP2)+1D(TP2)**；还可测聚合 TP4，但不要将其与前两者混报。单卡只做阶段/重算成本基线；没有相应 connector 时保留共置结果，不把 CPU 拷贝当 P/D 实测。
+2. **先拿证据再改配置。** 每个 request/attempt 对齐 P 结束、D 拿页、拷贝首提交/末完成、D 可运行、D 实际首步和客户端 token；逐 rank 保留 bytes、持有未用的页及 collective 时间线。可重叠的事件画在同一轴上，不相加；跨主机无校时则用单端间隔与握手，不直接相减。Ascend [集群分析说明](https://github.com/Ascend/msprof-analyze/blob/6607a546c64534ae2a8061dd5fa3dd5d9abff7f1/docs/en/user_guide/cluster_analyse_instruct.md#L23-L37)建议 Level1 或以上以取通信矩阵；缺失的 transit/wait 值不是实测零。
+3. **做一对能推翻判断的反事实。** 固定到达、前缀、长度、路由和精度，在每请求待传字节近似不变时只改 D 的可用块预算，若延迟只落在“拿页前”，不应先改 transport；固定可用块和在途并发，只改传输 payload 或受控传输服务率，若末完成随之变动而首步不动，复制已被隐藏，找最后的依赖。记录预算变化后的 admission/拒绝，不能只算幸存者。分别报 P99 TTFT、P99 ITL、单位时间同时满足 TTFT/ITL 门槛的请求数，以及总 offered load。单机能验证等待顺序和暴露代价，不能验证跨机 RoCE 拥塞、CXL 一致性或超节点规模。
+
+**读论文时也做同一个检验。** [TraCT 2026，§5.1–5.3](https://arxiv.org/html/2612.13607v1#S5) 在两个 A6000 节点、1P1D、100 个 ShareGPT 会话下，TraCT/LMCache 原始吞吐是 **5.45/5.61 req/s**，但按 TTFT≤400 ms 且 ITL≤100 ms 计的 goodput 前者约为后者 **1.9×**。变好的是按时返回的请求数，不是 decode 算得更快；GPU prefix cache 关闭，NIXL 对照经主存 staging 而非 GPUDirect。这个实验是 [KV 专题](kv-cache-memory.md) 所列 TraCT 系列的另一篇稿件，不把两次实验的峰值拼接。
 
 ## Foundations
 
