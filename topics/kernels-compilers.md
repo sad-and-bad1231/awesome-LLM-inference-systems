@@ -2,6 +2,8 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
+[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+
 ## Overview & principles
 
 A model describes *what* to calculate; a kernel decides *how* the accelerator calculates it. A good implementation keeps useful work on the device's compute units while moving as little data as possible. A serving engine also has to decide which implementation fits the current batch, model, cache layout and hardware.
@@ -138,6 +140,43 @@ The most useful papers explain an execution principle or offer an inspectable im
 
 Architecture background and engineering artifacts above are reading references, not additional catalog rows. [Attention & Fusion](attention-fusion-map.md#3-read-existing-papers-by-technical-question) provides the more granular attention/fusion cross-index.
 
+## 同题对照
+
+先锁定实际 dispatch。对同一批次记录形状、后端、回退比例与整步时间。若 attention 只占整步 30%，即使它快 2 倍，其余不变也只能把整步加速到约 1.18 倍。
+
+**前沿问题 · 自动调优面对的形状会变，搜索结果能否跨版本保值？** CAKE 的固定预算搜索和 CANNBot-CAKE 的隐藏用例表明，找到快核、覆盖未见形状是两次验收。把线上形状按调用时间加权，再扣除编译、回退及重新打包。若净收益仅来自一个版本的热门形状，就应把结论限定为该版本的特化。
+
+**从上游到企业实现**
+
+| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+|---|---|
+| [后端选择](https://docs.vllm.ai/en/latest/design/attention_backends/)与 [融合改写](https://docs.vllm.ai/en/latest/design/fusions/)分属不同决策。先核对 head size、dtype 和实际选中的实现，再检查图里是否还剩独立转换。 | [DeepInfer](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/deepinfer/model_executor/models/v4_modules/attn.py#L88-L95)分支 对 dense packed-KV decode 排除该融合。[下一投影](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/deepinfer/model_executor/models/v4_modules/attn.py#L201-L219)接收融合产生的 FP8 与尺度。测量要跨过下一投影，防止把转换移出计时区就宣布节省。 |
+
+**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+
+| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+|---|---|---|
+| **短 query 为什么吃不满卡？**<br>[FlashDecoding++](#短-query-如何分摊-tile-并控制归并代价) · [LeanAttention](#短-query-如何分摊-tile-并控制归并代价) | FlashDecoding++ 减少分块同步并改写 GEMM，整套对优化引擎平均 1.37×。LeanAttention 改 CTA 分工，对 FlashDecoding 的 attention 在 A100/H100 平均 1.73/1.52×。 | 先看末波空闲，再看归并成本。短历史若没有足够分块，增加 split 可能适得其反。 |
+| **同批请求能共享什么？**<br>[Hydragen](#共享前缀树和私有后缀怎样分开算) · [POD-Attention](#不同阶段或长度的任务怎样填满同一批) | Hydragen 合并共同前缀的读，CodeLlama-13B、8×A100、B1024 长共享前缀时对 vLLM 最高 32×，小批优势收窄。POD 在 A100 将两阶段 attention 混跑，较分开执行平均快 28%。 | 前者要共同数据，后者要互补的计算和访存。分别扫共享长度与混批比例，不能乘两个倍率。 |
+| **稀疏以后，找块比读块还贵吗？**<br>[IndexCache](#能否少做打分或复用旧选择) · [LiteTopK](#找第-k-个阈值需要读完所有分数吗) | IndexCache 跨层复用选择结果，30B DSA、200K 留四分之一 indexer，prefill 19.5→10.7 秒。LiteTopK 优化筛选本身，8×B200、1M、GLM-5.2 完整 prefill 为原生的 1.17×。 | 固定候选集测筛选，再放开跨层复用测召回。MiniMax M4 把逻辑块与计算 tile 解耦，还需计入地址生成和回退。 |
+| **低位 attention 的收益能否外推？**<br>[SageAttention](#低位-attention-怎样兼顾尺度布局和累加误差) · [SageAttention2](#低位-attention-怎样兼顾尺度布局和累加误差) | SageAttention 对 FA2 的单算子约 2.1×。SageAttention2 在 RTX 4090 上将 CogVideoX 完整生成从 1040 秒降到 577 秒。 | 两个结果分别支持算术路径和视频应用。长文本 decode 还需核对每步读量、类型转换与长程误差。 |
+| **压缩权重后谁来解码？**<br>[MARLIN](#矩阵形状改变后怎样选量化-gemm-与流水) · [T-MAC](#非均匀码本能否绕开逐元素解码) | MARLIN 在 GPU 上把解包排入乘法流水，A6000、7B、64 入 64 出模拟服务 TPOT 对 FP16 vLLM 改善约 2.8×。T-MAC 在 M2 Ultra 单核用查表，7.34→8.97 tok/s 的快速聚合使 PPL 5.96→6.38。 | 分开记录打包布局、反量化、查表与近似累加。若必须守住 PPL，最快配置可能先出局。 |
+| **同一套 tile 抽象能跨芯片保持性能吗？**<br>[TileLang](#如何让-tile-程序适配不同设备) · [HipKittens](#如何让-tile-程序适配不同设备) | TileLang 在 H100 的 MLA 对 Triton 为 4.06–10.59×，对手调 FlashMLA 则接近。HipKittens 在 MI355X 的 BF16 GEMM 用专职搬运 wave 只达最佳约 80%。 | 先换成本机强基线，再重调驻留、搬运和跨芯粒复用。可编译只是第一步。 |
+| **融合应该在哪里停？**<br>[Event Tensor](#如何表达跨块依赖与软件流水) · [One Megakernel is Not Enough](#何时拆开大核让多个阶段重叠) | Event Tensor 在 B1 Qwen3-30B-A3B 对 vLLM 的 TPOT 加速 1.48×，dense 32B TP4 仅 0.99–1.06×。多段 megakernel 在 Qwen3-TTS、H100 NVL、B64 四段时反慢 3.2%。 | 画出可提前启动的依赖边。若节省的空隙短于同步和切段代价，保留 graph 对照。 |
+| **通信重叠是否改善整模型？**<br>[TileLink](#跨设备-tile-何时就绪并允许下游开算) · [ParallelKittens](#跨设备-tile-何时就绪并允许下游开算) | TileLink 在单机 8×H800、B4、8192 上八模型对 PyTorch 平均 1.32×。ParallelKittens 的 TP GEMM 组合对 Flux 为 0.97–2.33×。 | 计到最后一个消费者可读为止。拓扑、集合通信与 tile 形状改变时，局部收益可能消失。 |
+| **自动生成的快核能否替换现网？**<br>[God Does Not Play Dice](#访存数值与批不变性各需什么检查) · [CAKE](#怎样分配搜索预算并利用实测反馈) · [CANNBot-CAKE](#怎样分配搜索预算并利用实测反馈) | CAKE 在 B200 单项固定预算搜索中 IR 路线中位 1.144× tuned FlashML。CANNBot-CAKE 在 950PR 标准用例全过，隐藏用例逐算子全过仅 38/53。独立的批不变性研究发现 83 个适用产物中 19 个违规。 | 依次检查隐藏形状、换邻居后的数值、强基线时间和引擎回退。不同任务集不能串成一个成功率。 |
+
+### 问题速查
+
+括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
+
+- **Attention & Sparse Kernels** · [短 query 如何分摊 tile 并控制归并代价？](#短-query-如何分摊-tile-并控制归并代价)（4） · [共享前缀、树和私有后缀怎样分开算？](#共享前缀树和私有后缀怎样分开算)（4） · [不同阶段或长度的任务怎样填满同一批？](#不同阶段或长度的任务怎样填满同一批)（2） · [如何组织索引和稀疏块以减少不规则访问？](#如何组织索引和稀疏块以减少不规则访问)（5） · [能否少做打分或复用旧选择？](#能否少做打分或复用旧选择)（5） · [找第 K 个阈值需要读完所有分数吗？](#找第-k-个阈值需要读完所有分数吗)（3） · [如何把不同 mask 和稀疏结构降成高效内核？](#如何把不同-mask-和稀疏结构降成高效内核)（6） · [低位 attention 怎样兼顾尺度、布局和累加误差？](#低位-attention-怎样兼顾尺度布局和累加误差)（7）
+- **GEMM & Low-Bit Kernels** · [矩阵形状改变后怎样选量化 GEMM 与流水？](#矩阵形状改变后怎样选量化-gemm-与流水)（5） · [非均匀码本能否绕开逐元素解码？](#非均匀码本能否绕开逐元素解码)（5） · [整数和稀疏权重路径分别受什么执行限制？](#整数和稀疏权重路径分别受什么执行限制)（2）
+- **Kernel DSL & Compilers** · [编译器该搜索调度、布局还是等价计算图？](#编译器该搜索调度布局还是等价计算图)（7） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
+- **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（5） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（3） · [动态图、形状变化与共驻任务怎样避免反复启动？](#动态图形状变化与共驻任务怎样避免反复启动)（5）
+- **Communication, Memory & I/O** · [跨设备 tile 何时就绪并允许下游开算？](#跨设备-tile-何时就绪并允许下游开算)（7） · [如何减少访存、页映射与 I/O 控制开销？](#如何减少访存页映射与-io-控制开销)（5） · [如何在受限设备间划分计算和数据？](#如何在受限设备间划分计算和数据)（4） · [循环状态何时写回、缓存或重放？](#循环状态何时写回缓存或重放)（3）
+- **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存、数值与批不变性各需什么检查？](#访存数值与批不变性各需什么检查)（4） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（5） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（5） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（4）
+
 ## Papers (137)
 
 Performance and quality figures below are author-reported unless a linked review explicitly documents an independent reproduction. The 21 reading groups organize unchanged canonical entries by the physical cost or engineering constraint they address. Five-line entries follow the [seven-question full-text review](../CURATION.md#seven-question-full-text-review); the remaining one-line entries are catalog summaries, not completed cards. Admission provenance remains in the [review records](../reviews/README.md).
@@ -148,6 +187,10 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 #### Dense attention tiling, occupancy and split reductions
 
+##### 短 query 如何分摊 tile 并控制归并代价？
+
+**同题辨析** · FlashDecoding++ 缩短同步等待，LeanAttention 处理末波不均，FA4 的 B200 前向实验还改变了硬件流水。先分清空闲发生在块之间还是块内部。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2024 | [FlashDecoding++: Faster Large Language Model Inference with Asynchronization, Flat GEMM Optimization, and Heuristics](https://proceedings.mlsys.org/paper_files/paper/2024/hash/5321b1dabcd2be188d796c21b733e8c7-Abstract-Conference.html) | MLSys 2024 | **[problem]** 短 query 的 decode 同时受 split attention 同步、细长 GEMM 和静态执行路径限制。<br>**[gap]** 只优化 attention 仍可能被 FFN/GEMM 与不同 GPU 的 shape 转折抵消。<br>**[approach]** 共用缩放值让 partial softmax 各自推进，不必每块更新全局最大值；一旦超出安全区间，相关行用同步路径重算，flat GEMM 则单独做双缓冲和形状分流。<br>**[evidence]** flat GEMM 单项最高提升 52%；整套实现相对当时 Hugging Face 的 NVIDIA/AMD 最高 4.86×/4.35×，对论文另列的优化引擎平均 1.37×，不是单项内核给出的收益。<br>**[takeaway]** 旧基线倍数不能代替在当前图执行和模型 shape 上的重测。 [全文](https://proceedings.mlsys.org/paper_files/paper/2024/file/5321b1dabcd2be188d796c21b733e8c7-Paper-Conference.pdf) |
@@ -157,16 +200,31 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 #### Mixed phases, shared prefixes and non-chain layouts
 
+##### 共享前缀、树和私有后缀怎样分开算？
+
+**同题辨析** · Hydragen 和 PAT 聚合共享段查询，FastTree 还要遍历分支，TyphoonMLA 在共享和私有段用不同计算形式。共享率相同也要看分叉深度与后缀增长。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2024 | [Hydragen: High-Throughput LLM Inference with Shared Prefixes](https://arxiv.org/abs/2402.05099) | arXiv 2024 (preprint) | **[problem]** 大量请求共享长 prefix 时，普通 decode attention 反复从 HBM 读其 KV。<br>**[gap]** prefix cache 消除重新生成 KV，却不一定消除读放大。<br>**[approach]** Hydragen 把 prefix 和 suffix attention 分开，共享段用批量矩阵运算，再做精确 softmax 归并。<br>**[evidence]** CodeLlama-13B、8×A100 40GB、每条生成 128 token，固定 B=1024 并拉长同一前缀时，解码吞吐相对 vLLM 最高 32×；固定前缀为 2048、降到小批量时几种方法吞吐接近。<br>**[takeaway]** 同一前缀只存一份也可能仍被每个 query 重读；前缀合批能省这部分读，私有后缀却无法合批，生成越长其占比越大。 [全文](https://arxiv.org/pdf/2402.05099v2) |
 | 2025 | [FastTree: Optimizing Attention Kernel and Runtime for Tree-Structured LLM Inference](https://proceedings.mlsys.org/paper_files/paper/2025/hash/96894468eb44631a32d7ebd56f9892c7-Abstract-Conference.html) | MLSys 2025 | **[problem]** 共享 KV 形成的树有分支，固定 attention 映射难以处理不同共享深度。<br>**[gap]** 按线性公共前缀分组不能有效利用不同层级上的复用。<br>**[approach]** FastTree 将树形 KV 片划给适配的 GPU kernel，并以成本模型在运行时为 tree shape 选分组。<br>**[evidence]** H100 80GB 上替换 SGLang 的 FlashInfer 后端，Llama 和 Mistral 的模型吞吐平均分别为 1.6×、1.9×，最高 2.2×；这组结果包含运行时分组，不是单个 tree-attention kernel。<br>**[takeaway]** 优先诊断实际树形，再决定 K/V 重用与调度开销的折衷。 [全文](https://proceedings.mlsys.org/paper_files/paper/2025/file/96894468eb44631a32d7ebd56f9892c7-Paper-Conference.pdf) |
-| 2025 | [POD-Attention: Unlocking Full Prefill-Decode Overlap for Faster LLM Inference](https://doi.org/10.1145/3676641.3715996) | ASPLOS 2025 | **[problem]** chunked prefill 与 decode 在同批中呈现互补的 compute/带宽需求。<br>**[gap]** 两个 attention kernel 分别执行或靠默认 CUDA 调度并发，难以精确分配 SM。<br>**[approach]** POD-Attention 将两类 CTA 放进同一 kernel，以 SM 感知的 CTA 分配实现重叠。<br>**[evidence]** 算子对比分开执行 prefill/decode attention 平均快 28%，最大 59%，独立于端到端 serving 实验。<br>**[takeaway]** 用有 chunked prefill 和活跃 decode 的同一步检验 SM 是否真能重叠；论文基于 A100，FA3/Hopper 支持被列为后续工作。 [全文](https://arxiv.org/pdf/2410.18038v2) |
 | 2026 | [PAT: Accelerating LLM Decoding via Prefix-Aware Attention with Resource Efficient Multi-Tile Kernel](https://doi.org/10.1145/3779212.3790200) | ASPLOS 2026 | **[problem]** 大 batch 由多个共享前缀与独占后缀组成，decode 会重复读 prefix。<br>**[gap]** 固定单 tile 或只有一个共享段的实现不能兼顾片间复用与并行度。<br>**[approach]** PAT 以 pack–forward–merge 合并相同前缀查询，使用多 tile kernel 做注意力和归并。<br>**[evidence]** H100 附录在 18 个有共享前缀的配置中对所列基线给出 1.3–6.9× attention 算子收益；另两组无共享前缀时性能相近，不能把有共享配置的倍率套给单独请求。<br>**[takeaway]** 前缀匹配策略和真正 HBM 读共享必须分开验证。 [全文](https://arxiv.org/pdf/2511.22333v3) |
 | 2026 | [TyphoonMLA: A Mixed Naive-Absorb MLA Kernel For Shared Prefix](https://iclr.cc/virtual/2026/poster/10008790) | ICLR 2026 | **[problem]** 共享长 prefix 的 MLA decode 同时有可复用的 compute 区和带宽受限的私有 suffix。<br>**[gap]** 全 absorb 增加共享段重复的计算，全 naive 又扩大私有 KV 访存。<br>**[approach]** 共享段用 naive MLA、私有段用 absorb 并按 softmax 统计量合并；作者的 Ascend 端分别用 TorchNPU FIA 和 CATLASS，GPU 端则用 FlashInfer 的两种 kernel。<br>**[evidence]** DeepSeek-V3/Kimi K2 的 attention 层实测最高 NPU 3.00×、GPU 3.24×；表 3 的 DeepSeek-V3 整机 1.48× 是用单 GPU attention 计时加其他层已有 profile 估算的 128-GPU、每卡 B=128 情形。<br>**[takeaway]** 共享前缀用展开态换计算，要一起核共享率、额外 HBM 和切分点；论文没有把估算吞吐当作 910B2 整机实测。 [全文](https://arxiv.org/pdf/2509.21081v2) |
+
+##### 不同阶段或长度的任务怎样填满同一批？
+
+**同题辨析** · POD 需要两类阶段同时就绪，PackInfer 依靠长短任务互补。全部是短 decode 时，前一种机会消失，后一种仍取决于如何组包。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2025 | [POD-Attention: Unlocking Full Prefill-Decode Overlap for Faster LLM Inference](https://doi.org/10.1145/3676641.3715996) | ASPLOS 2025 | **[problem]** chunked prefill 与 decode 在同批中呈现互补的 compute/带宽需求。<br>**[gap]** 两个 attention kernel 分别执行或靠默认 CUDA 调度并发，难以精确分配 SM。<br>**[approach]** POD-Attention 将两类 CTA 放进同一 kernel，以 SM 感知的 CTA 分配实现重叠。<br>**[evidence]** 算子对比分开执行 prefill/decode attention 平均快 28%，最大 59%，独立于端到端 serving 实验。<br>**[takeaway]** 用有 chunked prefill 和活跃 decode 的同一步检验 SM 是否真能重叠；论文基于 A100，FA3/Hopper 支持被列为后续工作。 [全文](https://arxiv.org/pdf/2410.18038v2) |
 | 2026 | [PackInfer: Compute- and I/O-Efficient Attention for Batched LLM Inference](https://arxiv.org/abs/2602.06072) | arXiv 2026 (preprint) | **[problem]** 不同请求长度和 KV block 分布使普通 batch 访问碎片化且计算负载不均。<br>**[gap]** 要求所有序列用相同形状会产生 padding，按请求完全独立又丢失 I/O 合并。<br>**[approach]** 把多个短请求放入同一组，把长请求分片给多组后归并结果；分组要均衡 tile 工作量，也要计入 KV 访问，不能把 padding 消失等同于 SM 负载已平衡。<br>**[evidence]** 文中 FlashAttention 对照报告最高 18.6% TTFT 降低，token 吞吐在异质负载中另有 9.3–24.9% 提升。<br>**[takeaway]** 打包收益取决于异质度与 packing 成本， homogeneous batch 不会同幅获益。 [全文](https://arxiv.org/pdf/2602.06072v1) |
 
 #### Sparse selection, index construction and retrieval cost
+
+##### 如何组织索引和稀疏块以减少不规则访问？
+
+**同题辨析** · AttentionIndex 先付建索引成本，CompactAttention 与 FSA 关注选后布局。把一次构建摊到真实生成步数，短输出可能来不及回本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -174,17 +232,35 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 | 2026 | [AttentionIndex: Accelerating Learned Sparse Attention with a Causal Inverted-File Index](https://arxiv.org/abs/2611.02508) | arXiv 2026 (Nov preprint) | **[problem]** learned sparse attention 的主 attention 只看少量 token，但 indexer 仍需扫全部长历史。<br>**[gap]** 固定预算的分块近似候选在超长前缀上 recall 会掉。<br>**[approach]** AttentionIndex 在 prefill 构造因果 IVF，把相似 key 聚类，再用原生 indexer score 精排候选。<br>**[evidence]** 8×B200、TP8，KV 容量只容纳 2 或 4 条并发 decode 时，相对完整 DSA，AttentionIndex 的 TPOT 为 1.40–1.45× 加速，HiSA24K 为 1.54–1.65×；较好的候选召回并未带来最快 decode。<br>**[takeaway]** 虽复用原始打分，候选漏掉仍会改变最终 token 集合。 [全文](https://arxiv.org/pdf/2611.02508v1) |
 | 2026 | [DTS: Delta-Based Tile Scoring for Efficient Long-Context Sparse Attention](https://arxiv.org/abs/2611.25938) | arXiv 2026 (preprint) | **[problem]** 超长 prefill 中，动态判断哪些 attention tile 可以跳过本身也开销很高。<br>**[gap]** 直接算完整的 QK 就失去跳块收益，简单选一条对角又可能误删。<br>**[approach]** DTS 以 delta-based packing 与 query/key 代表给 tile 打分，再按预测稀疏度选择块。<br>**[evidence]** 4×H100、512K 时完整 prefill 是 dense PyTorch/FA2 的 3.3×；在 128K、选中 tile 密度接近时，DTS 对 XAttention 的打分流水从 2571 降到 1592 ms（−38.1%），不是所有 prefill 快 38.1%。<br>**[takeaway]** 先对齐打分、选块与 attention 的总成本再讨论稀疏度。 [全文](https://arxiv.org/pdf/2611.25938v1) |
 | 2026 | [CompactAttention: Accelerating Chunked Prefill with Block-Union KV Selection](https://arxiv.org/abs/2605.16839) | NeurIPS 2026 ([official program](https://neurips.cc/virtual/2026/poster/153990); author manuscript) | **[problem]** chunked prefill 的 query 很短，当前块需要从长历史取零散的 KV。<br>**[gap]** 逐 query gather 难以合并内存访问，直接用完整块又会读过量数据。<br>**[approach]** CompactAttention 将分行的 coarse block selection 合并为 block-union 页表，在原地址用 dense paged kernel 执行。<br>**[evidence]** H200 SXM、TP2、B=8、Llama-3.1-8B、128K，chunk=1024 对 dense/FlashPrefill 的 attention 加速分别为 2.79×/1.25×；chunk=2048 则是 2.48×/1.15×，每块合并越多行并不自动更快。<br>**[takeaway]** 适用 Q≪KV 的 chunked 形状，不是完整 prompt 的统一倍率。 [全文](https://arxiv.org/pdf/2605.16839v2) |
-| 2026 | [BLASST: Dynamic BLocked Attention Sparsity via Softmax Thresholding](https://proceedings.mlsys.org/paper_files/paper/2026/hash/c6ee784cbe46d854843e4c883a3321ef-Abstract-Conference.html) | MLSys 2026 | **[problem]** 动态跳过低贡献 attention blocks 若要预先建完整 mask，节省的计算会被打分抵消。<br>**[gap]** 固定 pattern 会漏掉动态相关 token，完整先验打分又不划算。<br>**[approach]** BLASST 在 online softmax 中按当前阈值拦掉低贡献块，并以样本校准阈值。<br>**[evidence]** Blackwell 上对 FA3 BF16，近无损基准设置（约 50% 目标稀疏率）的 prefill/decode 为 1.33×/1.25×；提高到 71.9%/73.2% 稀疏才到 1.52×/1.48×。<br>**[takeaway]** 跳块是一种近似，精度与稀疏率必须一起报告。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/c6ee784cbe46d854843e4c883a3321ef-Paper-Conference.pdf) |
 | 2026 | [FSA: An Alternative Efficient Implementation of Native Sparse Attention Kernel](https://proceedings.iclr.cc/paper_files/paper/2026/hash/428ceef2cd8a53add7213e04d1746479-Abstract-Conference.html) | ICLR 2026 | **[problem]** NSA 在 GQA 每组 head 较少时，原 kernel 的布局和 gather 容易令 Tensor Core 利用率不足。<br>**[gap]** 沿用每个 query gather 的组织对 head 维度小的配置不合适。<br>**[approach]** FSA 以 KV block 组织访问并拆分 reduction，保留 NSA 的选块语义。<br>**[evidence]** 对原 NSA 算子，kernel 峰值在 H20 为 3.5×、H200 为 2.9×；模型侧 prefill 加速平均 1.11×、最高 1.36×，端到端训练平均 1.09×，两者都不是逐 token decode。<br>**[takeaway]** 这不是新的稀疏规则，需对照相同 token pattern 的 kernel 路径。 [全文](https://arxiv.org/pdf/2508.18224v3) |
+
+##### 能否少做打分或复用旧选择？
+
+**同题辨析** · HISA 少算候选，MISA 少用头，IndexCache 少跑索引层。三条路都要与完整选择作配对，定位遗漏来自哪一级。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [BLASST: Dynamic BLocked Attention Sparsity via Softmax Thresholding](https://proceedings.mlsys.org/paper_files/paper/2026/hash/c6ee784cbe46d854843e4c883a3321ef-Abstract-Conference.html) | MLSys 2026 | **[problem]** 动态跳过低贡献 attention blocks 若要预先建完整 mask，节省的计算会被打分抵消。<br>**[gap]** 固定 pattern 会漏掉动态相关 token，完整先验打分又不划算。<br>**[approach]** BLASST 在 online softmax 中按当前阈值拦掉低贡献块，并以样本校准阈值。<br>**[evidence]** Blackwell 上对 FA3 BF16，近无损基准设置（约 50% 目标稀疏率）的 prefill/decode 为 1.33×/1.25×；提高到 71.9%/73.2% 稀疏才到 1.52×/1.48×。<br>**[takeaway]** 跳块是一种近似，精度与稀疏率必须一起报告。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/c6ee784cbe46d854843e4c883a3321ef-Paper-Conference.pdf) |
 | 2026 | [HISA: Efficient Hierarchical Indexing for Fine-Grained Sparse Attention](https://arxiv.org/abs/2603.28458) | COLM 2026 | **[problem]** 细粒度 DSA 要先给全长候选打分再选 token，索引器本身可能成为长上下文瓶颈。<br>**[gap]** 把同一个全量 indexer 直接扩到更长序列，不会利用块级评分先缩小候选。<br>**[approach]** HISA 先做块级筛选，只在留下的候选里用原始 indexer 精排；输出仍是 token 索引，但集合是近似的。<br>**[evidence]** DeepSeek-V3.2、SGLang、8×H200 TP8 的 128K→512 配置，相对官方 DSA 吞吐 1.65×，TTFT 和 TPOT 各为 1.70×、1.55× 加速（[v5 表 1](https://arxiv.org/html/2603.28458v5#S5)）。<br>**[takeaway]** 不要把接口相同当 Top-K 等价，另验索引重合与质量；[A2/A3 Ascend C 扩展](https://github.com/tai-core/hisa-ascend/blob/2b32d9c21d29818cee033475ad0ccb3fca28b777/README.md) 不是该 GPU 结果的复现。 |
 | 2026 | [IndexCache: Accelerating Sparse Attention via Cross-Layer Index Reuse](https://arxiv.org/abs/2603.12201) | arXiv 2026 (preprint) | **[problem]** 稀疏索引器在相邻层经常给出相似 top-k，重复跑选择器变成冗余。<br>**[gap]** 每层独立建索引耗时，随意隔层则会损伤召回或质量。<br>**[approach]** IndexCache 区分完整索引层和共享层，提供免训练搜索与训练式配置策略。<br>**[evidence]** 30B DSA 模型在 200K 仅保留四分之一 indexer，预填充 19.5→10.7 s（1.82×）、单请求解码 58→86 tok/s（1.48×）；744B GLM-5 超过 100K 的初测同样保留四分之一，prefill 时延与 decode 吞吐改善均至少 1.3×。<br>**[takeaway]** 这是索引集合近似重用，不是 QK 或 KV 张量真的跨层相同。 [全文](https://arxiv.org/pdf/2603.12201v1) |
-| 2026 | [Guess-Verify-Refine: Data-Aware Top-K for Sparse-Attention Decoding on Blackwell via Temporal Correlation](https://arxiv.org/abs/2604.22312) | arXiv 2026 (preprint) | **[problem]** DeepSeek DSA 的 decode Top-K 每步扫很长的 indexer 分数行。<br>**[gap]** 通用 radix-select 不利用相邻生成步保留大量候选的时序相关。<br>**[approach]** GVR 以旧 top-k 猜阈值，再计数验证并细化，保持精确选择。<br>**[evidence]** B200 约 70.7K、9 个被抽样层、17 步取均值，GVR 对生产 radix-select 为 1.59–2.04×；在独立 TEP8 低延迟部署中，100K 的端到端 TPOT 最高下降 7.52%。<br>**[takeaway]** 历史索引只猜阈值，计数和精化保住 exact Top-K；低相关层要多轮收窄，单次最低测到 0.98×，不是每层每步都能提速。 [全文](https://arxiv.org/pdf/2604.22312v1) |
 | 2026 | [MISA: Mixture of Indexer Sparse Attention for Long-Context LLM Inference](https://arxiv.org/abs/2605.07363) | arXiv 2026 (preprint) | **[problem]** 长上下文 DSA indexer 需对每个 token 做多 head score，可能盖过稀疏 attention 省下的计算。<br>**[gap]** 所有 indexer head 都执行忽略其输入相关的差异。<br>**[approach]** MISA 根据 query 使用少量 head，并以 TileLang 实现对应 fused fast path。<br>**[evidence]** 在 DeepSeek-V3.2/GLM-5 分别用原来 1/8、1/4 的 indexer heads，作者报告逐层找回超过 92% 的 DSA 入选 token；单 H200 TileLang 对原 DSA indexer 的 3.82× 是 kernel 加速，不是服务吞吐。<br>**[takeaway]** 减少 head 改变打分，要把质量和真实 runtime 一起评估。 [全文](https://arxiv.org/pdf/2605.07363v1) |
-| 2026 | [LiteTopK: Exploiting the Curse of Dimensionality for a Fused Indexer-TopK Kernel in Long-Context Sparse Attention](https://arxiv.org/abs/2607.11976) | arXiv 2026 (preprint) | **[problem]** 把每个 indexer score 实体化再全选 Top-K，分数 matrix 带来大 I/O。<br>**[gap]** 单独优化 Top-K 仍需读写全部 scores。<br>**[approach]** LiteTopK 对索引分数选阈值并融合筛选：保守阈值多留候选，预测阈值若留不够 K 必须回退；另一算子 LiteDSA 可合并相邻 query 的 KV 读，但以独立 mask 保留各自的候选。<br>**[evidence]** 8×B200、SGLang TP8/CP8、1M，LiteTopK 对原生完整 prefill 在 GLM-5.2/DeepSeek-V4-Flash/Hy-4-Preview 为 1.17×/1.17×/1.49×；GLM-5.2 单 attention kernel 最高 1.81× 属另一个 LiteDSA 实验。<br>**[takeaway]** 区分筛选成本和改写 attention 内存访问的收益。 [全文](https://arxiv.org/pdf/2607.11976v5) |
-| 2026 | [DoSA: Dots Sparse Attention](https://arxiv.org/abs/2610.13990) | arXiv 2026 (preprint) | **[problem]** 长上下文 DSA indexer 的所有 head–key 点积与 top-k 成为较大开销。<br>**[gap]** 外接独立排序不能去掉分数生成成本。<br>**[approach]** 先用已精算的种子给第 K 大分数设下界，再给其余 key 的未算 head 贡献设安全上界；仅上界严格低于阈值时剔除，保留者按原分数精排。<br>**[evidence]** 1M、TP8 时相对 SGLang，GLM-5.2/DeepSeek-V3.2 的 TTFT 分别快 1.86×/1.94×；完整 indexer 最高 2.74× 是算子比较。<br>**[takeaway]** DoSA 与 HISA 的区别不是召回率高低：前者在界保守且不丢存活候选时保证合法精确 Top-K，同分还需共同排序规则才保证相同 ID；后者先缩域，原 Top-K 可能被排除。 [全文](https://arxiv.org/pdf/2610.13990v1) |
 | 2026 | [FlashPrefill V2: Block-Sparse Prefill Attention for Long-Context LLM Serving](https://arxiv.org/abs/2608.19758) | arXiv 2026 (preprint) | **[problem]** 稀疏 prefill 原型可能同时有剪枝误差、稀疏遍历开销与慢基线问题。<br>**[gap]** 只按低算量挑选布局，无法处理 GQA tile 与低精度 dense baseline。<br>**[approach]** FlashPrefill V2 用 block mean correction，融合 CSR 选择，并做稀疏流水的 FP8 适配。<br>**[evidence]** H20 128K 的 FP8 attention 算子对 FA2 最高 47.26×，相对文中 FA3/4-aligned dense 为 30.49×，不含服务全路径。<br>**[takeaway]** 倍数必须同时写 attention 形状、稀疏/精度与 dense baseline。 [全文](https://arxiv.org/pdf/2608.19758) |
 
+##### 找第 K 个阈值需要读完所有分数吗？
+
+**同题辨析** · GVR 先猜再验证，DoSA 用界提前终止，LiteTopK 融合筛选。应检查接近阈值的并列分数，区分排序一致与任务质量接近。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [Guess-Verify-Refine: Data-Aware Top-K for Sparse-Attention Decoding on Blackwell via Temporal Correlation](https://arxiv.org/abs/2604.22312) | arXiv 2026 (preprint) | **[problem]** DeepSeek DSA 的 decode Top-K 每步扫很长的 indexer 分数行。<br>**[gap]** 通用 radix-select 不利用相邻生成步保留大量候选的时序相关。<br>**[approach]** GVR 以旧 top-k 猜阈值，再计数验证并细化，保持精确选择。<br>**[evidence]** B200 约 70.7K、9 个被抽样层、17 步取均值，GVR 对生产 radix-select 为 1.59–2.04×；在独立 TEP8 低延迟部署中，100K 的端到端 TPOT 最高下降 7.52%。<br>**[takeaway]** 历史索引只猜阈值，计数和精化保住 exact Top-K；低相关层要多轮收窄，单次最低测到 0.98×，不是每层每步都能提速。 [全文](https://arxiv.org/pdf/2604.22312v1) |
+| 2026 | [LiteTopK: Exploiting the Curse of Dimensionality for a Fused Indexer-TopK Kernel in Long-Context Sparse Attention](https://arxiv.org/abs/2607.11976) | arXiv 2026 (preprint) | **[problem]** 把每个 indexer score 实体化再全选 Top-K，分数 matrix 带来大 I/O。<br>**[gap]** 单独优化 Top-K 仍需读写全部 scores。<br>**[approach]** LiteTopK 对索引分数选阈值并融合筛选：保守阈值多留候选，预测阈值若留不够 K 必须回退；另一算子 LiteDSA 可合并相邻 query 的 KV 读，但以独立 mask 保留各自的候选。<br>**[evidence]** 8×B200、SGLang TP8/CP8、1M，LiteTopK 对原生完整 prefill 在 GLM-5.2/DeepSeek-V4-Flash/Hy-4-Preview 为 1.17×/1.17×/1.49×；GLM-5.2 单 attention kernel 最高 1.81× 属另一个 LiteDSA 实验。<br>**[takeaway]** 区分筛选成本和改写 attention 内存访问的收益。 [全文](https://arxiv.org/pdf/2607.11976v5) |
+| 2026 | [DoSA: Dots Sparse Attention](https://arxiv.org/abs/2610.13990) | arXiv 2026 (preprint) | **[problem]** 长上下文 DSA indexer 的所有 head–key 点积与 top-k 成为较大开销。<br>**[gap]** 外接独立排序不能去掉分数生成成本。<br>**[approach]** 先用已精算的种子给第 K 大分数设下界，再给其余 key 的未算 head 贡献设安全上界；仅上界严格低于阈值时剔除，保留者按原分数精排。<br>**[evidence]** 1M、TP8 时相对 SGLang，GLM-5.2/DeepSeek-V3.2 的 TTFT 分别快 1.86×/1.94×；完整 indexer 最高 2.74× 是算子比较。<br>**[takeaway]** DoSA 与 HISA 的区别不是召回率高低：前者在界保守且不丢存活候选时保证合法精确 Top-K，同分还需共同排序规则才保证相同 ID；后者先缩域，原 Top-K 可能被排除。 [全文](https://arxiv.org/pdf/2610.13990v1) |
+
 #### Attention variants and sparse code generation
+
+##### 如何把不同 mask 和稀疏结构降成高效内核？
+
+**同题辨析** · FlexAttention、SAS 让变体可表达，GeneralSparse 和 STOF 再搜索实现。固定同一 mask 后分开记录编译时间、选块元数据和稳态执行。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -196,6 +272,10 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 | 2026 | [SAS: Sparse Attention Synthesizer for Efficient Language Model Inference](https://doi.org/10.1145/3767295.3769364) | EuroSys 2026 | **[problem]** 更换稀疏 attention pattern 不只要修改 compute mask，也要维护缓存布局与索引。<br>**[gap]** 每种 pattern 都手写地址和 eviction 逻辑容易错，无法跨 GPU/Trainium。<br>**[approach]** SAS 从统一描述推导 mask 与 KV indexing，提取静态规律并生成适配后端的 kernel。<br>**[evidence]** 在 NVIDIA GPU 上对 FlexAttention，context encoding 为 1.10–1.22×、token generation 为 2.68–2.80×；AWS Trainium 的对应 1.41–6.49×/1.39–10.87× 分母是优化的 dense 实现。<br>**[takeaway]** 可编程 pattern 的硬件和 KV 访问合同同样重要，切勿混用两平台对照。 [全文](https://charithmendis.com/assets/pdf/26-eurosys-sas.pdf) |
 
 #### Low-bit attention, KV layout and numerical cost
+
+##### 低位 attention 怎样兼顾尺度、布局和累加误差？
+
+**同题辨析** · SageAttention 系列改乘法与累加，BitDecoding 解决解包供给，TriAttention 同时改变稀疏度。保持选中位置不变才能归因数值格式。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -213,25 +293,37 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 #### Accelerator GEMM dispatch and fused tile pipelines
 
+##### 矩阵形状改变后怎样选量化 GEMM 与流水？
+
+**同题辨析** · MARLIN 与 LiquidGEMM 把解包藏进流水，QFactory 搜索合法变换。按实际 M 扫到瓶颈转为计算，才能决定何时换回另一条路径。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2025 | [LiquidGEMM: Hardware-Efficient W4A8 GEMM Kernel for High-Performance LLM Serving](https://doi.org/10.1145/3712285.3759852) | SC 2025 | **[problem]** W4A8 权重少搬一半字节，却可能被低位转换与整数 GEMM 数据流拖慢。<br>**[gap]** 只换 Tensor Core precision 不会解决寄存器解包、共享内存搬运和 pipeline 空洞。<br>**[approach]** Load warpgroup 把 INT4 权重分块送入共享内存；各 Compute warpgroup 在寄存器内恢复 INT8，直接发整数 MMA，通过流水隐藏转换，不是原生 INT4×INT8 乘。<br>**[evidence]** 表 1 的 H800/80 GB 峰值生成吞吐：Llama2-70B 为 3,695 tok/s（B184），TRT-W4A16 为 2,266（B128）；Llama3-8B/Mistral-7B 对最强 TRT 路径反而仅 0.99×/0.98×。<br>**[takeaway]** 量化是否加速要用实际 batch/shape、精度与执行路径一起判断。 [全文](https://arxiv.org/pdf/2509.01229) |
 | 2025 | [MARLIN: Mixed-Precision Auto-Regressive Parallel Inference on Large Language Models](https://doi.org/10.1145/3710848.3710871) | PPoPP 2025 | **[problem]** 4-bit 权重减少访存，但批量稍大时解包、反量化和分块不均会吞掉收益。<br>**[gap]** 早期权重量化核只在很小 M 有明显收益，没有很好利用批量增加后的权重复用。<br>**[approach]** MARLIN 离线重排权重与 scale，异步搬运并在寄存器解包，以条带分割维持 FP16 Tensor Core 流水。<br>**[evidence]** 单 RTX A6000、Llama-2-7B、固定 64 输入和 64 输出 token 的服务模拟中，相对 FP16 vLLM 的 TPOT 改善约 2.8×；A10 的 3.9× 是另一组大矩阵单算子（[图 1、15](https://spcl.inf.ethz.ch/Publications/.pdf/2025_marlin.pdf)）。<br>**[takeaway]** 固定 QPS 下的 TPOT 与固定 M 的 GEMM 各回答不同问题；存储是 INT4，寄存器中解包后仍用 FP16 Tensor Core。 |
 | 2025 | [NeuronMM: High-Performance Matrix Multiplication for LLM Inference on AWS Trainium](https://arxiv.org/abs/2510.25977) | arXiv 2025 (preprint) | **[problem]** Trainium 上推理 MLP 矩阵乘的片上数据流和显式内存布局会限制吞吐。<br>**[gap]** 仅靠默认 AWS matmul 或直接做低秩分解，可能把成本转成额外的片上搬运。<br>**[approach]** NeuronMM v1 将低秩压缩与 NKI 的融合、tiling 及布局共同设计。<br>**[evidence]** v1 图 6/表 3 分开两种对照：相对直接 NKI XW 平均 2.09×，相对已做 SVD 的 NKI XUV 平均 1.35×；整模 1.66× 还含低秩近似，并非同权重替换。<br>**[takeaway]** 章节讨论必须固定论文版本，不把压缩后的计算量变化归为同算子替换。 [全文](https://arxiv.org/pdf/2510.25977v1) |
 | 2025 | [QFactory: Accelerating Quantized Large Language Model Serving with Qtile Graphs](https://www.usenix.org/conference/atc25/presentation/zhang-qihao) | USENIX ATC 2025 | **[problem]** 低位 LLM 的不同格式需要在不同 tile 上组合 scale、zero point 和反量化。<br>**[gap]** 给每个配置手写 CUDA kernel 难覆盖众多 bitwidth、shape 和平台。<br>**[approach]** QFactory 用 Qtile 图表达分块量化的合法变换，搜索并选择可执行 kernel。<br>**[evidence]** H100 图 6 在 M=1 的九组形状对 BitBLAS，W8/W4/W2 平均 1.17×/1.52×/1.66×；图 11 的 W2 整模对 BitBLAS 是 1.23×，不含 11008 维不满足打包对齐的 Llama2-7B。<br>**[takeaway]** 量化 compiler 需同时看可表示格式、搜索代价和真实 serving。 [全文](https://www.usenix.org/system/files/atc25-zhang-qihao.pdf) |
-| 2026 | [FlashServe: Adaptive Kernel Provision for Quantized LLM Serving](https://doi.org/10.1109/2575-8411.2026.00078) | ICDCS 2026 | **全文待核。** [IEEE 正式摘要](https://doi.org/10.1109/2575-8411.2026.00078)说明 batch 变化会改变最佳量化核，FlashServe 将切换延迟计入选择模型并异步预备；基线核、切换频率及尾延迟未从正文核实，暂不记性能倍率。 |
+| 2026 | [FlashServe: Adaptive Kernel Provision for Quantized LLM Serving](https://doi.org/10.1109/2575-8411.2026.00078) | ICDCS 2026 | **全文待核。** [IEEE 正式摘要](https://doi.org/10.1109/2575-8411.2026.00078)说明 batch 变化会改变最佳量化核，FlashServe 将切换延迟计入选择模型并异步预备；基线核、切换频率及尾延迟未从正文核实，暂不记性能倍率。<br>**待核问题** 批量在两个最优内核之间来回变化时，异步预备和多占的显存能否抵消切换尾延迟？ |
 
 #### Codebooks, nonuniform formats and table lookup
+
+##### 非均匀码本能否绕开逐元素解码？
+
+**同题辨析** · CodeGEMM 预计算激活与码本贡献，T-MAC 分解位平面，Vec-LUT 跨 token 组织表。预计算能被多少次查询复用，比索引位数更能解释转折。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2025 | [CodeGEMM: A Codebook-Centric Approach to Efficient GEMM in Quantized LLMs](https://neurips.cc/virtual/2025/poster/118305) | NeurIPS 2025 | **[problem]** 向量码本格式的 weight-only GEMM 会为每个元素查表并重构权重。<br>**[gap]** 存少位元不等于少访存，码本 miss 及重构也耗时。<br>**[approach]** CodeGEMM 先算 activation 与码本的贡献，再按压缩索引组合，避免重复权重重构。<br>**[evidence]** A100 80 GB / Hugging Face 实现上，图 5 的 2-bit Llama3.1-8B/70B 分别达 1.83×/8.93×；70B 的对手为 AQLM 1×16，65,536 项码本放不进共享内存，并非普遍的 2-bit 优势。<br>**[takeaway]** 码本空间、表重用与输出 tile 共同决定收益。 [全文](https://arxiv.org/pdf/2512.17970) |
 | 2025 | [T-MAC: CPU Renaissance via Table Lookup for Low-Bit LLM Deployment on Edge](https://doi.org/10.1145/3689031.3696099) | EuroSys 2025 | **[problem]** 边缘 CPU 没有高吞吐低位乘加，传统低位模型需要先转换回宽位。<br>**[gap]** 只降低存储位宽会把每次层调用的开销移到解包和反量化。<br>**[approach]** T-MAC 把低位点积变成小表查询，并用位平面分解与向量化控制查表开销。<br>**[evidence]** 表 4 的 M2 Ultra 单核 Llama2-7B W4：llama.cpp/T-MAC/再开 fast aggregation 为 5.65/7.34/8.97 tok/s；前两项 WikiText2 PPL 同为 5.96，最快项退至 6.38。<br>**[takeaway]** 优势来自针对 CPU 指令的查表映射，不可外推至所有 Tensor Core 路径。 [全文](https://arxiv.org/pdf/2407.00088) |
 | 2025 | [VQ-LLM: High-performance Code Generation for Vector Quantization Augmented LLM Inference](https://doi.org/10.1109/HPCA61900.2025.00112) | HPCA 2025 | **[problem]** 向量量化索引可压缩权重，却导致 GPU 上码本随机访问与 bank conflict。<br>**[gap]** 直接调用常规 GEMM 必须先恢复大矩阵，通用 sparse library 也不理解码本。<br>**[approach]** VQ-LLM 生成带 codebook cache、bank-aware layout 与调度的 VQ 计算 kernel。<br>**[evidence]** 图 13 中生成的 VQ 算子相对未优化实现平均延迟降低 46.13%；同样 4-bit 时图 16 的 VQ attention-decode 延迟是元素量化对照的 1.01×，而 GEMV/GEMM 为 0.88×/0.96×，并非每个算子都赢。<br>**[takeaway]** 低比特格式应评估查表 locality，而非只报压缩率。 [全文](https://arxiv.org/pdf/2503.02236) |
-| 2026 | [QIGen: A Kernel Generator for Inference on Nonuniformly Quantized Large Language Models](https://2026.cgo.org/details/cgo-2026-papers/7/QIGen-A-Kernel-Generator-for-Inference-on-Nonuniformly-Quantized-Large-Language-Mode) | CGO 2026 | **全文待核；正式版作者代码可读。** [CGO 对应实现](https://github.com/tpegolotti/QIGen/blob/c59a3b6b5d9767e61ad78af2a5b98bf52ebeef03/README.md)用 LLVM ORC 按权重分组与位宽生成 CPU Kernel，要求 AVX-512 VNNI；[示例](https://github.com/tpegolotti/QIGen/blob/c59a3b6b5d9767e61ad78af2a5b98bf52ebeef03/example.py#L26-L42)为随机权重、每组 32、统一 2-bit、batch 1，与数值参考比较，不是非均匀量化的模型质量或端到端测速。正式摘要区分非均匀权重与均匀权重性能对照，勿用[2023 工坊版](https://arxiv.org/abs/2307.03738)替代本篇实验。 |
+| 2026 | [QIGen: A Kernel Generator for Inference on Nonuniformly Quantized Large Language Models](https://2026.cgo.org/details/cgo-2026-papers/7/QIGen-A-Kernel-Generator-for-Inference-on-Nonuniformly-Quantized-Large-Language-Mode) | CGO 2026 | **全文待核；正式版作者代码可读。** [CGO 对应实现](https://github.com/tpegolotti/QIGen/blob/c59a3b6b5d9767e61ad78af2a5b98bf52ebeef03/README.md)用 LLVM ORC 按权重分组与位宽生成 CPU Kernel，要求 AVX-512 VNNI；[示例](https://github.com/tpegolotti/QIGen/blob/c59a3b6b5d9767e61ad78af2a5b98bf52ebeef03/example.py#L26-L42)为随机权重、每组 32、统一 2-bit、batch 1，与数值参考比较，不是非均匀量化的模型质量或端到端测速。正式摘要区分非均匀权重与均匀权重性能对照，勿用[2023 工坊版](https://arxiv.org/abs/2307.03738)替代本篇实验。<br>**待核问题** 非均匀真实权重与统一 2-bit 随机示例在同一 CPU 上分别怎样？编译时间被多少次调用摊销？ |
 | 2026 | [Vec-LUT: Vector Table Lookup for Parallel Ultra-Low-Bit LLM Inference on Edge Devices](https://doi.org/10.1145/3745756.3809200) | MobiSys 2026 | **[problem]** 低位 CPU 查表在多 token 并行时会为每个 token 建表并重复读权重。<br>**[gap]** 原有单 token LUT 的数据布局不适合 GEMM 的 token 并行。<br>**[approach]** Vec-LUT 跨 token 组织统一的 vector LUT 与连续布局，并为三值权重设计无损压紧。<br>**[evidence]** 同类 bpw 对照下，I1（1.60 bpw）和 I2（2.00 bpw）的端到端 prefill 最高分别为 4.2× 和 2.6×；作者对单请求 decode 反而建议用 scalar LUT，切换要付重排延迟或双份布局内存。<br>**[takeaway]** 量化值无损打包与原模型量化后的准确率是两回事。 [全文](https://arxiv.org/pdf/2512.06443) |
 
 #### Edge integer pipelines and sparse weight execution
+
+##### 整数和稀疏权重路径分别受什么执行限制？
+
+**同题辨析** · IntAttention 约束 softmax 的整数实现，SparseDecoding 约束剪枝后的矩阵形状。前者检验数值范围，后者检验保留权重能否连续供给小 M。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -243,6 +335,10 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 #### Search spaces, tensor layouts and schedule synthesis
+
+##### 编译器该搜索调度、布局还是等价计算图？
+
+**同题辨析** · Ansor 选择调度，TensorIR 与 Linear Layouts 约束映射，Mirage 可改变计算图。允许代数改写后必须重新说明参考精度和搜索空间。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -256,18 +352,33 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 #### Portable tile languages and hardware-specific lowering
 
+##### 如何让 tile 程序适配不同设备？
+
+**同题辨析** · TileLang 将调度写进程序，ThunderKittens 与 HipKittens 暴露设备组织。跨平台结论要同时给直接迁移与本机重调两条曲线。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2025 | [QiMeng-Xpiler: Transcompiling Tensor Programs for Deep Learning Systems with a Neural-Symbolic Approach](https://www.usenix.org/conference/osdi25/presentation/dong) | OSDI 2025 | **[problem]** 已有 tensor program 移到另一芯片时，语义翻译与性能迁移都很难。<br>**[gap]** 单纯 LLM 重写可能出错，纯符号合成搜索空间又太大。<br>**[approach]** QiMeng-Xpiler 用 LLM 缩小候选空间、符号合成限制语义，再做层次化调优。<br>**[evidence]** §8 对编译通过与计算测试分别报 100%/98.2%；只从通过计算测试的算子计入性能时，四种翻译方向平均达手工原生实现的 0.78×，不能把编译成功率当作性能可移植性。<br>**[takeaway]** 能编译、测试正确和达到原生速度是不同门槛。 [全文](https://www.usenix.org/system/files/osdi25-dong.pdf) |
 | 2025 | [ThunderKittens: Simple, Fast, and Adorable Kernels](https://proceedings.iclr.cc/paper_files/paper/2025/file/05dc08730e32441edff52b0fa6caab5f-Paper-Conference.pdf) | ICLR 2025 | **[problem]** Hopper kernel 要组织 warpgroup、布局和异步共享内存，原生写法样板多。<br>**[gap]** 更高层抽象常隐藏关键内存布局，导致代码短但流水性能差。<br>**[approach]** ThunderKittens 将 warp-level tile 与 CTA-level pipeline 做成贴近硬件的组合接口。<br>**[evidence]** H100 的非因果 attention forward 与 FA3 接近；对 FA3 的约 10% 至逾 40% 提升来自长至短序列的 backward，而不是单请求 decode；GEMM 另对 cuBLAS。<br>**[takeaway]** 易写和最快要同测，attention backward 或 SSM 的倍数不能当 decode。 [全文](https://proceedings.iclr.cc/paper_files/paper/2025/file/05dc08730e32441edff52b0fa6caab5f-Paper-Conference.pdf) |
 | 2026 | [TileLang: Bridge Programmability and Performance in Modern Neural Kernels](https://proceedings.iclr.cc/paper_files/paper/2026/hash/76fb92288bf90360c527efb0d1c2aba6-Abstract-Conference.html) | ICLR 2026 ([2025 preprint](https://arxiv.org/abs/2504.17577)) | **[problem]** 跨设备写高效算子既要表达 tile 数据流，又要控制存储层级和流水。<br>**[gap]** 固定的高层算子不暴露布局和流水，手写低层指令则难复用。<br>**[approach]** TileLang 显式保留 tile 布局、搬运和流水控制，编译侧根据部分标注推断布局，也可调用特定硬件原语。<br>**[evidence]** [ICLR 正式版 §5](https://proceedings.iclr.cc/paper_files/paper/2026/file/76fb92288bf90360c527efb0d1c2aba6-Paper-Conference.pdf) 的 MLA 在 H100 相对 Triton 为 4.06–10.59×，与手调 FlashMLA 接近；MI300X 相对 Triton 为 5.64–12.97×，对手调 AITER 仅 1.05×。<br>**[takeaway]** GPU 数据说明表达力，不是 Ascend 性能结论；移植要按具体 SoC 重验布局、资源、编译和执行。 |
 | 2026 | [HipKittens: Fast and Furious AMD Kernels](https://proceedings.mlsys.org/paper_files/paper/2026/hash/bc75fa9843a7905bbed9d83895a88f7f-Abstract-Conference.html) | MLSys 2026 | **[problem]** AMD GPU 的 wave 和分级 cache 访问不适合照搬 Hopper 的优化形状。<br>**[gap]** 机械移植模板可能导致 tile 过宽、cache reuse 下降和吞吐不足。<br>**[approach]** HipKittens 针对 AMD 的 wave、寄存器及 L2/LLC reuse 定义构件和调度。<br>**[evidence]** MI355X 表 2 中把 wave 专用于搬运只达最佳 BF16 GEMM 性能的约 80%；表 4 中 L2/LLC 感知调度对默认网格顺序最高再快 15%，例如 57 个输出 tile 跨 8 个 XCD 时，复用映射尤为关键。<br>**[takeaway]** 保持抽象可移植不等于替换同一 tile 参数就够了。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/bc75fa9843a7905bbed9d83895a88f7f-Paper-Conference.pdf) |
+
+##### 特定指令、精度和搬运原语如何落到后端？
+
+**同题辨析** · Tilus 处理低位布局，Wave 表达 wave 层映射，TMA 研究检查搬运条件。先核对对齐与重用次数，再把描述符和同步摊入每块。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2026 | [TileLoom: Automatic Dataflow Planning for Tile-Based Languages on Spatial Dataflow Accelerators](https://www.usenix.org/conference/osdi26/presentation/li-wei) | OSDI 2026 | **[problem]** 空间数据流加速器上的 NoC、bank 和 tile 归属不同，已有 tile 程序需额外规划数据流。<br>**[gap]** 直接把 GPU 程序映射到 mesh 往往会重复跨单元搬运。<br>**[approach]** TileLoom 将 tile 程序先降到 dataflow-agnostic IR，再根据拓扑模型搜索映射与搬运计划。<br>**[evidence]** 表 2 将 Wormhole/Blackhole 分列：相对 TTNN 原生 FlashAttention 为 1.94×/1.98×，Flash Decode 却为 0.84×/0.87×；Mamba Chunk Scan 的 27.23×/16.27× 对手是未融合组合。<br>**[takeaway]** 自动规划可移植到具有新拓扑的目标，但预测不等于实测延迟。 [全文](https://www.usenix.org/system/files/osdi26-li-wei.pdf) |
 | 2026 | [Tilus: A Tile-Level GPGPU Programming Language for Low-Precision Computation](https://doi.org/10.1145/3760250.3762219) | ASPLOS 2026 | **[problem]** 低精度 kernel 的 packed 位宽不总匹配硬件 load/MMA 指令形状。<br>**[gap]** 传统 tile DSL 的类型和布局限制难表达细粒度重排及反量化。<br>**[approach]** Tilus 的 algebraic layout 与显式 memory hierarchy 支持自定义类型、展开与调优。<br>**[evidence]** ASPLOS 的低位核对 Triton/Ladder/QuantLLM/MARLIN 分别为 1.75×/2.61×/1.29×/1.03×；图 14 固定 Llama3.3-70B 的 K=8192、N=57344 扫输入 token 数，测的不是整模吞吐。<br>**[takeaway]** 低位的实际执行格式和 layout 操作比只写 WnAm 更重要。 [全文](https://arxiv.org/pdf/2504.12984) |
 | 2026 | [Wave: A Symbolic Python DSL And Compiler for High-Performance Machine Learning](https://proceedings.mlsys.org/paper_files/paper/2026/hash/48c34730ff9a8574481a00ce8cb5e2cb-Abstract-Conference.html) | MLSys 2026 | **[problem]** AMD GPU kernel 需显式 subgroup 映射，但手工安排地址和 barrier 难维护。<br>**[gap]** 硬编码 lane 和 tile 会限制跨芯片适配，纯抽象又可能屏蔽性能细节。<br>**[approach]** Wave 将 wave-level 程序嵌入 Python，以符号索引和 lowering 选择映射。<br>**[evidence]** §6.2 的 attention 对 Triton 有慢 15% 到快 74% 的形状，谐均快 8.2%；§6.3 的 matmul 是另一组测量，573 个 FP16 ABᵀ 形状明确排除了 M=1，不能当单 token GEMV 证据。<br>**[takeaway]** 改 subgroup 宽度不代表所有 target 形状都会有收益，仍需 profiling。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/48c34730ff9a8574481a00ce8cb5e2cb-Paper-Conference.pdf) |
 | 2026 | [When and Why to Use TMA: A Workload-Grounded Characterization of Tensor Memory Acceleration on NVIDIA Hopper GPUs](https://arxiv.org/abs/2610.34907) | arXiv 2026 (IISCW 2026 workshop accepted) | **[problem]** Hopper 的 TMA 能卸载编址和搬运，但 descriptor、页连续性与访存粒度改变盈亏点。<br>**[gap]** 只凭 TMA 峰值带宽无法预测小传输、paged attention 与 multicast。<br>**[approach]** 论文用独立微基准和 FA3 测量控制 tile、dtype、页和群组数据共享，据此给出 dispatch 条件。<br>**[evidence]** 图 5 的 FA3 prefill/chunked prefill 相对 cp.async：BF16/FP16 提升 5.7%–11.9%，FP8 提升 13.4%–22.2%；128K FP16 dense decode 两条路径均到约 92% HBM 峰值，指令变少而墙钟无显著变化。<br>**[takeaway]** 选 TMA 先确认瓶颈确实在 issue/复制且满足 layout，不宜全量切换。 [全文](https://arxiv.org/pdf/2610.34907) |
 
 #### Reducing data movement and composing kernel components
+
+##### 算子组件如何传递数据以少写一次中间结果？
+
+**同题辨析** · VTC 延迟物化，PipeLink 连接兼容 tile，DITRON 跨设备安排同步。若下游改变布局或有第二个消费者，省下的写回可能重新出现。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -283,6 +394,10 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 #### Intermediate tensors, epilogues and operator fusion
 
+##### 融合哪段中间张量最能减少往返？
+
+**同题辨析** · CODA 从 GEMM 尾处理切入，ZipFusion 在读取 KV 时做融合，LLMFolder 还引入函数近似。后者需独立报告误差，不能按等价变换处理。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [CODA: Rewriting Transformer Blocks as GEMM-Epilogue Programs](https://arxiv.org/abs/2605.19269) | arXiv 2026 (NeurIPS 2026 listing; Track 未核定) | **[problem]** Transformer block 中多个 reduction 和 epilogue 形成反复读写的大中间张量。<br>**[gap]** 普通逐算子融合只能合并线性邻居，遇到全局统计需重新切核。<br>**[approach]** CODA 保留 GEMM 主循环，将局部缩放、成对变换与部分归约挂在持有输出 tile 的 warp；遇跨 warp 的列归约仍需局部结果经 shared memory 汇合。<br>**[evidence]** 图 8/10 对照是 cuBLAS + torch.compile 的完整 epilogue，裸 GEMM 只是无后处理的参考上界；图 11 的 block 才计入辅助归约和 glue，图 1 的 1B/H100 则是训练 profile。<br>**[takeaway]** 不能把代数重写后的优化直接外推至 decode，数值精度和融合边界要验证。 [全文](https://arxiv.org/pdf/2605.19269) |
@@ -294,37 +409,63 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 #### Pipelines, persistent execution and dependency signaling
 
+##### 如何表达跨块依赖与软件流水？
+
+**同题辨析** · ClusterFusion 利用簇内协作，Event Tensor 显式记录就绪，Twill 搜索流水。依赖正确只是起点，还要确认等待方没有占满生产者所需资源。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2025 | [ClusterFusion: Expanding Operator Fusion Scope for LLM Inference via Cluster-Level Collective Primitive](https://neurips.cc/virtual/2025/poster/116910) | NeurIPS 2025 | **[problem]** 大范围 GEMM epilogue 需要在多个 SM 间做 gather 或 reduction，CTA 内融合不够。<br>**[gap]** split 成独立 kernel 使中间数据穿过 HBM，通用融合也不利用 cluster 特性。<br>**[approach]** 定义 ClusterReduce 与 ClusterGather，在 GPU cluster 级编排跨 CTA 的数据复用。<br>**[evidence]** H100、FP16、cluster size 4、上下文 1K–16K，按 TPOT 对 vLLM：Llama2-7B 在 B=1 平均 1.39×、B=16 则 1.09×；DeepSeek-V2-Lite 对 TensorRT-LLM 从 1.51× 降到 1.07×（§4.1、附录 C）。<br>**[takeaway]** 函数能融合不等于硬件能高效交换；这里利用 cluster，不是多 GPU collective。 [全文](https://arxiv.org/pdf/2508.18850) |
 | 2025 | [PipeThreader: Software-Defined Pipelining for Efficient DNN Execution](https://www.usenix.org/conference/osdi25/presentation/cheng) | OSDI 2025 | **[problem]** 单个 DNN kernel 要同时安排加载、计算、存储和同步，手工 pipeline 难覆盖多 stage。<br>**[gap]** 固定软件流水忽略数据依赖和不同设备的 warp 资源。<br>**[approach]** PipeThreader 表达可组合的 software threads 与阶段依赖，由编译流水安排同步和分工。<br>**[evidence]** OSDI 图 12 中 H100 标准 MatMul 相对 cuBLAS 几何均值 1.06×；另测整模 RetNet-65B，相同流水技术对 ONNXRuntime 为 4.75×、对 Ladder 仅 1.01×，不能把较弱基线的优势称为通用收益。<br>**[takeaway]** 显式看等待链和已调优 baseline，避免把调度改进误判为 FLOPs 下降。 [全文](https://www.usenix.org/system/files/osdi25-cheng.pdf) |
 | 2026 | [DynaFlow: Transparent and Flexible Intra-Device Parallelism via Programmable Operator Scheduling](https://proceedings.mlsys.org/paper_files/paper/2026/hash/bbd7d8bd780fcf7143add2317ba04638-Abstract-Conference.html) | MLSys 2026 | **[problem]** 不同引擎想做 intra-device overlap，但专用 pipeline 侵入原模型实现。<br>**[gap]** 静态原生算子顺序及在每套框架手写分批导致难维护。<br>**[approach]** DynaFlow 在命令式 runtime 中开放 operator 调度和分块，用依赖关系选择可重叠工作。<br>**[evidence]** MLSys 的 NanoFlow-on-vLLM 集成在三模型对原 vLLM 的吞吐最高 1.17–1.29×。<br>**[takeaway]** 调度编排不等于消灭 launch：图 14 的 2×B200、Llama-3-8B/ShareGPT 以开图的 vLLM 为 1.00，DynaFlow 完整优化为 1.14、关图仅 0.96；比较 overlap 时须固定图状态。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/bbd7d8bd780fcf7143add2317ba04638-Paper-Conference.pdf) |
 | 2026 | [Event Tensor: A Unified Abstraction for Compiling Dynamic Megakernel](https://proceedings.mlsys.org/paper_files/paper/2026/hash/53d3f45797970d323bd8a0d379c525aa-Abstract-Conference.html) | MLSys 2026 | **[problem]** 动态图和数据依赖使 megakernel 难提前排定其全部任务。<br>**[gap]** 仅支持固定 shape 和控制流的编译方式无法表达动态局部就绪。<br>**[approach]** Event Tensor 用依赖事件的张量化描述抽象 worker 就绪和数据流，编译生成动态 megakernel。<br>**[evidence]** 图 14 的 Qwen3-30B-A3B、B=1，ETC 的端到端 TPOT 对 vLLM/SGLang 为 1.48×/1.20×；去掉 CPU 调度只计 GPU 时才是 1.49×/1.27×，且 dense 32B、TP4 的端到端仅为 vLLM 的 0.99–1.06×。<br>**[takeaway]** 状态事件是正确性合同，验证进度和跨操作依赖比只看融合率重要。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/53d3f45797970d323bd8a0d379c525aa-Paper-Conference.pdf) |
+| 2026 | [Optimal Software Pipelining and Warp Specialization for Tensor Core GPUs](https://www.usenix.org/conference/osdi26/presentation/soi) | OSDI 2026 | **[problem]** Tensor Core pipeline 的 warp 分工与 modulo schedule 相互制约。<br>**[gap]** 先决定 warp specialization 再局部调流水，可能错过更好排程或使片上存储不足。<br>**[approach]** Twill 联立搜索软件流水与 warp specialization，把工作集容量及依赖作为约束。<br>**[evidence]** Hopper attention forward 中 Twill 在 28 秒找到 PipeThreader 用 315 秒找到的排程；这是离线搜索耗时而非内核加速 11×，实际执行另在图 7 对 FA3 比 TFLOP/s。<br>**[takeaway]** 最优是对所建模型而言，不能外推到没编码的硬件资源和可变形状。 [全文](https://www.usenix.org/system/files/osdi26-soi.pdf) |
+
+##### 如何让常驻工作单元动态领取任务？
+
+**同题辨析** · MonoMoE 依靠权重复用，MPK 和 Meld 把工作拆成可调度任务。输入偏斜时检查队列尾部、原子操作和常驻资源，平均占用率不够。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2026 | [MonoMoE: An Efficient Fused Mega-kernel for Quantized MoE Decoding](https://arxiv.org/abs/2609.04244) | arXiv 2026 (preprint) | **[problem]** 小 batch MoE decode 的每专家 token 较少，拆路由、GEMM 和 combine 时有低利用率与搬运。<br>**[gap]** 按 token-major 为每个专家独立发起 grouped GEMM 难用满算力。<br>**[approach]** MonoMoE 用 weight-major persistent megakernel 融合量化权重计算和 routed experts 的执行。<br>**[evidence]** B=1/2/4/8 的 Qwen3.5-35B routed kernel 相对 vLLM grouped GEMM 为 1.17–1.54×；四路 TP 的服务测试则从 TPOT 恶化 1.2% 到改善 3.7%，另有负载的聚合输出吞吐最高 +31.8%，两者不是同一指标。<br>**[takeaway]** 算子融合提升必须通过路由偏斜、token batch 与服务临界路径验收。 [全文](https://arxiv.org/pdf/2609.04244) |
 | 2026 | [MPK: A Compiler and Runtime for Mega-Kernelizing Tensor Programs](https://www.usenix.org/conference/osdi26/presentation/cheng) | OSDI 2026 | **[problem]** 多 GPU decode 的 launch、跨 GPU 通信与数据依赖导致细粒度间隙。<br>**[gap]** 单个 handcrafted megakernel 难随着模型深度、并行划分和 shape 移植。<br>**[approach]** MPK 将 tensor inference 编译成细粒度任务 DAG，由 persistent device runtime 接续跨 GPU tasks。<br>**[evidence]** OSDI 对同代强基线报告最高 1.7× E2E，扩到 8×H100 的一组结果为 1.1–1.4×。<br>**[takeaway]** 图 13 用 4×H100、Qwen3-1.7B 保留同一 runtime，只把整次 collective 的单一事件换成细粒度依赖，迭代快约 1.1×；这才隔离出 overlap，不应拿整个 MPK 的最高 1.7× 归因。 [全文](https://www.usenix.org/system/files/osdi26-cheng.pdf) |
-| 2026 | [Optimal Software Pipelining and Warp Specialization for Tensor Core GPUs](https://www.usenix.org/conference/osdi26/presentation/soi) | OSDI 2026 | **[problem]** Tensor Core pipeline 的 warp 分工与 modulo schedule 相互制约。<br>**[gap]** 先决定 warp specialization 再局部调流水，可能错过更好排程或使片上存储不足。<br>**[approach]** Twill 联立搜索软件流水与 warp specialization，把工作集容量及依赖作为约束。<br>**[evidence]** Hopper attention forward 中 Twill 在 28 秒找到 PipeThreader 用 315 秒找到的排程；这是离线搜索耗时而非内核加速 11×，实际执行另在图 7 对 FA3 比 TFLOP/s。<br>**[takeaway]** 最优是对所建模型而言，不能外推到没编码的硬件资源和可变形状。 [全文](https://www.usenix.org/system/files/osdi26-soi.pdf) |
 | 2026 | [Taming Dynamism on GPUs: Cross-SM Kernel Fusion via SM Cooperation and Just-in-Time Reduction](https://doi.org/10.1145/3830418.3843857) | SOSP 2026 | **[problem]** MoE 专家分配和连续批处理的输入形状不规则，重负载 SM 拖出长尾，阶段交界还可能把中间状态写回 HBM。<br>**[gap]** 逐 SM 静态 fusion 无法处理这些动态依赖，split-KV 与 combine 等分阶段实现仍需阶段级同步和中间写回。<br>**[approach]** Meld 在 TileLang/TVM 上拆成动态子任务，由运行时放置，借跨 SM 协作和 just-in-time reduction 在依赖满足时归并局部状态。<br>**[evidence]** §6 分开比较算子和整服务：decode attention 平均约 1.3× 强基线；Fig. 14 的 Mini-SGLang 实际请求 trace 离线回放最高 1.39× tokens/s，不是在线 SLO goodput。<br>**[takeaway]** 这项 TP/EP 结果不能和源代码可移植性合并：图 14 的 dense 8B/32B 用 TP1，MoE 30B/235B 用 TP4+EP4；§6.6 提及 Ascend 实现但未给 910B2 同口径结果，静态 GEMM 仍有更简单的调度选择。 [全文](https://ipads.sjtu.edu.cn/zh/publications/sosp26-he.pdf) |
-| 2026 | [One Megakernel is Not Enough: Predicting Where to Cut for Streaming Inference](https://arxiv.org/abs/2610.35336) | arXiv 2026 (preprint; Oct 26) | **[problem]** 流式推理多段任务有不同依赖和时限，全融合会破坏可并行部分或让每步等更久。<br>**[gap]** 固定一个 megakernel 或全用传统图，都忽略切点和模型边界。<br>**[approach]** 用 conventional-graph profile、孤立算子和源码约束预测可用的切分候选，再做实测。<br>**[evidence]** NH-TTS batch 32 的三 megakernel 相对 TensorRT 首音频发布快 4.05×，相对全融合单 kernel 快 21.4%；Qwen3-TTS 是另一组。<br>**[takeaway]** 切得更多也会输：H100 NVL 上，Qwen3-TTS 四段在 B=48/64 比常规执行慢 4.2%/3.2%；若可重叠时间已小于切段、同步和首段预热的固定成本，保留 graph 更快。 [全文](https://arxiv.org/pdf/2610.35336) |
-| 2026 | [Understanding GPU Megakernels: Why Residency Can Mislead](https://arxiv.org/abs/2611.00495) | arXiv 2026 (Oct 31 submitted; Nov list) | **[problem]** megakernel 里 residency 高的任务仍可能受寄存器、访存或跨任务干扰。<br>**[gap]** 仅按 occupancy 或不公平的序列基线容易错判融合是否划算。<br>**[approach]** 对独立调好的普通执行和 fused 路径作 shape sweep，比较实际 GEMM region 与总时间。<br>**[evidence]** 图 8 针对 48 个 GEMM–AllReduce 形状点分别调优 GEMM 与 multimem AllReduce 后再比较，融合快过 1% 的 11 点、慢过 1% 的 31 点、余 6 点在 ±1%；CTA 能共驻不能证明关键路径缩短。<br>**[takeaway]** 这是 megakernel 候选验收的反例，用实测关键路径判断。 [全文](https://arxiv.org/pdf/2611.00495) |
 | 2026 | [KOSMOS: Self-scheduling Persistent Kernels for Communication-Compute Overlap](https://arxiv.org/abs/2611.07477) | arXiv 2026 | **[problem]** 通信和计算的 tile progress 随输入变化，固定 worker 切分会让一侧空闲。<br>**[gap]** 预设多少 warps 做 collective 不能跟数据就绪动态变化。<br>**[approach]** KOSMOS 用 persistent 自调度 tile 任务，根据 readiness 让计算和通信角色切换。<br>**[evidence]** MoE 前向的双向角色切换在 MI350X/MI355X 各 36 个设置都胜固定分工，几何均值各约 1.04×；1.06×/1.08× 属于反向，不能拿作推理收益。<br>**[takeaway]** 先量动态角色机制自身的收益，再报整个重叠系统。 [全文](https://arxiv.org/pdf/2611.07477) |
 | 2026 | [MegaOps: A Kernel Overlapping Framework with PyTorch-like Modularity and Megakernel Performance](https://arxiv.org/abs/2611.16248) | arXiv 2026 (Nov 12 preprint) | **[problem]** 大型 megakernel 开发牺牲算子模块化，并可能把跨 kernel 的最佳流水写死。<br>**[gap]** 普通 PyTorch 风格组合易开发却保留 dispatch 间隙。<br>**[approach]** MegaOps 构造可组合的算子重叠执行框架，用共享调度连接异步任务。<br>**[evidence]** 作者相对非 megakernel vLLM 的 A100/L40 测试平均约 1.23×/1.15×；H100 和 speculative 模式另报。<br>**[takeaway]** 在 Llama-3.1-70B 上，对另一套已调优的 ThunderKittens megakernel，MegaOps 吞吐为其 0.94–1.15×；快慢会翻转，不能只和无重叠 vLLM 比。 [全文](https://arxiv.org/pdf/2611.16248) |
+
+##### 何时拆开大核让多个阶段重叠？
+
+**同题辨析** · 多段方案让相邻阶段并行，整核测量说明形状改变会重排优劣。用独立调优过的图执行作底线，逐段加入同步。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [One Megakernel is Not Enough: Predicting Where to Cut for Streaming Inference](https://arxiv.org/abs/2610.35336) | arXiv 2026 (preprint; Oct 26) | **[problem]** 流式推理多段任务有不同依赖和时限，全融合会破坏可并行部分或让每步等更久。<br>**[gap]** 固定一个 megakernel 或全用传统图，都忽略切点和模型边界。<br>**[approach]** 用 conventional-graph profile、孤立算子和源码约束预测可用的切分候选，再做实测。<br>**[evidence]** NH-TTS batch 32 的三 megakernel 相对 TensorRT 首音频发布快 4.05×，相对全融合单 kernel 快 21.4%；Qwen3-TTS 是另一组。<br>**[takeaway]** 切得更多也会输：H100 NVL 上，Qwen3-TTS 四段在 B=48/64 比常规执行慢 4.2%/3.2%；若可重叠时间已小于切段、同步和首段预热的固定成本，保留 graph 更快。 [全文](https://arxiv.org/pdf/2610.35336) |
+| 2026 | [Understanding GPU Megakernels: Why Residency Can Mislead](https://arxiv.org/abs/2611.00495) | arXiv 2026 (Oct 31 submitted; Nov list) | **[problem]** megakernel 里 residency 高的任务仍可能受寄存器、访存或跨任务干扰。<br>**[gap]** 仅按 occupancy 或不公平的序列基线容易错判融合是否划算。<br>**[approach]** 对独立调好的普通执行和 fused 路径作 shape sweep，比较实际 GEMM region 与总时间。<br>**[evidence]** 图 8 针对 48 个 GEMM–AllReduce 形状点分别调优 GEMM 与 multimem AllReduce 后再比较，融合快过 1% 的 11 点、慢过 1% 的 31 点、余 6 点在 ±1%；CTA 能共驻不能证明关键路径缩短。<br>**[takeaway]** 这是 megakernel 候选验收的反例，用实测关键路径判断。 [全文](https://arxiv.org/pdf/2611.00495) |
 | 2026 | [SubGPU Pipelining: Intra-GPU Fine-Grained Spatial Parallelism for LLM Inference](https://arxiv.org/abs/2611.14904) | arXiv 2026 (Nov 11 preprint) | **[problem]** 同一 GPU 上较少请求的工作短而碎片化，时间分复用会浪费空间并反复访存。<br>**[gap]** 全设备顺序运行只在并发曲线某些位置高效。<br>**[approach]** SubGPU Pipelining 将多个 stage 映射到 GPU 子域并流水，重叠各段并保留局部复用。<br>**[evidence]** 同设备吞吐下每用户至多 2.2×（反向约束下设备吞吐至多 1.9×）是模拟器的 Pareto 前沿；实机只用一张 B200 重放 GPT-OSS-120B 的一个 rank，B=2048、36 层，14.970→13.424 ms（−10.33%），通信以虚拟核建模（§5.3）。<br>**[takeaway]** 真实试验是 68/80 SM 的两个 Green Context 与事件/图重放，基线用全 148 SM；不是 32 卡在线服务实测，也不能把单 rank 的 10.33% 与模拟前沿 2.2× 混报。 [全文](https://arxiv.org/pdf/2611.14904) |
 
 #### Dynamic shape adaptation, graph execution and coexistence
+
+##### 动态图、形状变化与共驻任务怎样避免反复启动？
+
+**同题辨析** · GraCE 用间接寻址保留重放，XY-Serve 重组注意力任务。分别统计能复用的图、需要重新绑定的数据和退回普通执行的请求。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [BaseRT: Best-in-Class LLM Inference on Apple Silicon via Native Metal](https://arxiv.org/abs/2607.00501) | arXiv 2026 (preprint) | **[problem]** Apple Silicon 上通用可移植执行栈的 dispatch 和内存路径难贴合统一内存。<br>**[gap]** 沿用通用 kernel 在小模型、小 batch 容易由固定开销主导。<br>**[approach]** BaseRT 直接用 Metal 管执行、内存和融合流水，自主实现常见运算路径。<br>**[evidence]** M4 Pro、tg128 的 Q4/Q8 decode 对 llama.cpp 为 1.04–1.56×，但表 1 的 Gemma-4-26B-A4B Q4 对 MLX 只有 0.90×；模型、量化格式、Metal 后端须同时列出。<br>**[takeaway]** Metal 的收益不能外推到 PCIe GPU，也需核对模型量化是否对齐。 [全文](https://arxiv.org/pdf/2607.00501) |
 | 2026 | [GraCE: Unlocking CUDA Graphs with Compiler Support for ML Workloads](https://www.usenix.org/conference/osdi26/presentation/ghosh) | OSDI 2026 | **[problem]** CUDA Graph 降 launch 但动态 shape、输入重绑定和图结构容易使框架退回。<br>**[gap]** 给整段盲 capture 可能因动态数据、额外拷贝或重放成本胜不过 eager。<br>**[approach]** GraCE 编译识别图边界并用指针间接层更新动态绑定，尽量保留可 replay 部分。<br>**[evidence]** OSDI 测试相对 PyTorch2-CG 几何均值 +29%；XLNet inference 达 3.36×，因为该对照实际未能捕获任何图而 GraCE 使 413 个 kernel 经图执行，不是已捕获同一图的 replay 自身快 3.36×。<br>**[takeaway]** 区分 graph admission、数据迁移与 replay 速度，再诊断 host overhead。 [全文](https://www.usenix.org/system/files/osdi26-ghosh.pdf) |
-| 2026 | [Taming Dynamic Diffusion LLM Inference through Virtual Static Execution](https://doi.org/10.1145/3797905.3800520) | ICS 2026 | **全文待核。** [ICS 会议日程](https://dipsa-qub.github.io/ICS2026-webpage/program/program.html)与[作者出版记录](https://pacman.cs.tsinghua.edu.cn/~zjd/publication/generated/dblp-confics-zhu-wlwlz-26/)确认是 Prism：以物理 bucket 稳定形状、跨迭代预算平滑工作，并跳过 padding；这是动态图适配，不是单算子本身加速。当前只把这些机制作为阅读线索，未核到原文实验的硬件、baseline 与计时边界，不引用吞吐或延迟倍数。 |
+| 2026 | [Taming Dynamic Diffusion LLM Inference through Virtual Static Execution](https://doi.org/10.1145/3797905.3800520) | ICS 2026 | **全文待核。** [ICS 会议日程](https://dipsa-qub.github.io/ICS2026-webpage/program/program.html)与[作者出版记录](https://pacman.cs.tsinghua.edu.cn/~zjd/publication/generated/dblp-confics-zhu-wlwlz-26/)确认是 Prism：以物理 bucket 稳定形状、跨迭代预算平滑工作，并跳过 padding；这是动态图适配，不是单算子本身加速。当前只把这些机制作为阅读线索，未核到原文实验的硬件、baseline 与计时边界，不引用吞吐或延迟倍数。<br>**待核问题** 固定有效 token 数，分别关闭跨迭代平滑和跳过填充，剩余的图重放收益有多少？ |
 | 2026 | [XY-Serve: End-to-End Versatile Production Serving for Dynamic LLM Workloads](https://doi.org/10.1145/3760250.3762228) | ASPLOS 2026 | **[problem]** Prefix、chunking 和多 token verify 令 NPU 的 Q/K 形状与掩码随请求变化，固定块难保持效率。<br>**[gap]** 整块 attention 或把尾块 padding 都写回设备外存，会为并不存在的行付代价。<br>**[approach]** XY-Serve 用 Meta-Attention 重组任务并衔接 Cube/Vector，SmoothGEMM 在片上做虚拟尾块填充，外存只读写有效区。<br>**[evidence]** Llama2-7B/Qwen2-7B 的 TP1 投影形状中，SmoothGEMM 对 torch-npu linear 平均快 14.6%；另一个 Qwen2-7B 的 QPS 对照加了调度，不能归给算子（[作者 v1 图 17–18](https://arxiv.org/html/2412.18106v1)）。<br>**[takeaway]** 作者 v1 也给出反例：decode-heavy 且高压时，开启 P/D/V 融合后与 prefill 合批的 decode 增多，TTFT 略恶化；单算子快或平均 QPS 高，不能代替特定负载的首 token 尾延迟。 |
-| 2026 | [Efficient GPU Multitasking with Morphable Kernels](https://doi.org/10.1145/3830418.3843904) | SOSP 2026 | **已核作者制品，正式论文全文待核。** MorphX 用编译改写和 CUDA runtime 截获共驻 kernel，在运行中让出/收回计算资源；其 [P/D 参考记录](https://github.com/thustorage/MorphX/blob/4404aed4c180ad83c31179e1ce08ae2234390853/logs/reference/part2-pd-colocate/tables/Figure13.tsv) 中，输入 2048、输出 256、1 RPS 时，相对 baseline，P99 TTFT 从 185 ms 升到 565 ms，而另一列 P99 从 33 ms 降到 28 ms。[分析脚本](https://github.com/thustorage/MorphX/blob/4404aed4c180ad83c31179e1ce08ae2234390853/scripts/ae/run_pd_colocate_part2.py#L923-L991)是按 token 数对每请求平均 TBT 加权求分位，并非逐 token 间隔的 P99；这是制品观察，不是“前后台一齐变快”的结论。 |
+| 2026 | [Efficient GPU Multitasking with Morphable Kernels](https://doi.org/10.1145/3830418.3843904) | SOSP 2026 | **已核作者制品，正式论文全文待核。** MorphX 用编译改写和 CUDA runtime 截获共驻 kernel，在运行中让出/收回计算资源；其 [P/D 参考记录](https://github.com/thustorage/MorphX/blob/4404aed4c180ad83c31179e1ce08ae2234390853/logs/reference/part2-pd-colocate/tables/Figure13.tsv) 中，输入 2048、输出 256、1 RPS 时，相对 baseline，P99 TTFT 从 185 ms 升到 565 ms，而另一列 P99 从 33 ms 降到 28 ms。[分析脚本](https://github.com/thustorage/MorphX/blob/4404aed4c180ad83c31179e1ce08ae2234390853/scripts/ae/run_pd_colocate_part2.py#L923-L991)是按 token 数对每请求平均 TBT 加权求分位，并非逐 token 间隔的 P99；这是制品观察，不是“前后台一齐变快”的结论。<br>**待核问题** 同一到达流的首字与后续间隔是否同时达标？需核对制品另一列 P99 的定义和分母。 |
 
 ### Communication, Memory & I/O (19)
 
 先沿关键路径分三笔账：谁发起和推进搬运（GPU、CPU 或 NIC），计算最早能消费哪一块，以及未被隐藏的等待到底多久。集体通信微基准、存储 IOPS、一个模型步、带排队的请求时延有不同分母；在同资源与负载下跨过这几层，才能判定重叠是否让服务更快。
 
 #### Network and collective progress at tile granularity
+
+##### 跨设备 tile 何时就绪并允许下游开算？
+
+**同题辨析** · TileLink 和 ParallelKittens 把通信推进到 tile，Theseus 的正式全文仍待核。对同一拓扑比较首块可读与末块完成，别只看发送完成。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -333,24 +474,39 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 | 2026 | [ParallelKittens: Systematic and Practical Simplification of Multi-GPU AI Kernels](https://proceedings.mlsys.org/paper_files/paper/2026/hash/ff997469ac66cf893c4183efeb22212a-Abstract-Conference.html) | MLSys 2026 | **[problem]** 多 GPU 算子中数据、张量、序列等切分各有通信图，手写重复执行逻辑。<br>**[gap]** 普适 collective API 不够表达 tile 内的计算/通信依赖。<br>**[approach]** ParallelKittens 提供少数 C++ 通信与布局构件，并给出按拓扑设计流水的规则。<br>**[evidence]** [MLSys Figs. 9–11](https://proceedings.mlsys.org/paper_files/paper/2026/file/ff997469ac66cf893c4183efeb22212a-Paper-Conference.pdf)：张量并行 GEMM 组合的单项对 Flux 为 0.97–2.33×，并非每个形状都赢；4.08× 是另一种八卡序列并行 Ring Attention 对照，不是整个模型加速。<br>**[takeaway]** 同一 API 的最大值不可跨 parallelism，复用核心是依赖和拓扑抽象。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/ff997469ac66cf893c4183efeb22212a-Paper-Conference.pdf) |
 | 2026 | [Purlin: Separating Orchestration from the Datapath of Collectives](https://arxiv.org/abs/2609.36954) | arXiv 2026 (preprint) | **[problem]** collective 每换一代互连都要重写，算法编排与 datapath 实现耦合。<br>**[gap]** 保留单个通信 API 还不够，内部仍难共享调度。<br>**[approach]** Purlin 先以输入→输出 layout 描述 collective，再用 Stage/Notify/Consume 协议约定哪份数据可读；实际 copy/reduce 由适配硬件的 Atom 执行，更换传输机制不必重写整套顺序。<br>**[evidence]** [Fig. 12b](https://arxiv.org/pdf/2609.36954)：8×H200、FP8 DeepSeek-V4-Flash 重放 1,000 条 Mooncake 请求；0.2–0.55 req/s 时请求中位延迟仅改善 1.08–1.11×，1.5 req/s 时 121.3→41.5 s（2.92×）；另报的 interactivity 峰值是 2.85×。<br>**[takeaway]** 此 trace 的实际完成率约在 1.2–1.4 req/s 饱和，高 offered load 的收益包括积压消退；不能把整项延迟下降直接归为 collective 指令更快。 [全文](https://arxiv.org/pdf/2609.36954) |
 | 2026 | [Syncopate: Efficient Multi-GPU AI Kernels via Automatic Chunk-Centric Compute-Communication Overlap](https://www.usenix.org/conference/osdi26/presentation/qiang) | OSDI 2026 | **[problem]** 编写将 tile 计算与端到端通信重叠的多 GPU kernel 难组合复用。<br>**[gap]** 按完整张量排程让时间线串行，硬编码 tile protocol 又会绑拓扑。<br>**[approach]** Syncopate 在 Triton 上引入 chunk 语义，分别表述本地计算和全局通信排程，再生成同步。<br>**[evidence]** [OSDI §6.2、Figs. 8–10](https://www.usenix.org/system/files/osdi26-qiang.pdf) 比的是多 GPU **算子**：作者汇总平均 1.3×、最高 4.7×；对已手调的 AG-GEMM/GEMM-RS，4×H100 平均只达所测最佳对照的 99.8%，8×H100 为 104%。<br>**[takeaway]** 固定上层切分和通信 schedule，只换 chunk 级同步或重叠方式，能隔离算子收益；模型推理请求的 TTFT/ITL 不是此实验的终点。 [全文](https://www.usenix.org/system/files/osdi26-qiang.pdf) |
-| 2026 | [Theseus: Runtime-Adaptive GPU Collective Communication with Hot-Swappable Schedules](https://doi.org/10.1145/3789240.3829134) | SIGCOMM 2026 | **全文待核**：[SIGCOMM 论文及作者报告](https://conferences.sigcomm.org/sigcomm/2026/program/papers/)针对长任务中通信计划不能换的问题。[作者实现](https://github.com/N2-Sys/Theseus/blob/5b39a5c8a35a84bed35e3b3d39517700f1acf30d/include/theseus/selector.hpp#L71-L86)按 collective、原地与否、world size 筛可用计划，再比较优先级；没有可用方案可返回空，并非无条件替代 NCCL。代码不提供论文的应用时延对照，暂不列 LLM 加速数字。 |
+| 2026 | [Theseus: Runtime-Adaptive GPU Collective Communication with Hot-Swappable Schedules](https://doi.org/10.1145/3789240.3829134) | SIGCOMM 2026 | **全文待核**：[SIGCOMM 论文及作者报告](https://conferences.sigcomm.org/sigcomm/2026/program/papers/)针对长任务中通信计划不能换的问题。[作者实现](https://github.com/N2-Sys/Theseus/blob/5b39a5c8a35a84bed35e3b3d39517700f1acf30d/include/theseus/selector.hpp#L71-L86)按 collective、原地与否、world size 筛可用计划，再比较优先级；没有可用方案可返回空，并非无条件替代 NCCL。代码不提供论文的应用时延对照，暂不列 LLM 加速数字。<br>**待核问题** 无可用计划、原地操作和通信组大小变化各触发哪条回退？切换造成的停顿计入了哪个窗口？ |
 | 2026 | [mKernel: Fast Multi-GPU, Multi-Node Fused Kernels](https://arxiv.org/abs/2609.13585) | arXiv 2026 (preprint; Sep) | **[problem]** 多节点 fused kernel 跨 NVLink 与 RDMA 不同延迟/拥塞域。<br>**[gap]** 只在机内融合不能提前驱动跨节点传输和计算。<br>**[approach]** mKernel 预先组织两层拓扑的 pipeline，配合细粒度传输与 GPU 计算对接。<br>**[evidence]** 两套 16×H200 平台上 AllGather+GEMM 在 EFA 最多 1.41×，ConnectX-7 最多 1.34×。<br>**[takeaway]** [Fig. 4](https://arxiv.org/pdf/2609.13585) 在 ConnectX-7 上直接从 GPU 敲网卡门铃的 IBGDA，相对批量提交命令的 host proxy 没有稳定吞吐优势；proxy 负责指令，不代表权重或 activation 经过 CPU 拷贝。 [全文](https://arxiv.org/pdf/2609.13585) |
 
 #### I/O, memory placement and heterogeneous data movement
 
+##### 如何减少访存、页映射与 I/O 控制开销？
+
+**同题辨析** · uGDS 缩短提交路径，CoPilotIO 处理完成通知，MoonBright 关注映射。拆开提交、设备服务、通知和地址更新，才能找到小 I/O 的固定开销。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [uGDS: A User-Space Development Kit for High-Performance GPU Direct Storage](https://arxiv.org/abs/2610.30868) | arXiv 2026 (technical report) | **[problem]** GPU direct storage 的小块 I/O 开销和串行提交会挡住 device compute。<br>**[gap]** 只避开 host copy 不代表 descriptor 路径廉价，也不能自动批量化。<br>**[approach]** uGDS 将控制放在用户态，提供可批量提交、映射、流依赖和 overlap 的统一接口。<br>**[evidence]** [Fig. 14](https://arxiv.org/pdf/2610.30868) 固定一个发起线程、一条 QP：4 KiB I/O 用轮询代替 MSI-X 后平均 21.0→约 9.0 µs，但发起线程 CPU 利用率从 41.5% 到 100%；这是存储请求，不是生成一个 token 的时延。<br>**[takeaway]** 用真正的 I/O 大小、队列深度和数据驻留条件去测，不以驱动开销微基准推模型。 [全文](https://arxiv.org/pdf/2610.30868) |
-| 2025 | [Fast On-device LLM Inference with NPUs](https://doi.org/10.1145/3669940.3707239) | ASPLOS 2025 | **[problem]** 移动端 NPU 对大块算力友好，但运行时通常要求静态 shape 且共享内存有额外约束。<br>**[gap]** 直接把所有 phase 从 CPU/GPU 移到 NPU 可能在动态生成上输给 host。<br>**[approach]** llm.npu 将合适的 prompt 计算分块编译到 NPU，和 CPU/GPU 路径协同以减小边界搬运。<br>**[evidence]** [ASPLOS §5](https://xumengwei.github.io/files/ASPLOS25-NPU.pdf)：Redmi K70 Pro 上 1,024-token prefill，对 MLC-GPU 快 32.5–43.6×，对 TFLite-GPU 是 1.27–2.34×，同用 NPU 的 PowerInfer-V2 对照为 3.28–5.32×；不是三次不同的 NPU 算子峰值。<br>**[takeaway]** 手机 NPU 的可卸载边界应按具体编译和内存合同验证。 [全文](https://xumengwei.github.io/files/ASPLOS25-NPU.pdf) |
-| 2025 | [MAS-ATTENTION: MEMORY-AWARE STREAM PROCESSING FOR ATTENTION ACCELERATION ON RESOURCE-CONSTRAINED EDGE DEVICES](https://proceedings.mlsys.org/paper_files/paper/2025/hash/d3cf1559a8795eb1ed2b3ad52409ac7d-Abstract-Conference.html) | MLSys 2025 | **[problem]** 资源受限设备片上缓冲太小，attention fusion 也会因 spill 失去效益。<br>**[gap]** 只从统一 tile pattern 推断无写回不能反映软硬件流水。<br>**[approach]** MAS-Attention 协同安排 tiled matmul 与 softmax 的流式访存和片上暂存。<br>**[evidence]** [MLSys 实验](https://proceedings.mlsys.org/paper_files/paper/2025/file/d3cf1559a8795eb1ed2b3ad52409ac7d-Paper-Conference.pdf) 中对 FLAT 的 2.75× 峰值及 54% 节能来自模拟；华为 MatePad Pro 13.2 的 DaVinci NPU 实测 attention 范围是 1.30–1.76×、几何平均 1.42×，不含其余 Transformer 层。<br>**[takeaway]** 将模拟和实机分开，不把算子能耗当整机每请求量。 [全文](https://proceedings.mlsys.org/paper_files/paper/2025/file/d3cf1559a8795eb1ed2b3ad52409ac7d-Paper-Conference.pdf) |
-| 2025 | [MEADOW: Memory-efficient Dataflow and Data Packing for Low Power Edge LLMs](https://proceedings.mlsys.org/paper_files/paper/2025/hash/259a5df46308d60f8454bd4adcc3b462-Abstract-Conference.html) | MLSys 2025 | **[problem]** 低带宽边缘硬件用 token 内的权重 tile 和 activation 排程会浪费读取与传输。<br>**[gap]** 直接从高带宽 GPU 复制 GEMM 数据流不能充分利用小片上存储。<br>**[approach]** MEADOW 结合 token-parallel 数据流和低位权重 packing 提高有效内存复用。<br>**[evidence]** [MLSys Figs. 6–7](https://proceedings.mlsys.org/paper_files/paper/2025/file/259a5df46308d60f8454bd4adcc3b462-Paper-Conference.pdf)：ZCU102 上的 OPT-125M 对 GEMM，在 1 Gbps DRAM 预算下 TTFT 改善 1.57–2.50×；给到 12 Gbps 时为 1.5–1.7×。OPT-1.3B 在 1 Gbps 的逐 token 间隔仅改善 1.50–1.53×。<br>**[takeaway]** 成本主要来自数据移动，参考硬件与带宽条件比理论算力更重要。 [全文](https://proceedings.mlsys.org/paper_files/paper/2025/file/259a5df46308d60f8454bd4adcc3b462-Paper-Conference.pdf) |
 | 2025 | [Neuralink: Fast on-Device LLM Inference with Neuron Co-Activation Linking](https://doi.org/10.1145/3676642.3736114) | ASPLOS 2025 | **[problem]** 手机激活稀疏推理只需要部分 FFN 神经元，但 flash 读取按页，随机选择仍读出许多无用页面。<br>**[gap]** 按单神经元活跃度排序忽略同一 token 下的共激活关系。<br>**[approach]** Neuralink 将经常共激活的权重重新布局在相近页，并配合预取与分组选择。<br>**[evidence]** [ASPLOS Fig. 9、Table 6](https://arxiv.org/pdf/2410.19274) 的两款手机上，平均请求时延加速对 llama.cpp、LLMFlash、Neuralink-S 分别是 2.37×、1.48×、1.25×；仅看相对更稠密的非 OPT 模型，对 LLMFlash 的优势缩至 1.39×。<br>**[takeaway]** 这是 co-activation 的 I/O 局部性，不是精确稀疏压缩即省同样字节。 [全文](https://arxiv.org/pdf/2410.19274) |
-| 2026 | [Communication-Efficient Verifiable Attention for LLM Inference (VeriAttn)](https://arxiv.org/abs/2606.16352) | arXiv 2026 (preprint) | **[problem]** 在保留计算验证的外包 attention 中，安全环境与 GPU 之间会搬大量中间数据。<br>**[gap]** 纯 offload 不提供相同验证保证，而完整可信环境口径又有更大算力限制。<br>**[approach]** VeriAttn 对 attention 特殊非线性采用可验证的计算分解，减少跨验证边界数据。<br>**[evidence]** [Fig. 8](https://arxiv.org/pdf/2606.16352) 在 batch 1、输入 6,000 token 的**验证开启 prefill TTFT** 上，对 TSDP 是 2.60–3.38×，对全 TEE 是 3.14–5.19×；无验证 GPU 执行只能作时间下界，不是同一完整性合同。<br>**[takeaway]** 性能表必须标注相同威胁模型和验证合同，不以无保护吞吐为直接替代。 [全文](https://arxiv.org/pdf/2606.16352) |
 | 2026 | [CoPilotIO: CPU as a Co-Pilot for GPU I/O to Free GPU Compute](https://www.usenix.org/conference/osdi26/presentation/chen-guanyi) | OSDI 2026 | **[problem]** GPU 自己轮询 I/O completion 会占用 SM 并干扰计算，全部交给 CPU 又有交接成本。<br>**[gap]** 固定将控制放一侧无法随在途队列状态调度。<br>**[approach]** CoPilotIO 根据 completion queue 活跃度用自适应的 CPU/GPU 协同轮询。<br>**[evidence]** [OSDI 应用实验](https://www.usenix.org/system/files/osdi26-chen-guanyi.pdf)：与 GPU 侧轮询的 BaM 相比，MoE 的 1.44× 和推荐模型 DLRM 的 1.85× 来自两个工作负载；后者可用 MLP 填补原先被 embedding I/O 轮询占住的周期。<br>**[takeaway]** 把轮询交给 CPU 不是无条件省时：高 IOPS 时 CPU 也可饱和，系统会把部分工作还给 GPU；应同时报发起线程占用、GPU 等待、I/O 深度和端到端时延。 [全文](https://www.usenix.org/system/files/osdi26-chen-guanyi.pdf) |
 | 2026 | [MoonBright: A GPU Memory Allocator with Device-Side Page Table Materialization and Deferred TLB Coherence](https://www.usenix.org/conference/osdi26/presentation/zhang-yangyu) | OSDI 2026 | **[problem]** 动态 GPU 内存服务中，host 页表操作和即时 coherence 会造成分配与映射尾延迟。<br>**[gap]** 低开销 caching allocator 对动态页映射仍绕不开部分 host 维护。<br>**[approach]** GPU 在设备侧构建页表，新分配先使用未用过的 VA，旧 TLB 项不会命中新映射；VA 回收、remap 或权限改变等场景仍要显式维持一致性，延后不等于取消。<br>**[evidence]** [OSDI Fig. 8](https://www.usenix.org/system/files/osdi26-zhang-yangyu.pdf)：相对 vAttention 的最大 TTFT 改善为 Llama-2-7B 8.2×、Llama-3-8B 2.9×；后者 GQA 的 KV 头更少，可省的 remap 更少。单独四卡 2 GB 映射相对 CUDA VMM 的 12,700× 不是请求加速。<br>**[takeaway]** GPU VA 管理的 correctness 和设备边界要逐项验，不可读成 paging 任意无开销。 [全文](https://www.usenix.org/system/files/osdi26-zhang-yangyu.pdf) |
 | 2026 | [Understand and Accelerate Memory Processing Pipeline for Large Language Model Inference](https://proceedings.mlr.press/v306/he26ab.html) | ICML 2026 | **[problem]** 长上下文推理的 retrieval、过滤和缓存准备等 memory-processing 操作挤占 GPU。<br>**[gap]** 只优化 Transformer 算子会使这些阶段更显著，CPU 下放又可能引入搬运。<br>**[approach]** 作者刻画 memory processing pipeline，使用 FPGA 数据流卸载匹配阶段并和 GPU 协同。<br>**[evidence]** [ICML Figs. 9–11](https://raw.githubusercontent.com/mlresearch/v306/main/assets/he26ab/he26ab.pdf) 的 MI210＋Alveo U55C：DeepSeek Attention 的 memory-processing 模块改善 1.3–2.2×，全路径仅 1.1–1.2×；RAG 检索、reranker 及其 2.2× 端到端峰值另计。<br>**[takeaway]** 这里的 memory 是为生成准备的数据，不是通用显存分配；超过 1M token 时 LServe/DeepSeek Attention 在 FPGA 上需读外部 HBM 而减速，切回 GPU 可能比继续卸载好。 [全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/he26ab/he26ab.pdf) |
 
+##### 如何在受限设备间划分计算和数据？
+
+**同题辨析** · llm.npu 与 MAS-Attention 解决异构执行或片上调度，VeriAttn 还要求验证结果。加入验证的一侧必须计入校验通信和可信计算开销。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2025 | [Fast On-device LLM Inference with NPUs](https://doi.org/10.1145/3669940.3707239) | ASPLOS 2025 | **[problem]** 移动端 NPU 对大块算力友好，但运行时通常要求静态 shape 且共享内存有额外约束。<br>**[gap]** 直接把所有 phase 从 CPU/GPU 移到 NPU 可能在动态生成上输给 host。<br>**[approach]** llm.npu 将合适的 prompt 计算分块编译到 NPU，和 CPU/GPU 路径协同以减小边界搬运。<br>**[evidence]** [ASPLOS §5](https://xumengwei.github.io/files/ASPLOS25-NPU.pdf)：Redmi K70 Pro 上 1,024-token prefill，对 MLC-GPU 快 32.5–43.6×，对 TFLite-GPU 是 1.27–2.34×，同用 NPU 的 PowerInfer-V2 对照为 3.28–5.32×；不是三次不同的 NPU 算子峰值。<br>**[takeaway]** 手机 NPU 的可卸载边界应按具体编译和内存合同验证。 [全文](https://xumengwei.github.io/files/ASPLOS25-NPU.pdf) |
+| 2025 | [MAS-ATTENTION: MEMORY-AWARE STREAM PROCESSING FOR ATTENTION ACCELERATION ON RESOURCE-CONSTRAINED EDGE DEVICES](https://proceedings.mlsys.org/paper_files/paper/2025/hash/d3cf1559a8795eb1ed2b3ad52409ac7d-Abstract-Conference.html) | MLSys 2025 | **[problem]** 资源受限设备片上缓冲太小，attention fusion 也会因 spill 失去效益。<br>**[gap]** 只从统一 tile pattern 推断无写回不能反映软硬件流水。<br>**[approach]** MAS-Attention 协同安排 tiled matmul 与 softmax 的流式访存和片上暂存。<br>**[evidence]** [MLSys 实验](https://proceedings.mlsys.org/paper_files/paper/2025/file/d3cf1559a8795eb1ed2b3ad52409ac7d-Paper-Conference.pdf) 中对 FLAT 的 2.75× 峰值及 54% 节能来自模拟；华为 MatePad Pro 13.2 的 DaVinci NPU 实测 attention 范围是 1.30–1.76×、几何平均 1.42×，不含其余 Transformer 层。<br>**[takeaway]** 将模拟和实机分开，不把算子能耗当整机每请求量。 [全文](https://proceedings.mlsys.org/paper_files/paper/2025/file/d3cf1559a8795eb1ed2b3ad52409ac7d-Paper-Conference.pdf) |
+| 2025 | [MEADOW: Memory-efficient Dataflow and Data Packing for Low Power Edge LLMs](https://proceedings.mlsys.org/paper_files/paper/2025/hash/259a5df46308d60f8454bd4adcc3b462-Abstract-Conference.html) | MLSys 2025 | **[problem]** 低带宽边缘硬件用 token 内的权重 tile 和 activation 排程会浪费读取与传输。<br>**[gap]** 直接从高带宽 GPU 复制 GEMM 数据流不能充分利用小片上存储。<br>**[approach]** MEADOW 结合 token-parallel 数据流和低位权重 packing 提高有效内存复用。<br>**[evidence]** [MLSys Figs. 6–7](https://proceedings.mlsys.org/paper_files/paper/2025/file/259a5df46308d60f8454bd4adcc3b462-Paper-Conference.pdf)：ZCU102 上的 OPT-125M 对 GEMM，在 1 Gbps DRAM 预算下 TTFT 改善 1.57–2.50×；给到 12 Gbps 时为 1.5–1.7×。OPT-1.3B 在 1 Gbps 的逐 token 间隔仅改善 1.50–1.53×。<br>**[takeaway]** 成本主要来自数据移动，参考硬件与带宽条件比理论算力更重要。 [全文](https://proceedings.mlsys.org/paper_files/paper/2025/file/259a5df46308d60f8454bd4adcc3b462-Paper-Conference.pdf) |
+| 2026 | [Communication-Efficient Verifiable Attention for LLM Inference (VeriAttn)](https://arxiv.org/abs/2606.16352) | arXiv 2026 (preprint) | **[problem]** 在保留计算验证的外包 attention 中，安全环境与 GPU 之间会搬大量中间数据。<br>**[gap]** 纯 offload 不提供相同验证保证，而完整可信环境口径又有更大算力限制。<br>**[approach]** VeriAttn 对 attention 特殊非线性采用可验证的计算分解，减少跨验证边界数据。<br>**[evidence]** [Fig. 8](https://arxiv.org/pdf/2606.16352) 在 batch 1、输入 6,000 token 的**验证开启 prefill TTFT** 上，对 TSDP 是 2.60–3.38×，对全 TEE 是 3.14–5.19×；无验证 GPU 执行只能作时间下界，不是同一完整性合同。<br>**[takeaway]** 性能表必须标注相同威胁模型和验证合同，不以无保护吞吐为直接替代。 [全文](https://arxiv.org/pdf/2606.16352) |
+
 #### Recurrent-state updates, caching and replay
+
+##### 循环状态何时写回、缓存或重放？
+
+**同题辨析** · DeltaLog 存增量，KVBuffer 缓冲多步输入，ReplaySSM 从检查点重放。平均少写不保证尾部更短，单列刷新步和回滚步。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -364,6 +520,10 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 #### Profiling, benchmarking isolation and device diagnostics
 
+##### 如何把设备瓶颈与测量环境分离？
+
+**同题辨析** · KPerfIR 决定收集什么，KREX 隔离计时区，Warpline 插桩到二进制。核对在途工作是否排空，以及排空本身会否破坏原有重叠。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Dissecting an Unexplored SASS Control-Code Field: Barrier Exemption and Programmable Warp Priority](https://arxiv.org/abs/2611.24437) | arXiv 2026 (Nov preprint) | **[problem]** 在 NVIDIA GPU 上，CTA 内 barrier 和 SM 上多个 CTA 的进度差可能让可运行的 warp 闲等。<br>**[gap]** nvcc 不为用户代码生成若干已在厂商库出现的 SASS 调度标记，源级调参不一定能表达这些控制。<br>**[approach]** 作者用微基准区分 barrier exemption 与 warp priority，再以依赖分析和实际 launch trace 决定是否在编译后插标记。<br>**[evidence]** 表 III 的 H20 Marlin MoE 在 M=128 时仅 EXEMPT 为 +0.5%、加入 TILE/END 为 +5.4%；M=256 仅驻留一个 CTA，均为 +0.8%，图 6 的 H20 vLLM Qwen3-30B-A3B、batch 32 整段 decode 则是 +2.1%。<br>**[takeaway]** 收益取决于 barrier 前后的独立指令、驻留 CTA 和 wave 数，不能把 H20 的标记或收益外推到 Ascend。 [全文](https://arxiv.org/pdf/2611.24437) |
@@ -373,33 +533,59 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 #### Correctness contracts and test oracles
 
+##### 访存、数值与批不变性各需什么检查？
+
+**同题辨析** · Triton-Sanitizer 针对地址访问且全文待核。数值参考、批不变性和访问检查捕获不同错误，应分别报告通过集及交集。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [Triton-Sanitizer: A Fast and Device-Agnostic Memory Sanitizer for Triton with Rich Diagnostic Context](https://doi.org/10.1145/3779212.3790241) | ASPLOS 2026 | **[problem]** Triton 算子的访存检查既要发现越界，又要让开发者知道它对应哪个张量。<br>**[gap]** 逐条低层访存插桩代价高，也丢失了 tile 语义。<br>**[approach]** 作者在 tile 层对地址与掩码作符号检查，间接访问必要时转为模拟。<br>**[evidence]** 作者摘要报告七个开源仓库共发现 24 个内存访问错误，检查速度平均为 compute-sanitizer 的 1.62×；[实验归档](https://doi.org/10.5281/zenodo.18363706)可查，全文待核。<br>**[takeaway]** 这是地址安全检查，不是通用竞争检测、数值等价证明或推理提速。 |
+| 2026 | [Triton-Sanitizer: A Fast and Device-Agnostic Memory Sanitizer for Triton with Rich Diagnostic Context](https://doi.org/10.1145/3779212.3790241) | ASPLOS 2026 | **[problem]** Triton 算子的访存检查既要发现越界，又要让开发者知道它对应哪个张量。<br>**[gap]** 逐条低层访存插桩代价高，也丢失了 tile 语义。<br>**[approach]** 作者在 tile 层对地址与掩码作符号检查，间接访问必要时转为模拟。<br>**[evidence]** 作者摘要报告七个开源仓库共发现 24 个内存访问错误，检查速度平均为 compute-sanitizer 的 1.62×；[实验归档](https://doi.org/10.5281/zenodo.18363706)可查，全文待核。<br>**[takeaway]** 这是地址安全检查，不是通用竞争检测、数值等价证明或推理提速。<br>**待核问题** 报告的错误按触发样本还是独立根因去重？速度比较是否覆盖相同的地址检查范围？ |
 | 2026 | [Ave: Guiding Agentic GPU Optimization Using Data-Flow Invariants](https://arxiv.org/abs/2604.18616v2) | SOSP 2026 | **[problem]** 在 MI300X 上生成高效 GEMM、Flash Attention 与 MoE 需要同时满足布局、搬运和指令调度约束。<br>**[gap]** 单元测试与整体 profile 能告诉 agent 失败或慢，却不指出哪个数据关系首次遭破坏。<br>**[approach]** Ave 在 tile DSL 中以 tag 和 assertion 表达 data-flow invariants，用静态分析和 SMT 返回反例，并让 planner 与 lowering agent 分工。<br>**[evidence]** MI300X 五种配置的 GEMM、Attention 与 MoE 达到手调库吞吐的 89–99%；表 3 用 GPT-5.6 Sol 和 DSL 示例、最多三次尝试，L1/L2 各百题有 100/88 题通过，但优化后分别只有 54/29 题快于参考。<br>**[takeaway]** 检查的是已表达的约束，不是全程序等价；较早 ARGUS 预印本和此版数字不同。 [全文](https://arxiv.org/pdf/2604.18616v2) |
 | 2026 | [God Does Not Play Dice: Enforcing Batch Invariance in Agentic Kernel Generation](https://arxiv.org/abs/2610.36623) | arXiv 2026 (preprint; submitted Oct 27) | **[problem]** 连续批处理里，同一请求若随同批伙伴变化而产生不同位模式，将损害输出可复现性。<br>**[gap]** 普通参考正确性只检查容差下的输出，不检查不同 batch context 的 bitwise invariance。<br>**[approach]** BIEvolve 在计时前先按 contract 静态排查跨样本依赖，再用多种 batch context 动态检验并把失败原因反馈给 agent。<br>**[evidence]** 131 个已发布产物中，83 个具有独立样本的 batch 语义，其中 19 个违反不变性；表 2 的三种 agent 将 BI 通过率从 67.6% 提到 91.9%，普通正确率却仅从 94.9% 到 95.7%，几何平均加速保留 91.8%。<br>**[takeaway]** batch invariance、相对参考的数值正确性和设备时间应作为三道不同的 gate。 [全文](https://arxiv.org/pdf/2610.36623) |
 | 2026 | [Learning to Formulate: Agentic Hardware-Software Co-Design of AI Infrastructure through Progressive Optimization and Verification (Formulaic)](https://arxiv.org/abs/2610.39380) | arXiv 2026 (preprint; Oct 29) | **[problem]** 跨模型层、编译和芯片资源的选择相互制约，固定一层再优化会排除某些组合。<br>**[gap]** 让 agent 直接给设计并不能证明其正确或让搜索覆盖硬件约束。<br>**[approach]** Formulaic 由 agent 生成有正确性条件的模板和代价模型，由 solver 搜索并以验证、测量反馈；wall relaxation 给紧约束定价以选择硬件变化。<br>**[evidence]** GB10 实测 Qwen3-8B 整层，八个场景较 SGLang 几何平均 1.075×；另在 Ventus 的 Qwen2.5-0.5B 仿真、1.11 mm² 面积上限下，最坏场景周期相对参考从纯软件的 0.934 降至软硬联合的 0.428。<br>**[takeaway]** 分开阅读真实单层、芯片仿真与证明复用结果，不能合成一条端到端 co-design 加速。 [全文](https://arxiv.org/pdf/2610.39380) |
 
 #### Kernel search, compiler feedback and evolving workflows
 
+##### 给 agent 什么工具和真实任务上下文？
+
+**同题辨析** · KernelSeek 给可验证的最小环境，JustGoal 减少专用工具，KernelOPT 从真实 dispatch 出发。只有固定题目、预算和可见参考，才能归因工具。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Ask, Don't Equip: Question-Driven Coding Agents for Deep Kernel Optimization (KernelSeek)](https://arxiv.org/abs/2611.03517) | arXiv 2026 (Nov preprint) | **[problem]** FlashAttention forward 易在只对熟悉的 shape 和策略调优后停在局部最优。<br>**[gap]** 固定优化菜单限制可探索变换，无方向的工具丰富 agent 也可能重复尝试。<br>**[approach]** KernelSeek 用最小可验证 harness 与关键决策点的问题推动 agent 跨层检查假设，先由人工提问再沉淀为自问库。<br>**[evidence]** 表 1：H200 182/182 个可运行场景通过，对 FA3 的 182 个配对场景为 1.16×；B200 154/154 通过，仅 124 个可与 FA4 配对，几何平均 1.46×，对每个形状最快可用库（含 cuDNN）仅 1.07×。<br>**[takeaway]** 人机案例含 162 条人工消息，且 B200 未覆盖 FP8 输入和 head dimension ≥192 的 dense 路径；这是注意力 forward，不是整端 serving。 [全文](https://arxiv.org/pdf/2611.03517) |
+| 2026 | [JustGoal: With Only a Goal, the AI Baseline Is Above the Expert Kernels](https://arxiv.org/abs/2610.36434) | arXiv 2026 (preprint; Oct 27) | **[problem]** 高性能模型自带写码和工具能力后，专用 kernel harness 的净增益需要重新比较。<br>**[gap]** 只和一次性生成或者较弱模型比，分不清基础模型与专家流程做了多少工作。<br>**[approach]** JustGoal 给通用 agent 目标和约束，不提供算子专用工作流，让其自建验证与搜索循环，并用外部评估对比。<br>**[evidence]** B200 上选定的 10 个算子有 8 个快于所选库；表 2 固定 Fable 5.1 后，四个算子、12 个形状上 JustGoal/KDA-0.5 单形状为 1.18×/1.12×，要求同一实现覆盖完整 workload 则变为 0.71×/0.97×。<br>**[takeaway]** 把 goal-only 放进对照，并匹配 shape 范围、验证口径和预算；不是结论说专家工具无用。 [全文](https://arxiv.org/pdf/2610.36434) |
+| 2026 | [KernelOPT: Dispatch-Aware Agentic Search for GPU Kernel Optimization](https://arxiv.org/abs/2609.30059) | arXiv 2026 | **[problem]** Inductor 的算子可能经过 Triton，也可能落到 vendor library，单 kernel 替换不一定改善整图。<br>**[gap]** 忽略实际 dispatch、只挑成功替换项或混用精度，会夸大代码生成的收益。<br>**[approach]** KernelOPT 以捕获的 Inductor dispatch 图为单位，只替换适用 Triton 子算子，以静态、multiseed oracle 与 float64 fallback 等 gate 过滤。<br>**[evidence]** 表 1 的 250 题为 70 优化、95 持平、85 回退（按 1×），全组 1.23×；17 个含显式或可能精度变化的矩阵任务贡献 57.4% 的总对数收益，这不是同精度重测。<br>**[takeaway]** [L2-034 原始日志](https://github.com/TorchedHat/KernelOPT/blob/3a952f5570030991a7d5cd0cebc181887e0de794/benchmark_results/kernelbench/level2/kernel_034/run.log#L637-L675)：单算子 NCU 为 30.75×，接回整图从 2.073 变成 2.085 ms（0.994×）；不能把差额直接归因于 launch 或布局。 [全文](https://arxiv.org/pdf/2609.30059) |
+| 2026 | [Agentic Kernel Optimization: Generating State-of-the-Art GPU Kernels Without Hand-Written CUDA](https://arxiv.org/abs/2608.14560) | arXiv 2026 | **[problem]** FlashInfer 的 MoE 与 DSA workloads 由不同的访存、并行和路由成本主导。<br>**[gap]** 固定优化策略无法让短请求、长请求与不同专家分布都受益。<br>**[approach]** 研究给 coding agent 可查询的 CUDA 技能、真实 profiler 与正确性 gate，让它按 workload 分组迭代 Fused MoE、DSA TopK 与 Sparse Attention。<br>**[evidence]** 官方竞赛 Fused MoE 为 FlashInfer 参考的 1.71×；本地 B200 表 1 的百倍数字以 PyTorch 为分母，三任务 token 费用从 414M 到 1.05B。<br>**[takeaway]** 以 PyTorch 为分母时，表 1 的 B200 DSA-TopK 是作者实现 1,101.02×、FlashInfer 52.03×；不能将前者写成比 FlashInfer 快千倍，人提供的技能和验证也属于搜索投入。 [全文](https://arxiv.org/pdf/2608.14560) |
+
+##### 如何积累、检索和复用历史搜索经验？
+
+**同题辨析** · AccelOpt 从快慢对学经验，KernelFoundry 保留多样候选，KOPE 组织经验图。划出未参与记忆构建的新形状，检验迁移还是复用答案。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2026 | [CompoundingKernel: Self-Improving from Zero to First](https://arxiv.org/abs/2611.19230) | arXiv 2026 (preprint) | **[problem]** 大规模并行搜索 kernel 会反复尝试低价值分支，且编译和可靠测试吞吐会先饱和。<br>**[gap]** 固定打分的树搜索难从有效变更与同一解的谱系复用经验。<br>**[approach]** CompoundingKernel 把所有过检实现和父子谱系存于模型外，由 LLM 控制器挑父节点并给并行子 agent 分配不同方向。<br>**[evidence]** B200 SOL-ExecBench 的 235 道题都有站点验证正确产物，209 道公开榜题相对站点参考 4.40×；等墙钟对 UCB 树在 38 道题中胜 35 道。<br>**[takeaway]** 等墙钟不等于等候选数：控制器作出约 2.4× 的正确尝试；人工结合榜单挑选提交，站点过检也不等于所有输入均正确。 [全文](https://arxiv.org/pdf/2611.19230) |
 | 2026 | [AccelOpt: A Self-Improving LLM Agentic System for AI Accelerator Kernel Optimization](https://proceedings.mlsys.org/paper_files/paper/2026/hash/0f8426558905746fc38da5e335700aec-Abstract-Conference.html) | MLSys 2026 | **[problem]** Trainium NKI 生态中公开性能经验有限，新算子的手工迭代成本高。<br>**[gap]** 从通用 GPU 模板迁移或单轮生成都难积累设备特定的布局与搬运策略。<br>**[approach]** AccelOpt 从已测的慢—快 kernel 对提炼记忆，把检索的假设交给下一轮生成和实测。<br>**[evidence]** 图 7 中 Trainium 1/2 的平均“峰值占比”分别从 49% 到 61%、45% 到 59%，分子是最小访存与分引擎算力推得的时间下界；约 1/26 是对 Sonnet 4 重复采样的模型调用费用，不含设备成本。<br>**[takeaway]** 可复用的是成对测量和经验提炼方法，不是跨硬件的优化结论。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/0f8426558905746fc38da5e335700aec-Paper-Conference.pdf) |
 | 2026 | [K-Search: LLM Kernel Generation via Co-Evolving Intrinsic World Model](https://arxiv.org/abs/2602.19128) | arXiv 2026 (preprint) | **[problem]** 高复杂度 GPU 算子常需连续改变分块、并行和状态布局，先做一半可能更慢。<br>**[gap]** 仅按当前耗时排序的演化搜索会抛掉有潜力但尚未补完的分支。<br>**[approach]** K-Search 将高层策略和低层实现解耦，并从搜索观测回写世界模型，允许沿非单调路径继续试探。<br>**[evidence]** 四种 FlashInfer 算子、152 条 trace，在 120 轮搜索后平均分 56.13 对 OpenEvolve 的 26.68（2.10×），MoE 为 44.1 对 3.09（14.3×）；H100 TriMul 的 1,030 μs 则是另一组形状的几何平均耗时。<br>**[takeaway]** 检查中间实现的短期退化是否能被后续补偿，并明确评测分数不是 vLLM 吞吐。 [全文](https://arxiv.org/pdf/2602.19128) |
-| 2026 | [KernelBand: Steering LLM-based Kernel Optimization via Hardware-Aware Multi-Armed Bandits](https://proceedings.mlr.press/v306/ran26b.html) | ICML 2026 | **[problem]** 同一优化动作在不同 GPU 与不同瓶颈下的回报差别很大。<br>**[gap]** 随机采样或固定优化顺序会重复测不可能解决当前瓶颈的候选。<br>**[approach]** KernelBand 用 profile 推断性能上界剪枝，按运行行为聚类近似 arm，再用 bandit 分配尝试预算。<br>**[evidence]** 表 2 H20 TritonBench-G：正确率 79.3%、快于参考比例 57.3%，仅对正确题（含退化）算几何平均为 1.45×；GEAK 对应 49.4%、23.8%、1.06×。<br>**[takeaway]** 若换硬件，应重测 profile 上界与失败率，不能复用原来的最优动作顺序。 [全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/ran26b/ran26b.pdf) |
 | 2026 | [KernelFoundry: Hardware-Aware Evolutionary GPU Kernel Optimization](https://proceedings.mlr.press/v306/wiedemann26a.html) | ICML 2026 | **[problem]** kernel 搜索反复改同一份最快代码容易失去不同并行映射的种子。<br>**[gap]** 仅以速度淘汰候选看不见不同硬件行为的可用解，且仍需对 shape 参数调优。<br>**[approach]** KernelFoundry 用 MAP-Elites 保留行为类别的精英，共同演化 prompt 并对模板参数搜索。<br>**[evidence]** 表 1 的 A6000、20 道 CUDA KernelBench L1 题，用 o3-mini 加参数搜索后算术平均从 1.204× 到 1.241×，几何平均从 1.092× 到 1.124×；换成 oneDNN 强基线，表 4 的 SYCL matmul+ReLU 仅 0.35×。<br>**[takeaway]** 同一框架支持多后端不等于一份 kernel 无需重调，比较结果要看题集、语言和时间预算。 [全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/wiedemann26a/wiedemann26a.pdf) |
-| 2026 | [JustGoal: With Only a Goal, the AI Baseline Is Above the Expert Kernels](https://arxiv.org/abs/2610.36434) | arXiv 2026 (preprint; Oct 27) | **[problem]** 高性能模型自带写码和工具能力后，专用 kernel harness 的净增益需要重新比较。<br>**[gap]** 只和一次性生成或者较弱模型比，分不清基础模型与专家流程做了多少工作。<br>**[approach]** JustGoal 给通用 agent 目标和约束，不提供算子专用工作流，让其自建验证与搜索循环，并用外部评估对比。<br>**[evidence]** B200 上选定的 10 个算子有 8 个快于所选库；表 2 固定 Fable 5.1 后，四个算子、12 个形状上 JustGoal/KDA-0.5 单形状为 1.18×/1.12×，要求同一实现覆盖完整 workload 则变为 0.71×/0.97×。<br>**[takeaway]** 把 goal-only 放进对照，并匹配 shape 范围、验证口径和预算；不是结论说专家工具无用。 [全文](https://arxiv.org/pdf/2610.36434) |
+| 2026 | [Beyond Scaling: Self-Evolving LLM Agents for Hardware Kernel Optimization via an Experience-Driven Workflow and Experience Graph Memory (KOPE)](https://arxiv.org/abs/2608.25570) | arXiv 2026 (Aug 26 preprint; relevant backfill) | **[problem]** Ascend kernel 的跨任务经验容易埋在长轨迹里，拉长上下文也不一定能召回。<br>**[gap]** 仅保留最快代码会丢掉当时做了什么判断、实测反馈如何影响后续动作。<br>**[approach]** KOPE 将决策、观察与依赖关系组织为经验图，按任务主动构造上下文，再按编译、正确性和 profile 反馈演化。<br>**[evidence]** 表 3 固定配置，经验图使 53 个算子、1,060 个标准用例的通过数从 585 增至 897；只有 412 个用例在两组都有正计时，这个配对集的几何平均为 1.434×，L1 子集则为 0.993×。<br>**[takeaway]** 正确率按全套任务统计，速度按共同有效集统计，并说明实验未量化跨次方差；不要把二者混成一个收益。 [全文](https://arxiv.org/pdf/2608.25570) |
+
+##### 怎样分配搜索预算并利用实测反馈？
+
+**同题辨析** · KernelBand 先剪枝，CAKE 改中间表示，ForgeKernel 分离计划与实现。比较在相同设备分钟内首次正确、首次超基线和最终最好三条时间线。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [KernelBand: Steering LLM-based Kernel Optimization via Hardware-Aware Multi-Armed Bandits](https://proceedings.mlr.press/v306/ran26b.html) | ICML 2026 | **[problem]** 同一优化动作在不同 GPU 与不同瓶颈下的回报差别很大。<br>**[gap]** 随机采样或固定优化顺序会重复测不可能解决当前瓶颈的候选。<br>**[approach]** KernelBand 用 profile 推断性能上界剪枝，按运行行为聚类近似 arm，再用 bandit 分配尝试预算。<br>**[evidence]** 表 2 H20 TritonBench-G：正确率 79.3%、快于参考比例 57.3%，仅对正确题（含退化）算几何平均为 1.45×；GEAK 对应 49.4%、23.8%、1.06×。<br>**[takeaway]** 若换硬件，应重测 profile 上界与失败率，不能复用原来的最优动作顺序。 [全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/ran26b/ran26b.pdf) |
 | 2026 | [CAKE: Compiler-Agent Co-Design for Frontier Kernel Evolution](https://arxiv.org/abs/2608.12629) | arXiv 2026 (preprint; Aug) | **[problem]** 黑盒编译错误和端到端耗时不能定位前沿 kernel 的同步、依赖或流水失误。<br>**[gap]** 直接写 CUDA/PTX 能表达细节但很难给 agent 局部反馈，过高层 DSL 又会隐藏相关控制。<br>**[approach]** CAKE 让 agent 编辑包含硬件调度语义的 typed IR，编译器返回局部验证与代价诊断，并迭代扩充 IR 与 verifier。<br>**[evidence]** B200 Flash-KMeans assign 对照隐藏参考源码，固定模型、oracle 与 80M token；三次试验各取预算内最好值，中位数 CAKE IR 为 tuned FlashML 的 1.144×（1.041–1.205），直接 CUDA/PTX 为 0.928×（0.852–1.151）。<br>**[takeaway]** 表示层与反馈可以是优化杠杆；该受控结果是单个 BF16 算子，不是 Ascend CANNBot-CAKE 或整模型。 [全文](https://arxiv.org/pdf/2608.12629) |
 | 2026 | [CANNBot-CAKE: Collaborative Agentic Kernel Evolution for Ascend NPU](https://arxiv.org/abs/2610.31034) | arXiv 2026 (preprint; Oct 22) | **[problem]** 昇腾自定义算子缺少足够多可学的 AscendC 示例，单一 DSL 很难覆盖不同实现成本。<br>**[gap]** 只生成代码或套 GPU 决策不能同时处理可编译、正确性及实测瓶颈。<br>**[approach]** CANNBot-CAKE 以多 DSL 路由连接生成与实测演化，按 profile/roofline 签名选择策略，并把经审阅经验记入知识库。<br>**[evidence]** 950PR、CANN-Bench 53 个算子通过 1,060/1,060 标准用例；隐藏用例为 4,167/4,240，按算子要求全部隐藏用例均过时仅 38/53，综合评分 78.63/100 不是加速比。<br>**[takeaway]** 标准集全过不能取代隐藏形状，950PR 成绩不能作为 910B2 的提速或正确性承诺。 [全文](https://arxiv.org/pdf/2610.31034) |
 | 2026 | [ForgeKernel: Self-Evolving Kernels Catching and Surpassing Experts and Agents](https://arxiv.org/abs/2611.04998) | arXiv 2026 (preprint, Nov 3) | **[problem]** 一次性 agent 即使找到快 kernel，也可能无法复用后来才测清的瓶颈及设计理由。<br>**[gap]** 盲目改最快候选或只积累提示词会丢掉编译器、硬件和输入相关性。<br>**[approach]** ForgeKernel 把架构计划与实现分开，由 profiler/反汇编与 sealed reference 反馈给可复用机制库，再决定下轮结构。<br>**[evidence]** 表 1：910C CANN-Bench v1.1 为评分参考的 1.84×，隐藏 4,185/4,240；B200 SOL 26 算子、660 项为其参考的 5.54×，但图 3–4 换成手调专家实现，跨 Hopper/Blackwell 的 22 个配置几何平均仅高 1.6%。<br>**[takeaway]** 两平台的基线、评分与 case 不同；重点学密封验证和设计证据，不横向比较榜单数字。 [全文](https://arxiv.org/pdf/2611.04998) |
-| 2026 | [KernelOPT: Dispatch-Aware Agentic Search for GPU Kernel Optimization](https://arxiv.org/abs/2609.30059) | arXiv 2026 | **[problem]** Inductor 的算子可能经过 Triton，也可能落到 vendor library，单 kernel 替换不一定改善整图。<br>**[gap]** 忽略实际 dispatch、只挑成功替换项或混用精度，会夸大代码生成的收益。<br>**[approach]** KernelOPT 以捕获的 Inductor dispatch 图为单位，只替换适用 Triton 子算子，以静态、multiseed oracle 与 float64 fallback 等 gate 过滤。<br>**[evidence]** 表 1 的 250 题为 70 优化、95 持平、85 回退（按 1×），全组 1.23×；17 个含显式或可能精度变化的矩阵任务贡献 57.4% 的总对数收益，这不是同精度重测。<br>**[takeaway]** [L2-034 原始日志](https://github.com/TorchedHat/KernelOPT/blob/3a952f5570030991a7d5cd0cebc181887e0de794/benchmark_results/kernelbench/level2/kernel_034/run.log#L637-L675)：单算子 NCU 为 30.75×，接回整图从 2.073 变成 2.085 ms（0.994×）；不能把差额直接归因于 launch 或布局。 [全文](https://arxiv.org/pdf/2609.30059) |
-| 2026 | [Agentic Kernel Optimization: Generating State-of-the-Art GPU Kernels Without Hand-Written CUDA](https://arxiv.org/abs/2608.14560) | arXiv 2026 | **[problem]** FlashInfer 的 MoE 与 DSA workloads 由不同的访存、并行和路由成本主导。<br>**[gap]** 固定优化策略无法让短请求、长请求与不同专家分布都受益。<br>**[approach]** 研究给 coding agent 可查询的 CUDA 技能、真实 profiler 与正确性 gate，让它按 workload 分组迭代 Fused MoE、DSA TopK 与 Sparse Attention。<br>**[evidence]** 官方竞赛 Fused MoE 为 FlashInfer 参考的 1.71×；本地 B200 表 1 的百倍数字以 PyTorch 为分母，三任务 token 费用从 414M 到 1.05B。<br>**[takeaway]** 以 PyTorch 为分母时，表 1 的 B200 DSA-TopK 是作者实现 1,101.02×、FlashInfer 52.03×；不能将前者写成比 FlashInfer 快千倍，人提供的技能和验证也属于搜索投入。 [全文](https://arxiv.org/pdf/2608.14560) |
 | 2026 | [Evolving Agent Teams](https://arxiv.org/abs/2610.36848) | arXiv 2026 (Oct 27 preprint; UC Berkeley) | **[problem]** 固定 agent 团队反复在 MLA Paged Decode 同一实现附近调参可能停滞。<br>**[gap]** 固定角色与换随机种子难保留为什么旧结构失败，也不一定会产生新结构。<br>**[approach]** Evolving Agent Teams 让 supervisor 按当前瓶颈重组角色，并用 learning doc、历史和产物传递实测线索。<br>**[evidence]** H100 的 47 个 MLA decode 工作负载，固定 800 美元模型调用预算的两次结果仅为 FlashInfer 的 0.721×/0.685×；延长预算后约 1.2×（含 plan），若只比 run() 则约 0.96×。<br>**[takeaway]** 应区分减少 plan 开销和设备内核加速，也不要把延长预算的最佳值当成匹配预算结果。 [全文](https://arxiv.org/pdf/2610.36848) |
-| 2026 | [Beyond Scaling: Self-Evolving LLM Agents for Hardware Kernel Optimization via an Experience-Driven Workflow and Experience Graph Memory (KOPE)](https://arxiv.org/abs/2608.25570) | arXiv 2026 (Aug 26 preprint; relevant backfill) | **[problem]** Ascend kernel 的跨任务经验容易埋在长轨迹里，拉长上下文也不一定能召回。<br>**[gap]** 仅保留最快代码会丢掉当时做了什么判断、实测反馈如何影响后续动作。<br>**[approach]** KOPE 将决策、观察与依赖关系组织为经验图，按任务主动构造上下文，再按编译、正确性和 profile 反馈演化。<br>**[evidence]** 表 3 固定配置，经验图使 53 个算子、1,060 个标准用例的通过数从 585 增至 897；只有 412 个用例在两组都有正计时，这个配对集的几何平均为 1.434×，L1 子集则为 0.993×。<br>**[takeaway]** 正确率按全套任务统计，速度按共同有效集统计，并说明实验未量化跨次方差；不要把二者混成一个收益。 [全文](https://arxiv.org/pdf/2608.25570) |
 
 #### Engine-level optimization and continual deployment
+
+##### 单核优化如何进入引擎并持续验收？
+
+**同题辨析** · TKCC 低成本热换候选，EngineAgent 与 VibeServe 扩大修改范围，SEIS 跨轮保留结果。记录每轮完整引擎回归，防止局部进步覆盖旧形状退化。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|

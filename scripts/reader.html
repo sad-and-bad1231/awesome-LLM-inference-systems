@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'"
+  />
+  <title>推理系统 · 问题与证据</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #122d38;
+      --dim: #506774;
+      --teal: #016e65;
+      --line: #d6e2e3;
+      --paper: #fff;
+      --pale: #eef7f5;
+    }
+    body {
+      margin: 0;
+      background: #f5f7f8;
+      color: var(--ink);
+      font:
+        15px/1.72 system-ui,
+        "PingFang SC",
+        "Microsoft YaHei",
+        sans-serif;
+      overflow-wrap: anywhere;
+    }
+    main,
+    header > div,
+    nav > div,
+    footer {
+      width: min(1220px, 94%);
+      margin: auto;
+    }
+    header {
+      background: linear-gradient(112deg, #0c2635, #103e49);
+      color: white;
+      padding: 25px 0 22px;
+    }
+    header > div,
+    .line,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header > div,
+    .line {
+      justify-content: space-between;
+    }
+    .brand,
+    small,
+    .meta {
+      font-size: 13px;
+      color: var(--dim);
+    }
+    .brand {
+      letter-spacing: 2px;
+      color: #80d9ca;
+      font-weight: 700;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0 0 9px;
+    }
+    h1 {
+      font-size: 29px;
+      letter-spacing: 0.5px;
+      margin: 4px 0 0;
+    }
+    h2 {
+      font-size: 21px;
+      line-height: 1.4;
+    }
+    h3 {
+      font-size: 17px;
+    }
+    #stats {
+      display: flex;
+      gap: 25px;
+      color: #bdd3db;
+      font-size: 13px;
+    }
+    #stats b {
+      display: block;
+      color: white;
+      font:
+        600 25px/1.35 ui-monospace,
+        monospace;
+    }
+    nav {
+      background: white;
+      border-bottom: 1px solid var(--line);
+      position: sticky;
+      top: 0;
+      z-index: 3;
+    }
+    nav > div {
+      display: flex;
+      overflow: auto;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      padding: 8px 13px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: white;
+      max-width: 100%;
+    }
+    button,
+    select,
+    summary {
+      cursor: pointer;
+    }
+    button:hover,
+    summary:hover {
+      color: var(--teal);
+      background: var(--pale);
+    }
+    nav button {
+      white-space: nowrap;
+      border-radius: 0;
+      padding: 14px 19px;
+      border: 0;
+      border-bottom: 3px solid transparent;
+      font-weight: 600;
+    }
+    nav .on {
+      color: var(--teal);
+      border-bottom-color: var(--teal);
+    }
+    .actions .on,
+    .primary {
+      background: var(--teal);
+      color: white;
+    }
+    a,
+    .link {
+      color: var(--teal);
+      text-decoration-line: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: #adcac8;
+    }
+    a:hover {
+      color: #044446;
+      text-decoration-color: currentColor;
+    }
+    .link {
+      padding: 2px 4px;
+      font-size: 14px;
+      border: 0;
+      background: transparent;
+    }
+    main {
+      padding: 20px 0;
+    }
+    #bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+    #bar input {
+      flex: 1 1 240px;
+      min-width: 0;
+    }
+    #bar select {
+      max-width: min(100%, 300px);
+    }
+    .hint {
+      color: var(--dim);
+      font-size: 14px;
+      margin: 10px 0 16px;
+    }
+    .panel,
+    details.group,
+    .case,
+    .reading {
+      border: 1px solid var(--line);
+      background: white;
+      border-radius: 11px;
+      margin-bottom: 13px;
+      overflow: hidden;
+    }
+    .panel,
+    .case,
+    .reading {
+      padding: 19px;
+    }
+    .panel {
+      border-top: 3px solid var(--teal);
+    }
+    .panel p:last-child,
+    .case p:last-child,
+    td p:last-child {
+      margin-bottom: 0;
+    }
+    summary {
+      padding: 15px 18px;
+      list-style: none;
+      font-weight: 650;
+      font-size: 17px;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    summary::before {
+      content: "＋";
+      float: right;
+      color: var(--teal);
+    }
+    details[open] > summary::before {
+      content: "−";
+    }
+    summary .meta {
+      font-size: 12px;
+      font-weight: 500;
+      margin-bottom: 3px;
+    }
+    .badge {
+      background: var(--pale);
+      color: var(--teal);
+      padding: 3px 8px;
+      font-size: 12px;
+      border-radius: 5px;
+      display: inline-block;
+      font-weight: 600;
+    }
+    .warn {
+      color: #814400;
+      background: #fff0d9;
+    }
+    .note {
+      padding: 13px 18px;
+      background: var(--pale);
+      color: #214d50;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    table {
+      border-spacing: 0;
+      width: 100%;
+      text-align: left;
+      font-size: 14px;
+      border-collapse: separate;
+    }
+    td,
+    th {
+      padding: 12px 14px;
+      border-top: 1px solid var(--line);
+      vertical-align: top;
+    }
+    th p,
+    .meta p {
+      display: inline;
+      margin: 0;
+    }
+    th {
+      background: #f5f8fa;
+      color: #3d5664;
+      font-size: 13px;
+    }
+    td + td,
+    th + th {
+      border-left: 1px solid #e7eeee;
+    }
+    .papers {
+      table-layout: fixed;
+      min-width: 820px;
+    }
+    .papers td:first-child {
+      font-weight: 600;
+    }
+    .papers td:first-child .meta {
+      font-weight: 400;
+      margin: 6px 0;
+    }
+    .pick {
+      padding: 4px 11px;
+      font-size: 13px;
+    }
+    .casegrid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .case {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .case .actions {
+      margin-top: auto;
+      padding-top: 9px;
+    }
+    .case b,
+    .note b {
+      color: var(--teal);
+    }
+    .caption {
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--teal);
+      letter-spacing: 0.6px;
+      margin-bottom: 6px;
+    }
+    .reading .resource {
+      overflow: auto;
+      max-height: 65vh;
+      padding: 12px;
+      border-top: 1px solid var(--line);
+    }
+    .reading {
+      padding: 0;
+    }
+    .resource table {
+      min-width: 740px;
+    }
+    .resource h1,
+    .resource h2,
+    .resource h3,
+    .resource h4 {
+      margin-top: 16px;
+    }
+    .resource code {
+      background: #f1f3f5;
+    }
+    pre {
+      white-space: pre-wrap;
+    }
+    .mark {
+      color: #755300;
+      background: #fff0bf;
+    }
+    .compare {
+      min-width: 650px;
+      table-layout: fixed;
+    }
+    .compare th:first-child {
+      width: 85px;
+    }
+    .compare th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    .compare td:first-child {
+      background: #f5f8fa;
+      font-weight: bold;
+    }
+    .empty {
+      text-align: center;
+      padding: 42px 15px;
+    }
+    footer {
+      padding: 0 0 36px;
+      color: var(--dim);
+      font-size: 13px;
+    }
+    :focus-visible {
+      outline: 3px solid #d9901e;
+      outline-offset: 1px;
+    }
+    @media (max-width: 760px) {
+      header {
+        padding: 17px 0;
+      }
+      h1 {
+        font-size: 23px;
+      }
+      #stats {
+        gap: 19px;
+      }
+      #stats b {
+        font-size: 20px;
+      }
+      nav button {
+        font-size: 14px;
+        padding: 12px 8px;
+        flex: 1;
+      }
+      .casegrid {
+        grid-template-columns: 1fr;
+      }
+      #bar select {
+        flex: 1 1 41%;
+        min-width: 0;
+        max-width: 100%;
+        font-size: 14px;
+      }
+      #bar input {
+        flex-basis: 100%;
+        width: 100%;
+      }
+      .papers {
+        --width: 0px;
+      }
+      .papers,
+      .papers tbody,
+      .papers tr,
+      .papers td {
+        display: block;
+        width: 100%;
+        min-width: 0;
+      }
+      .papers thead {
+        display: none;
+      }
+      .papers td {
+        border: 0;
+        padding: 8px 16px;
+      }
+      .papers tr {
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .papers td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        color: var(--teal);
+        font-weight: bold;
+      }
+      .panel,
+      .case {
+        padding: 13px;
+      }
+      .panel table,
+      .panel td,
+      .panel tr,
+      .panel tbody {
+        display: block;
+      }
+      .panel thead {
+        display: none;
+      }
+      .panel td {
+        padding: 8px;
+        border-left: 0;
+      }
+      .panel td::before {
+        display: block;
+        font-weight: bold;
+        content: "上游决策点";
+      }
+      .panel td + td::before {
+        content: "企业公开证据与适用边界";
+      }
+    }
+    @media print {
+      nav,
+      #bar,
+      button,
+      footer {
+        display: none;
+      }
+      .scroll,
+      .reading .resource {
+        overflow: visible;
+        max-height: none;
+      }
+      .compare,
+      .papers {
+        min-width: 0;
+      }
+      .casegrid {
+        display: block;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <div>
+        <div class="brand">AWESOME / LLM INFERENCE SYSTEMS</div>
+        <h1>推理系统 · 问题与证据</h1>
+      </div>
+      <div id="stats"></div>
+    </div>
+  </header>
+  <nav><div id="tabs"></div></nav>
+  <main>
+    <div id="bar"></div>
+    <div id="content"></div>
+  </main>
+  <footer>
+    本地阅读版 ·
+    根据原目录整理，数字沿用论文及企业披露，未独立复现。全文待核或待重核的记录保留原有证据限制。论文与上游外链需联网。筛选与对比仅在当前页面中进行。
+  </footer>
+  <script id="data" type="application/json">
+    <!--DATA-->
+  </script>
+  <script>
+    "use strict";
+    const {
+      topics: T,
+      groups: G,
+      papers: P,
+      resources: R,
+    } = JSON.parse(document.getElementById("data").textContent);
+    const $ = (s) => document.getElementById(s);
+    const esc = (s) =>
+      String(s).replace(
+        /[&<>"']/g,
+        (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+      );
+    const plain = (s) => {
+      const box = document.createElement("template");
+      box.innerHTML = s;
+      return box.content.textContent.trim();
+    };
+    const fields = ["原始问题", "已有缺口", "解决方法", "实验证据", "结论与边界"];
+    const state = {
+      page: 0,
+      topic: "",
+      direction: "",
+      q: "",
+      year: "",
+      status: "",
+      kind: "",
+      group: "",
+      full: false,
+    };
+    function openResource(index) {
+      page(2);
+      reset();
+      layout();
+      const entry = document.querySelector('details[data-r="' + index + '"]');
+      entry.open = true;
+      entry.scrollIntoView({ block: "start" });
+      window.scrollBy(0, -70);
+    }
+    const chosen = new Set();
+    const queries = ["", "", "", ""];
+    let preview = null;
+    function page(id) {
+      queries[state.page] = state.q;
+      state.page = id;
+      state.q = queries[id];
+    }
+    const count = T.reduce((s, t) => s + t.cases.length, 0);
+    $("stats").innerHTML = [
+      [T.length, "专题"],
+      [G.length, "小问题"],
+      [P.length, "论文"],
+      [count, "重点对照"],
+    ]
+      .map(([n, s]) => "<span><b>" + n + "</b>" + s + "</span>")
+      .join("");
+    G.forEach(
+      (g) => (g.text = [T[g.topic].name, g.direction, g.family, g.name, g.note].join(" ").toLowerCase()),
+    );
+    P.forEach(
+      (p) =>
+        (p.text = [G[p.group].text, p.title, p.url, plain(p.venue), ...p.fields.map(plain)]
+          .join(" ")
+          .toLowerCase()),
+    );
+    R.forEach((r) => (r.text = r.name + " " + plain(r.html).replace(/\s+/g, " ")));
+    const match = (s) =>
+      state.q
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .every((k) => s.toLowerCase().includes(k));
+    const sameTopic = (g) => state.topic === "" || g.topic === Number(state.topic);
+    const names = ["论文分组", "重点对照", "工程资料", "并排读"];
+    const button = (act, label, cls = "") =>
+      '<button data-act="' + esc(act) + '" class="' + cls + '">' + esc(label) + "</button>";
+    function options(key, all, entries) {
+      return (
+        '<select id="' +
+        key +
+        '" aria-label="' +
+        all +
+        '"><option value="">' +
+        all +
+        "</option>" +
+        entries
+          .map((v) => {
+            const [value, label] = Array.isArray(v) ? v : [v, v];
+            return (
+              '<option value="' +
+              esc(value) +
+              '" ' +
+              (String(value) === state[key] ? "selected" : "") +
+              ">" +
+              esc(label) +
+              "</option>"
+            );
+          })
+          .join("") +
+        "</select>"
+      );
+    }
+    function tabs() {
+      $("tabs").innerHTML = names
+        .map((n, i) =>
+          button("page:" + i, n + (i === 3 ? " (" + chosen.size + ")" : ""), state.page === i ? "on" : ""),
+        )
+        .join("");
+    }
+    function layout() {
+      tabs();
+      const page = state.page;
+      let bar = "";
+      if (page < 2)
+        bar += options(
+          "topic",
+          "全部专题",
+          T.map((t, i) => [i, t.name]),
+        );
+      if (page === 0)
+        bar += options("direction", "全部方向", [...new Set(G.filter(sameTopic).map((g) => g.direction))]);
+      if (page === 2) bar += options("kind", "全部资料", ["专题", "上游", "企业"]);
+      if (page < 3)
+        bar +=
+          '<input type="search" id="search" aria-label="搜索" placeholder="' +
+          ["搜论文、问题或机制，如 KV 修补", "搜对照，如 EAGLE、尾延迟", "搜上游、企业或特性，如 DeepEP"][
+            page
+          ] +
+          '" value="' +
+          esc(state.q) +
+          '">';
+      if (page === 0)
+        bar +=
+          options("year", "全部年份", [...new Set(P.map((p) => p.year))].sort().reverse()) +
+          options("status", "全部记录", [
+            ["pending", "全文待核 / 待重核"],
+            ["other", "未标全文待核"],
+            ["brief", "仅简述"],
+            ["card", "五段记录"],
+          ]);
+      if (page < 3) bar += button("reset", "重置");
+      $("bar").innerHTML = bar;
+      if ($("search"))
+        $("search").oninput = (e) => {
+          state.q = e.target.value;
+          state.group = "";
+          render();
+        };
+      $("bar")
+        .querySelectorAll("select")
+        .forEach(
+          (el) =>
+            (el.onchange = () => {
+              state[el.id] = el.value;
+              state.group = "";
+              if (el.id === "topic") state.direction = "";
+              layout();
+            }),
+        );
+      render();
+    }
+    const flag = (p) =>
+      (p.pending ? '<span class="badge warn">全文待核 / 待重核</span> ' : "") +
+      (p.brief ? '<span class="badge">简述</span>' : "");
+    const title = (p) =>
+      '<a rel="noopener noreferrer" target="_blank" href="' +
+      esc(p.url) +
+      '">' +
+      esc(p.title) +
+      '</a><div class="meta">' +
+      p.year +
+      " · " +
+      p.venue +
+      "</div>" +
+      flag(p);
+    const pick = (p) =>
+      button(
+        "pick:" + p.id,
+        chosen.has(p.id) ? "✓ 已选" : "＋ 并排读",
+        "pick " + (chosen.has(p.id) ? "primary" : ""),
+      );
+    function filtered(p) {
+      return (
+        (!state.year || state.year === p.year) &&
+        (!state.status ||
+          { pending: p.pending, other: !p.pending, brief: p.brief, card: !p.brief }[state.status]) &&
+        match(p.text)
+      );
+    }
+    function paperTable(ids) {
+      const cols = state.full ? [0, 1, 2, 3, 4] : [2, 3, 4];
+      return (
+        '<div class="scroll"><table class="papers" style="min-width:var(--width,' +
+        (state.full ? 1180 : 820) +
+        'px)"><thead><tr><th>论文与出处</th>' +
+        cols.map((i) => "<th>" + fields[i] + "</th>").join("") +
+        "</tr></thead><tbody>" +
+        ids
+          .map((id) => {
+            const p = P[id];
+            return (
+              "<tr><td>" +
+              title(p) +
+              "<div>" +
+              pick(p) +
+              "</div></td>" +
+              cols
+                .map(
+                  (i) => '<td data-label="' + fields[i] + '">' + (p.fields[i] || "原条目未分列") + "</td>",
+                )
+                .join("") +
+              "</tr>"
+            );
+          })
+          .join("") +
+        "</tbody></table></div>"
+      );
+    }
+    function groups() {
+      let total = 0,
+        qty = 0,
+        content = "";
+      const ordered = state.q
+        ? [...G].sort(
+            (a, b) =>
+              Number(b.ids.some((id) => match(P[id].title))) -
+              Number(a.ids.some((id) => match(P[id].title))),
+          )
+        : G;
+      for (const g of ordered) {
+        if (
+          !sameTopic(g) ||
+          (state.direction && state.direction !== g.direction) ||
+          (state.group !== "" && g.id !== Number(state.group))
+        )
+          continue;
+        const ids = g.ids.filter((id) => filtered(P[id]));
+        if (state.q) ids.sort((a, b) => Number(match(P[b].title)) - Number(match(P[a].title)));
+        if (!ids.length) continue;
+        total += ids.length;
+        qty++;
+        content +=
+          '<details class="group" data-ids="' +
+          ids.join(",") +
+          '" ' +
+          (qty === 1 ? "open" : "") +
+          '><summary><div class="meta">' +
+          esc(T[g.topic].name + " / " + g.direction) +
+          "</div>" +
+          esc(g.name) +
+          ' <span class="badge">' +
+          ids.length +
+          ' 篇</span></summary><div class="note"><b>同题辨析</b> · ' +
+          esc(g.note) +
+          " " +
+          (ids.length === g.ids.length
+            ? ""
+            : button("focus:" + g.id, "查看全组 " + g.ids.length + " 篇", "link")) +
+          button("cases:" + g.topic, "专题对照", "link") +
+          button(
+            "doc:" + R.findIndex((r) => r.topic === g.topic && r.name.includes("Open-source ecosystem")),
+            "上游实现",
+            "link",
+          ) +
+          button(
+            "doc:" + R.findIndex((r) => r.topic === g.topic && r.name.includes("Industry practice")),
+            "企业实践",
+            "link",
+          ) +
+          '</div><div class="items"></div></details>';
+      }
+      return (
+        '<div class="line hint"><span>' +
+        qty +
+        " 个问题 · " +
+        total +
+        ' 篇论文　展开小组看证据，选中论文可跨组比较</span><div class="actions">' +
+        button("full", state.full ? "精简三栏" : "展开五栏") +
+        button("expand", "全部展开") +
+        button("collapse", "收起") +
+        "</div></div>" +
+        (content || empty())
+      );
+    }
+    const empty = () =>
+      '<div class="panel empty">没有符合条件的记录。试试更短的关键词，或 ' +
+      button("reset", "重置筛选") +
+      "</div>";
+    function cases() {
+      let out = "";
+      for (const [i, t] of T.entries()) {
+        if (state.topic !== "" && Number(state.topic) !== i) continue;
+        const list = t.cases.filter(
+          (c) =>
+            match([t.name, c.name, c.evidence, c.gap, ...c.targets.map((v) => v[0])].join(" ")) ||
+            match(plain(t.lead + t.bridge)),
+        );
+        if (!list.length) continue;
+        out +=
+          '<section class="panel"><div class="line"><h2>' +
+          esc(t.name) +
+          "</h2>" +
+          button("topic:" + i, "查看全部小问题", "link") +
+          "</div>" +
+          t.lead +
+          t.bridge +
+          '</section><div class="casegrid" style="margin-bottom:22px">' +
+          list
+            .map(
+              (c) =>
+                '<article class="case"><h3>' +
+                esc(c.name) +
+                "</h3><p>" +
+                esc(c.evidence) +
+                "</p><p><b>判断边界</b>　" +
+                esc(c.gap) +
+                '</p><div class="actions">' +
+                button("preview:" + c.targets.map((v) => v[2]).join(","), "并排看证据", "primary") +
+                c.targets.map(([n, id]) => button("focus:" + id, n + " ↗", "link")).join("") +
+                "</div></article>",
+            )
+            .join("") +
+          "</div>";
+      }
+      return out
+        ? '<div class="hint">下方数字来自各自实验。点击论文简称进入小组，或并排看原始证据。 ' +
+            button("doc:" + R.findIndex((r) => r.name === "企业与上游对照"), "企业与上游对照", "link") +
+            button("doc:" + R.findIndex((r) => r.name === "跨专题的六个判断"), "跨专题的六个判断", "link") +
+            "</div>" +
+            out
+        : empty();
+    }
+    function resources() {
+      let out = "";
+      for (const [i, r] of R.entries()) {
+        if ((state.kind && state.kind !== r.kind) || !match(r.text)) continue;
+        const word = state.q.trim().split(/\s+/)[0],
+          pos = r.text.toLowerCase().indexOf(word.toLowerCase());
+        const snippet = word
+          ? "…" +
+            esc(r.text.slice(Math.max(0, pos - 45), pos)) +
+            '<span class="mark">' +
+            esc(r.text.slice(pos, pos + word.length)) +
+            "</span>" +
+            esc(r.text.slice(pos + word.length, pos + word.length + 90)) +
+            "…"
+          : "";
+        out +=
+          '<details class="reading" data-r="' +
+          i +
+          '"><summary><span class="badge">' +
+          r.kind +
+          "</span> " +
+          esc(r.name) +
+          '<div class="meta">' +
+          snippet +
+          '</div></summary><div class="resource"></div></details>';
+      }
+      return (
+        '<p class="hint">专题原理、上游项目、企业档案与基础文献。展开阅读原有记录，外链打开对应来源。</p>' +
+        (out || empty())
+      );
+    }
+    function comparison() {
+      if (!preview && !chosen.size)
+        return (
+          '<div class="panel empty"><h2>还没有选中论文</h2><p>在论文标题下点击「＋ 并排读」，可跨问题选择。</p>' +
+          button("page:0", "选择论文", "primary") +
+          "</div>"
+        );
+      const ps = (preview || [...chosen]).map((id) => P[id]);
+      const row = (s, fn) =>
+        "<tr><td>" + s + "</td>" + ps.map((p) => "<td>" + fn(p) + "</td>").join("") + "</tr>";
+      return (
+        '<div class="line hint"><span>' +
+        (preview ? "专题对照 · " : "已选 ") +
+        ps.length +
+        ' 篇 · 先对齐硬件、模型、负载和统计窗口，再比较数值。</span><div class="actions">' +
+        (preview
+          ? button("page:1", "返回重点对照") + button("save", "加入我的对比")
+          : button("page:0", "继续选择") + button("clear", "清空对比")) +
+        '</div></div><div class="scroll panel" style="max-height:74vh;padding:0"><table class="compare" style="min-width:' +
+        (90 + ps.length * 310) +
+        'px"><thead><tr><th>对比项</th>' +
+        ps
+          .map(
+            (p) =>
+              "<th>" + title(p) + " " + (preview ? "" : button("pick:" + p.id, "移除", "link")) + "</th>",
+          )
+          .join("") +
+        "</tr></thead><tbody>" +
+        row("小问题", (p) => button("focus:" + p.group, G[p.group].name, "link")) +
+        fields.map((s, i) => row(s, (p) => p.fields[i] || "原条目未分列")).join("") +
+        "</tbody></table></div>"
+      );
+    }
+    function render() {
+      $("content").innerHTML = [groups, cases, resources, comparison][state.page]();
+      document.querySelectorAll("#content details").forEach((d) => {
+        const fill = () => {
+          if (!d.open || d.lastElementChild.childElementCount) return;
+          d.lastElementChild.innerHTML = d.dataset.ids
+            ? paperTable(d.dataset.ids.split(",").map(Number))
+            : R[d.dataset.r].html;
+        };
+        d.ontoggle = fill;
+        fill();
+      });
+    }
+    function reset() {
+      Object.assign(state, { q: "", topic: "", year: "", direction: "", status: "", group: "", kind: "" });
+    }
+    document.addEventListener("click", (e) => {
+      const anchor = e.target.closest("a");
+      if (anchor && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const url = new URL(anchor.href),
+          base = "/sad-and-bad1231/awesome-LLM-inference-systems/blob/main/";
+        if (url.hostname === "github.com" && url.pathname.startsWith(base)) {
+          const path = url.pathname.slice(base.length),
+            section = decodeURIComponent(url.hash);
+          const src = R.findIndex((r) => r.path === path);
+          if (src >= 0 && !section) {
+            e.preventDefault();
+            openResource(src);
+            return;
+          }
+          const topic = T.findIndex((t) => "topics/" + t.slug + ".md" === path);
+          if (topic >= 0 && ["#同题对照", "#问题速查", ""].includes(section)) {
+            e.preventDefault();
+            page(section === "#同题对照" ? 1 : 0);
+            reset();
+            state.topic = String(topic);
+            layout();
+            window.scrollTo(0, 0);
+            return;
+          }
+        }
+      }
+      const b = e.target.closest("button[data-act]");
+      if (!b) return;
+      const [action, arg] = b.dataset.act.split(":"),
+        id = Number(arg);
+      if (action === "doc") {
+        openResource(id);
+        return;
+      }
+      if (action === "pick") {
+        if (chosen.has(id)) chosen.delete(id);
+        else chosen.add(id);
+        tabs();
+        if (state.page === 3) render();
+        else b.outerHTML = pick(P[id]);
+        return;
+      }
+      if (action === "expand" || action === "collapse") {
+        document.querySelectorAll("details.group").forEach((d) => (d.open = action === "expand"));
+        return;
+      }
+      if (action === "save") preview.forEach((v) => chosen.add(v));
+      preview = null;
+      if (action === "preview") {
+        preview = arg.split(",").map(Number);
+        page(3);
+      }
+      if (action === "page") page(id);
+      if (action === "reset") reset();
+      if (action === "full") {
+        state.full = !state.full;
+        document
+          .querySelectorAll("details.group")
+          .forEach(
+            (d) =>
+              (d.lastElementChild.innerHTML = d.open
+                ? paperTable(d.dataset.ids.split(",").map(Number))
+                : ""),
+          );
+        b.textContent = state.full ? "精简三栏" : "展开五栏";
+        return;
+      }
+      if (action === "clear") chosen.clear();
+      if (action === "focus") {
+        page(0);
+        reset();
+        state.group = arg;
+        state.topic = String(G[id].topic);
+      }
+      if (action === "cases" || action === "topic") {
+        page(action === "cases" ? 1 : 0);
+        reset();
+        state.topic = arg;
+      }
+      layout();
+      window.scrollTo(0, 0);
+    });
+    layout();
+  </script>
+</html>

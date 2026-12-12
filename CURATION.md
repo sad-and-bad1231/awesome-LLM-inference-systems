@@ -157,3 +157,16 @@ Large corpus discovery is not bulk admission. A historical source's `core`, `ver
 For the 2026 large-volume request, **2026 must describe the accepted formal conference publication**, not merely a paper's preprint date. Verify a paper-specific proceedings page, DOI or publisher-endorsed conference schedule, not a scraped bibliography entry. Require concrete LLM inference relevance and distinctive evaluated system mechanisms. Record numerical shortfalls honestly rather than importing training papers, generic GPU benchmark papers or incomplete program-title-only entries to satisfy a fixed quota. The 2026 conference-only tranche adds 53 entries. The target of 300 *additional* entries remains unmet and should not be confused with the cumulative library count.
 
 
+
+## 离线同题比较
+
+在仓库根目录运行以下命令。仅生成离线页面时需要 Mistune，原目录检查仍只用 Python 标准库。
+
+```sh
+python -m pip install mistune==3.1.4
+python scripts/build_reader.py inference.html
+```
+
+浏览器直接打开生成的 HTML。按专题、方向、小问题、年份和全文状态筛选，勾选论文并排看证据，或在工程资料中查框架和企业。页面包含现有分析与出处，访问外部论文和源代码仍需联网。生成文件不作为另一份书目入库。
+
+在原有四级阅读组内使用五级问句标题，紧接一段以 **同题辨析** 开头的判断和标准论文表。问句只标识首要机制，工作负载和厂商可跨组检索。保留原有引用、证据限定与旧标题。更改问句时同步更新问题速查和同题对照中的链接，新增来源仍遵守前述收录门槛。运行目录检查、单元测试及页面构建，核对统计、问题归属和待核标记。

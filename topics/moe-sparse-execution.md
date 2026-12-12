@@ -2,6 +2,8 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
+[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+
 ## Overview & principles
 
 A routed MoE layer can be read as **router → physical expert assignment → token dispatch → local expert GEMMs → weighted combine**. The shared-expert path, if the model has one, has its own work and may overlap or fuse with the routed path. Keep four questions separate:
@@ -83,6 +85,38 @@ Sparse attention has a different contract: it chooses **history positions**, not
 | [Sparse Attention & Conditional Compute](#sparse-attention--conditional-compute-27) | 27 | 稀疏 Attention、FFN/Neuron 剪枝及选择性计算。 |
 | **Total** | **91** | |
 
+## 同题对照
+
+先固定路由重放，把最慢 rank 拆成等待 token、专家计算、回传和最终合并。再放开路由测质量。专家副本缓解负载偏斜，稀疏注意力削减历史读量，两者共享带宽预算，不能用同一个稀疏率概括。
+
+**前沿问题 · 热点响应速度能不能快过路由漂移？** CRAFT 针对副本预算，AFORE 利用在途微批，vExpert 借主存。固定流量总量，只改变热点持续轮数和专家重合度。若搬完时热点已经消失，调度现有请求可能更合算。观察最慢 rank 时间和被挤出的 KV 容量。
+
+**从上游到企业实现**
+
+| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+|---|---|
+| [vLLM](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/model_executor/layers/fused_moe/prepare_finalize/deepep_v2.py#L166-L229)的准备与收尾 决定交换边界，[EPLB](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/distributed/eplb/eplb_state.py#L1046-L1114)将物理副本计数聚合回逻辑专家。先判负载偏斜，再决定搬副本还是优化传输。 | [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend/blob/f5ea3045ba7f5c181b10f804f1eabd572db7b431/tests/ep/test_ep.py#L412-L430)计数器 含本地 token，[MegaMoE](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/tests/test_mega_moe.py#L295-L325)测试 只算远端拉取和推送且排除尺度等元数据。统一远端有效字节和收尾时刻以后才能比较链路效率。 |
+
+**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+
+| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+|---|---|---|
+| **交换变快和通信被遮住有什么区别？**<br>[UBEP](#传输拓扑与中间拷贝如何影响-dispatch) · [COMET](#专家何时可以先算回传何时真正完成) · [StreamEP](#专家何时可以先算回传何时真正完成) | UBEP 在 CM384 EP256 将 CANN EP 算子 151→112 μs。COMET 在 8×H800 对 Tutel 单层遮蔽率 68.6%→86.5%，整模型延迟平均低 31.8%。StreamEP 另测共享 RoCE 下的峰值窗口。 | 同一 token 分布分别量裸交换、可见等待和最终 epilogue。DeepEP-Ascend 的逻辑接收量含本地 token，不能拿来直接除网卡峰值。 |
+| **专家小矩阵的瓶颈是形状还是权重供给？**<br>[Decoding the Skew](#如何应对分组矩阵偏斜和权重流量) · [Expert Streaming](#如何应对分组矩阵偏斜和权重流量) | Decoding the Skew 用 B200 路由回放对固定 bucket，看实际分组 GEMM。Expert Streaming 基于测试芯片的 RTL 周期模拟给出 1.22–2×。 | 一个能检验现有 GPU 上分桶浪费，一个探索硬件容量边界。先固定每专家 token 直方图再评估搬运。 |
+| **热点值得常驻副本还是在线搬迁？**<br>[CRAFT](#如何给热点分副本并匹配物理拓扑) · [Director](#用预测还是在途路由决定下一次搬迁) · [vExpert](#负载已经倾斜时从哪里借权重和算力) | CRAFT 对均匀 EPLB 在八节点 R1/K2 饱和前平均 1.15/1.12×。Director 对离线放置在 32 卡 H200 延迟低 48%。vExpert 在构造漂移、64×H100 对无均衡 SGLang，B128/256 吞吐高 12.4%/28.4%。 | 看热点寿命内节省的最慢 rank 时间能否偿还复制和切换。分别对常驻冗余与无冗余，避免夸大在线策略。 |
+| **专家放 CPU 是搬权重还是搬激活？**<br>[Fiddler](#怎样按设备特性选择专家或子算子落点) · [KTransformers](#怎样按设备特性选择专家或子算子落点) | Fiddler 在单卡混合执行 Mixtral-8×7B，15 组单请求对 llama.cpp 平均 1.26×。KTransformers 关闭 deferral 的全精度 decode 对 Fiddler 为 2.42–4.09×。 | 锁定实际执行专家集合、CPU 线程和 NUMA。延迟执行部分专家会改语义，应把质量和无跳过路径分开。 |
+| **超长 prefill 跳过多少块才回本？**<br>[MInference 1.0](#利用头模式或代理信号如何预选区域) · [XAttention](#如何以低代价筛块或筛-token-并真正跳算) | MInference 在 A100、Llama-3-8B 从 100K 的 1.8× 到 1M 的 10× prefill。XAttention 在 256K、stride 16/8 对 dense 的 attention 组件为 13.5/9.8×。 | 把选块开销、遗漏重要块的质量损失、非 attention 层加回。长度和计时边界都不同，组件峰值不决定 TTFT。 |
+| **逐步选历史会吃掉 decode 收益吗？**<br>[LServe](#解码如何复用选页结果并减少历史读量) · [LycheeDecode](#解码如何复用选页结果并减少历史读量) | LServe 在 A100、两款模型的 decode 吞吐对 vLLM 平均 1.5×。LycheeDecode 在 128K、B1、预算 4096 下对全注意力最高 2.7×，对 TidalDecode 为 1.73×。 | 同样预算下同时给 dense 与已有稀疏基线。增加刷新间隔后再看突发跨段引用能否找回。 |
+
+### 问题速查
+
+括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
+
+- **Expert Routing & Communication** · [传输拓扑与中间拷贝如何影响 dispatch？](#传输拓扑与中间拷贝如何影响-dispatch)（6） · [专家何时可以先算、回传何时真正完成？](#专家何时可以先算回传何时真正完成)（6） · [如何应对分组矩阵偏斜和权重流量？](#如何应对分组矩阵偏斜和权重流量)（2） · [改变激活和连接能省掉哪些通信？](#改变激活和连接能省掉哪些通信)（3） · [能否改变路由来换取容量或时延？](#能否改变路由来换取容量或时延)（5）
+- **Placement, Balance & MoE Serving** · [如何给热点分副本并匹配物理拓扑？](#如何给热点分副本并匹配物理拓扑)（3） · [容量规划如何联合考虑计算与存储层？](#容量规划如何联合考虑计算与存储层)（1） · [用预测还是在途路由决定下一次搬迁？](#用预测还是在途路由决定下一次搬迁)（4） · [负载已经倾斜时从哪里借权重和算力？](#负载已经倾斜时从哪里借权重和算力)（4） · [能否通过重排请求避免移动专家？](#能否通过重排请求避免移动专家)（3） · [如何在线调整专家并行组成员？](#如何在线调整专家并行组成员)（1）
+- **Expert Offload & Heterogeneous Execution** · [怎样预判下一批所需专家？](#怎样预判下一批所需专家)（5） · [缺失专家怎样分批搬入并避免阻塞？](#缺失专家怎样分批搬入并避免阻塞)（5） · [怎样按设备特性选择专家或子算子落点？](#怎样按设备特性选择专家或子算子落点)（4） · [如何跨批或跨阶段重叠 CPU 与 GPU 工作？](#如何跨批或跨阶段重叠-cpu-与-gpu-工作)（5） · [如何从常驻专家中让出 KV 与循环状态空间？](#如何从常驻专家中让出-kv-与循环状态空间)（2） · [专家压缩与替代执行各自损失什么？](#专家压缩与替代执行各自损失什么)（5）
+- **Sparse Attention & Conditional Compute** · [利用头模式或代理信号如何预选区域？](#利用头模式或代理信号如何预选区域)（4） · [如何以低代价筛块或筛 token 并真正跳算？](#如何以低代价筛块或筛-token-并真正跳算)（4） · [解码如何复用选页结果并减少历史读量？](#解码如何复用选页结果并减少历史读量)（7） · [不读全部 value 如何估计输出？](#不读全部-value-如何估计输出)（2） · [主机 KV 如何赶上稀疏 attention？](#主机-kv-如何赶上稀疏-attention)（1） · [FFN 的零值和低贡献通道能否转成批级跳算？](#ffn-的零值和低贡献通道能否转成批级跳算)（5） · [专家权重如何在推理前压缩？](#专家权重如何在推理前压缩)（1） · [跳过层以后如何维护服务状态？](#跳过层以后如何维护服务状态)（1） · [哪些 token 不再需要进入高层？](#哪些-token-不再需要进入高层)（2）
+
 ## Papers (91)
 
 88 entries summarize the primary full text; three retain an explicit **[full-text pending]** label. The five fields distinguish the authors’ mechanism, measured comparison, and its limits. Kernel benchmarks, simulated hardware, and online serving results are not interchangeable.
@@ -94,6 +128,10 @@ Sparse attention has a different contract: it chooses **history positions**, not
 Use the [seven-question full-text format](../CURATION.md#seven-question-full-text-review) for reviewed entries.
 
 #### Transport topology, copies and buffer layout
+
+##### 传输拓扑与中间拷贝如何影响 dispatch？
+
+**同题辨析** · DeepSpeed-MoE 与 MoEntwine 改拓扑，SwiftEP 减少缓冲拷贝，UBEP 缩短就绪通知。用同一路由矩阵区分减少跨机量与降低每字节代价。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -108,6 +146,10 @@ Use the [seven-question full-text format](../CURATION.md#seven-question-full-tex
 
 “重叠”有两种不同的等待：COMET/GC-MoE 在既定算子内让 GEMM tile 尽早消费已到数据；StreamEP 则改变运行时，使一个 rank 不用等其他 rank 的整批 token 齐到才前进。前者应看同一层的通信暴露时间与 GEMM 变慢多少，后者要看碎片批大小、收齐时间和请求 ITL，不能只比较平均链路带宽。
 
+##### 专家何时可以先算、回传何时真正完成？
+
+**同题辨析** · Tutel 和 COMET 使通信与计算交叠，StreamEP 的多机环境还受共享出口约束。计算块太小或最后一个专家迟到，都可能让平均遮蔽率失真。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [OverlapAdvisor: Modeling and Adapting Computation-Communication Overlap for Distributed MoE Serving](https://arxiv.org/abs/2611.11857) | arXiv 2026 (Nov preprint) | **[problem]** MoE 的 batch、EP 和 fabric 改变后，合适的 dispatch/combine 粒度与计算重叠策略也会变。<br>**[gap]** 固定选择 MegaMoE、UniEP 或 DeepEP，不能兼顾不同矩阵尺寸、通信块及可重叠依赖。<br>**[approach]** 给 dispatch、GEMM、combine 分别建粒度和实际效率模型，运行前按硬件和 shape 选策略，区分分析模型与拟合项。<br>**[evidence]** SGLang/vLLM 五种部署相对 MegaMoE、UniEP、DeepEP 的平均吞吐增幅分别为 1.78%、4.57%、9.97%，31.72% 是相对 DeepEP 的最大值（[§6，图 8](https://arxiv.org/html/2611.11857#S6)）。<br>**[takeaway]** 应对照同平台最强的固定策略估算调度价值；分别报告赢家切换、平均收益和长尾退化。 |
@@ -121,12 +163,20 @@ Use the [seven-question full-text format](../CURATION.md#seven-question-full-tex
 
 相同真实 token 数下，DA-MoE 问 GPU 怎样随专家直方图选本地 kernel；Expert Streaming 问芯粒能否搬权重分片来填空。两者都不能用 token AllToAll 带宽解释，后者还是 RTL 模拟的架构证据。
 
+##### 如何应对分组矩阵偏斜和权重流量？
+
+**同题辨析** · 路由回放能隔离真实 bucket 浪费，Expert Streaming 则评估硬件如何供给权重。保持每专家 token 分布后再比较填充、带宽与算力利用率。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Decoding the Skew: Distribution-Aware MoE Inference with Adaptive Kernel Dispatch (DA-MoE)](https://arxiv.org/abs/2607.23099) | arXiv 2026 (preprint Jul 25; October lab-gap closure) | **[problem]** 同样的 token 数，路由越偏斜，Grouped GEMM 的活跃专家及尾 tile 数可能越不同。<br>**[gap]** 只按 token-count bucket 选核忽略了实际分布，把直方图复制到 CPU 选核又会破坏收益。<br>**[approach]** 用 Dirichlet 合成路由直方图离线标定，在 GPU 根据实际分布选核，用条件 CUDA Graph 避免 host 同步。<br>**[evidence]** HumanEval-X 路由回放、B200/NVLink 上，DeepSeek-V3（EP4）与 Kimi K2（EP6）的 fused-MoE 对固定 token bucket 分别快 1.16×/1.29×；把路由和选核开销算回整层后为 1.15×/1.26×（[图 12、14](https://arxiv.org/html/2607.23099)）。<br>**[takeaway]** 量选核开销和尾 tile，不必改变逻辑路由；两组倍率都不是完整请求吞吐。 |
 | 2026 | [Expert Streaming: Accelerating Low-Batch MoE Inference via Multi-chiplet Architecture and Dynamic Expert Trajectory Scheduling](https://arxiv.org/abs/2603.27624) | arXiv 2026 | **[problem]** 低批 MoE 的 chiplet 执行受 DDR 取权重延迟限制，活跃专家又不均匀地占满部分 die。<br>**[gap]** EP 整专家放置和侧重 token collective 的 Hydra 都不能在该小批场景充分共享片内带宽与计算。<br>**[approach]** FSE-DP 把专家权重切为微片，沿 D2D 动态轨迹边传边算，并协同配对加载以分散 DDR 和算力竞争。<br>**[evidence]** 基于 2×2、5 nm test chip 的 RTL 周期模拟报告 1.22–2.00× 加速；图 12 的片上存储降到 32 MB 以下，约 EP/Hydra 对照的五分之一（[§VI，图 9、12](https://arxiv.org/html/2603.27624)）。<br>**[takeaway]** 区分单层专家时延与含 Attention 的连续 100 次 forward；只有后者允许 token 跨迭代缓冲，不能把等待预算算成纯芯粒流水收益。 |
 
 #### Communication reduced by changing the model or activations
+
+##### 改变激活和连接能省掉哪些通信？
+
+**同题辨析** · 残差通信传变化量，shortcut 与 FarSkip 改依赖位置。要计入参考刷新和额外状态，改变网络结构的方案还需单独核对训练代价与质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -135,6 +185,10 @@ Use the [seven-question full-text format](../CURATION.md#seven-question-full-tex
 | 2026 | [FarSkip-Collective: Unhobbling Blocking Communication in Mixture of Experts Models](https://proceedings.mlsys.org/paper_files/paper/2026/hash/6feb9b30798abcfae937760d183605e1-Abstract-Conference.html) | MLSys 2026 | **[problem]** MoE 当前层需要完整输出才推进下游，阻塞 all-to-all 很难仅靠同层调度盖住。<br>**[gap]** 微批流水能跨独立请求重叠，但不能从原模型里拿掉同一 token 的层间真实依赖。<br>**[approach]** 重构 skip connection 和 collective 在图中的位置，创造跨层独立计算窗口；已有模型用 self-distillation 恢复能力。<br>**[evidence]** 改造后的 SGLang DeepSeek-V3，EP8/TP8 的 TTFT 最多快 1.34×；两节点各 8×MI325X、EP16/TP16、batch 1024 的 decode TBT 最多快 1.25×（[MLSys 图 7–8](https://proceedings.mlsys.org/paper_files/paper/2026/file/6feb9b30798abcfae937760d183605e1-Paper-Conference.pdf#page=11)）。<br>**[takeaway]** 新图结构换来并行窗口，不是只替换 NCCL 或在未改 checkpoint 上得到同等收益。 |
 
 #### Routing changes to trade quality for less work
+
+##### 能否改变路由来换取容量或时延？
+
+**同题辨析** · BrownoutServe 训练替代专家，容量限制可丢弃或改派，ReMoE 训练路由，SERE 利用相似性。记录被改派的 token 比例和最受影响任务。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -150,6 +204,10 @@ Use the [seven-question full-text format](../CURATION.md#seven-question-full-tex
 
 #### Replica budget and hardware-aware placement
 
+##### 如何给热点分副本并匹配物理拓扑？
+
+**同题辨析** · CRAFT 比较增加副本的边际收益，ViBE 纳入卡间速率差，Stratum 引入近存计算。容量预算相同也应按各设备实际服务时间均衡。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [CRAFT: Fine-Grained Cost-Aware Expert Replication For Efficient Mixture-of-Experts Serving](https://proceedings.mlsys.org/paper_files/paper/2026/hash/3a7f9e485845dac27423375c934cb4db-Abstract-Conference.html) | MLSys 2026 | **[problem]** 大 EP 中每层的专家倾斜程度不同，统一副本数会挤占 KV 容量而未必缩短最慢 rank 的时间。<br>**[gap]** 仅重排无法拆分单个热点专家，而作者的均匀 EPLB 对照在部分层复制过多。<br>**[approach]** 用路由分布重放估算逐层的边际均衡收益，在总副本预算内分配副本，再做逐设备内存平衡。<br>**[evidence]** 8 节点 SGLang 对照均匀 EPLB，DeepSeek-R1 和 Kimi-K2 饱和前请求吞吐平均为 1.15× 和 1.12×（[MLSys §5.2，图 8](https://proceedings.mlsys.org/paper_files/paper/2026/file/3a7f9e485845dac27423375c934cb4db-Paper-Conference.pdf#page=8)）。<br>**[takeaway]** 同时量最慢 rank 与剩余 KV；作者 goodput 指 TTFT 曲线的饱和拐点，不是按固定 TTFT/ITL 阈值计数。 |
@@ -160,11 +218,19 @@ Use the [seven-question full-text format](../CURATION.md#seven-question-full-tex
 
 MoE-Lens 决定 CPU/GPU 间的计算与存储分工，不做热点专家复制。它与下方[异构执行](#run-work-where-weights-are-or-overlap-cpu-and-gpu-phases)共用设备、主存和链路预算这一组对照。
 
+##### 容量规划如何联合考虑计算与存储层？
+
+**同题辨析** · MoE-Lens 将 CPU 容量、GPU 计算与 PCIe 放进同一模型。改变并发时要重算每次载入可复用的 token 数，不能沿用单请求转折点。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [MoE-Lens: Towards the Hardware Limit of High-Throughput MoE LLM Serving Under Resource Constraints](https://doi.org/10.1145/3806645.3807594) | HPDC 2026 | **[problem]** 显存放不下权重与 KV 时，真正限制 batch 的可能是 CPU 可用内存，而不只是 PCIe 峰值。<br>**[gap]** MoE-Lightning 的比较配置没有充分消费主存；全部 attention 留 GPU 又会反复搬运 KV。<br>**[approach]** 建立 CPU 容量、GPU 计算和 PCIe 的联合模型，把 decode Attention 放 CPU，用 VSLpipe 分阶段重叠 prefill、decode 和连续权重传输。<br>**[evidence]** 单 A40 通过预留显存模拟 16–24 GB，扫 70–210 GB KV 主存预算时，相对 MoE-Lightning 的生成吞吐平均 4.6×、最高 12.4×（[§7，图 11](https://arxiv.org/html/2504.09345#S7)）。<br>**[takeaway]** 这是固定资源约束的大批生成能力，不是在线时延；主存扩大后 CPU Attention 与权重 DMA 会竞争内存带宽。 |
 
 #### Fast demand changes and live relocation
+
+##### 用预测还是在途路由决定下一次搬迁？
+
+**同题辨析** · Director 根据请求预测，Libra 借前层信号，AFORE 使用实际微批直方图。越晚观察越准确，留给复制的时间越少。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -172,12 +238,23 @@ MoE-Lens 决定 CPU/GPU 间的计算与存储分工，不做热点专家复制�
 | 2026 | [Director: Accelerating Distributed MoE Serving via Online Proactive Expert Placement](https://arxiv.org/abs/2607.08782) | arXiv 2026 | **[problem]** 请求混合快速漂移时，旧放置造成通信和计算同时偏斜。<br>**[gap]** 固定映射依赖历史分布，看到当前热点才迁移则容易追逐瞬时尖峰。<br>**[approach]** 用待处理请求的级联预测器或低比特副模型估计专家需求，以受容量约束的求解器决定位置，并把真实权重迁移放进计算窗口。<br>**[evidence]** Colossal-AI/NCCL 原型在 H200 横向扩展对照中，相对离线放置的端到端延迟降幅从 4 卡的 11% 增至 32 卡的 48%（[§VIII-C，图 9](https://arxiv.org/html/2607.08782v1#S8.SS3)）。<br>**[takeaway]** 该结果是原型的规模对照；预测器成本、迁移暴露时间和请求漂移速度要在你的拓扑上重算。 |
 | 2026 | [Libra: Effective yet Efficient Load Balancing for Large-scale MoE Inference](https://proceedings.iclr.cc/paper_files/paper/2026/hash/9ff1ac9a659085fed0735362cafe5e53-Abstract-Conference.html) | ICLR 2026 | **[problem]** 大块 prefill 内单步热点不均，按历史分布放置未必能处理这一批的尾部。<br>**[gap]** 只在路由完成后启动搬运会把副本安装放上关键路径，只预装热门副本又未必命中下一层。<br>**[approach]** 从前一层隐状态预测下一层专家并提前复制，真实路由完成后只在同一专家的可用副本间做 token 分片。<br>**[evidence]** 8×H200 的 SGLang 原型在 Qwen3MoE 与 GLM-4.5 上报告 prefill 吞吐最多提升 19.2%，附录另列 E2E 且有长输入高批次 OOM（[ICLR §5、附录 H](https://proceedings.iclr.cc/paper_files/paper/2026/file/9ff1ac9a659085fed0735362cafe5e53-Paper-Conference.pdf#page=8)）。<br>**[takeaway]** 比较预测是否来得及覆盖复制，以及副本的 HBM 边际成本；预测不是替代真正的 top-k，prefill 收益也不是 decode 收益。 |
 | 2026 | [AFORE: Attention-FFN Disaggregation with Overlapped Reconfiguration of Experts](https://arxiv.org/abs/2610.03203) | arXiv 2026 | **[problem]** A/F 分离中 FFN rank 倾斜会反压整个微批流水线。<br>**[gap]** 周期 EPLB 观察值滞后，等目标微批到 FFN 才搬权重则难藏通信。<br>**[approach]** 从 Attention 侧取目标微批的真实路由直方图，用前序微批的计算重叠 NVLink 副本安装，在微批边界切换映射。<br>**[evidence]** 两节点各 8×A100、GLM-4.5-Air 和四类动态负载上，比各负载最强对照输出吞吐高 10.1–17.6%，P95 ITL 降 7.1–9.5%（[§7，图 8](https://arxiv.org/html/2610.03203#S7.SS2)）。<br>**[takeaway]** 收益来自 AFD 特有的已知需求与提前量，不等价于同卡流水或仅靠历史预测。 |
+
+##### 负载已经倾斜时从哪里借权重和算力？
+
+**同题辨析** · vExpert 用主存冗余，MegaFlux 在设备上重排，Least-Loaded 路线连权重一起搬。看最慢 rank 的节省是否盖过额外 H2D 或卡间流量。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2026 | [vExpert: Virtualizing Expert Storage for Adaptive Load Balancing in Distributed MoE Inference](https://arxiv.org/abs/2611.06057) | arXiv 2026 (Nov 4 preprint; NeurIPS 2026 acceptance **author-claimed**) | **[problem]** 没有足够 HBM 常驻副本时，动态路由倾斜难以用固定 GPU 专家槽位吸收。<br>**[gap]** 每步都搬固定数量的专家会在共享 PCIe 上产生争用，也会把小 batch 的空闲时间变为拷贝等待。<br>**[approach]** 将完整冗余权重池放进节点 DRAM，按 H2D 暴露时间和均衡收益分配虚拟槽，由单协调进程给 worker 提供已就绪权重。<br>**[evidence]** 8×8 H100、DeepSeek-V3.1 和构造的混合漂移流量中，batch 256 比无均衡 SGLang 吞吐高 28.4%，batch 128 高 12.4%；和较强的常驻冗余基线不是同一倍率（[§5，图 6](https://arxiv.org/html/2611.06057v1#S5.SS2)）。<br>**[takeaway]** 这是用 1.8 TB/node 主存和可用的 PCIe 窗口换物理调度空间，不是把模型既有专家压缩或通用的容量收益。 |
 | 2026 | [MegaFlux: Skew-Resilient MoE Megakernels via Pipelined Expert Replication](https://arxiv.org/abs/2610.00671) | arXiv 2026 (preprint) | **[problem]** 历史均值放置遇到当前 batch 热点时，最慢 rank 的专家工作仍主宰 MoE 层。<br>**[gap]** 先拷贝副本、再做整层计算会把复制也放到关键路径，而且小 batch 不易摊掉规划成本。<br>**[approach]** 以 GPU planner 将当前路由的 token block 映射到原专家或同权重副本，在 persistent megakernel 内重叠权重、激活和局部 GEMM。<br>**[evidence]** 8×B200 EP8、vLLM 0.27.1、DeepSeek-V4-Pro-0813，160 个 LongBench-Pro 提示回放对固定放置，批中所有请求都生成首 token 的中位延迟改善 1.13–1.26×（[§5，表 1](https://arxiv.org/html/2610.00671)）。<br>**[takeaway]** 1.45× 是另一组算子 forward 几何平均；prefill 批完成时间不等于在线 P99 TTFT 或 decode 收益。 |
 | 2026 | [Least-Loaded Expert Parallelism: Load Balancing An Imbalanced Mixture-of-Experts](https://proceedings.mlr.press/v306/nguyen26m.html) | ICML 2026 | **[problem]** 某些已训练 MoE 会把大量 token 给少数专家，EP 的所有收发缓冲和计算都集中到一张卡。<br>**[gap]** 固定专家放置无法临时借用其他设备的空闲算力和容量，靠强制改 top-k 又会改变模型计算。<br>**[approach]** 根据本步真实负载把超额 token 连同原专家权重交给轻载 rank，按容量约束决定搬哪些并在 combine 还原结果。<br>**[evidence]** Megatron-Math 数据上的真实模型前向吞吐，gpt-oss-120b 相比标准 EP 最高 1.88×；5× 是另外的极端合成倾斜单层测试（[§6，图 1](https://arxiv.org/html/2601.17111)）。<br>**[takeaway]** 相同逻辑专家运行在不同 rank，不是语义替换；整模型 forward 也不是在线 autoregressive 稳态。 |
 | 2026 | [ISER-MoE: Dynamic In-Switch Replication of Hot Experts for Load Balancing in Expert-Parallel](https://arxiv.org/abs/2611.09008) | arXiv 2026 (Nov 6 preprint) | **[problem]** 每层给热点专家临时做副本时，owner 的反复发送可能变成新的分布式瓶颈。<br>**[gap]** 逐点复制随着副本数增加而重复消耗源端网口，单端口广播也不总能填满接收方带宽。<br>**[approach]** HALO-Q 分配热专家和 helper 组，SAMI 借机内 NVSwitch 固定组 multicast 分散端口注入，并与 shared expert 重叠。<br>**[evidence]** GB300、TensorRT-LLM、DeepSeek-V4-Pro NVFP4、EP8、context-only GSM8K 的非复用 token 吞吐提高 17.4%；GB300 NVL72 P/D 实验的输出吞吐为 +1.4–1.9%（[§6，图 10、12](https://arxiv.org/html/2611.09008#S6)）。<br>**[takeaway]** 动态规划的平衡机制有单独的 trace replay；线上各臂取最好一轮，部分共用 decode，不据此分离 planner 或外推持续收益。 |
 
 #### Schedule requests and layers before moving weights
+
+##### 能否通过重排请求避免移动专家？
+
+**同题辨析** · EasyBalance 重排已就绪微批，Semantic Parallelism 预测需求，Gimbal 协同前后端队列。先冻结权重位置，再检查排队是否转移到少数请求。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -189,6 +266,10 @@ MoE-Lens 决定 CPU/GPU 间的计算与存储分工，不做热点专家复制�
 
 #### Change EP membership without changing the model
 
+##### 如何在线调整专家并行组成员？
+
+**同题辨析** · FastEEP 保留最大拓扑中的资源以减少组变更开销。核对缩容后真正归还的显存与设备，以及切换时仍未完成的通信。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [FastEEP: Fast Intra-Instance Elastic Scaling for Expert-Parallel MoE Serving](https://arxiv.org/abs/2610.18451) | arXiv 2026-10-13 (preprint) | **[problem]** 流量变化时 resize EP 会销毁本来还能重用的 worker、通信组和图状态，暂停时间决定是否值得弹性伸缩。<br>**[gap]** vLLM Elastic EP 或重启把活动拓扑和运行时生命周期绑定，重建成本会淹没短波动的收益。<br>**[approach]** 保留最大拓扑的 worker、父 NCCL 逻辑组与虚拟地址，分阶段准备活动子组、NIXL peer 和权重，短 quiescence 点提交后再回收。<br>**[evidence]** 两节点各 8×H20-3e、vLLM 0.27.0/NIXL 1.2.0，能比较的模型/伸缩方向相对 Elastic EP 耗时快 4.5–11.7×、几何平均 7.0×（[§5.2](https://arxiv.org/html/2610.18451#S5.SS2)）。<br>**[takeaway]** 度量是 resize 周期，不是单步 decode 或稳态吞吐；父组逻辑保留不意味着显存缓冲一直常驻。 |
@@ -199,36 +280,62 @@ For the same miss, some systems ship weights, some ship activations to the CPU, 
 
 #### Cache and fetch the selected expert before use
 
+##### 怎样预判下一批所需专家？
+
+**同题辨析** · SiDA、LayerScope 等提前猜路由，SpecMD 研究给出同条件对照。高预测准确率还要乘以能赶在计算前完成的比例。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2024 | [SiDA: Sparsity-Inspired Data-Aware Serving for Efficient and Scalable Large Mixture-of-Experts Models](https://proceedings.mlsys.org/paper_files/paper/2024/hash/698cfaf72a208aef2e78bcac55b74328-Abstract-Conference.html) | MLSys 2024 | **[problem]** 专家直到 router 后才知道，低显存时逐层按需搬权重会把 CPU→GPU 传输留在关键路径。<br>**[gap]** 显存全常驻浪费容量，而普通逐层异步预取缺少可提前得出的 token→专家线索。<br>**[approach]** 训练轻量 LSTM hash 预测专家及权重，通过独立数据线程预取；该 hash 也参与执行过程而非单纯完全无损传输。<br>**[evidence]** 单 A100 80 GB 的 Switch-base-256 在 SST-2 的吞吐是三条论文基线平均的 3.93×，较长的 MultiRC 为 1.57×（[MLSys §4.2，图 9](https://proceedings.mlsys.org/paper_files/paper/2024/file/698cfaf72a208aef2e78bcac55b74328-Paper-Conference.pdf#page=10)）。<br>**[takeaway]** 这是近似路由，不是透明缓存：[表 3](https://proceedings.mlsys.org/paper_files/paper/2024/file/698cfaf72a208aef2e78bcac55b74328-Paper-Conference.pdf) 的预训练 Switch-base-256 困惑度从 4.59 升至 8.11，base-8 从 6.68 升至 18.49；分类任务吞吐与微调后任务分数不能替代这一质量对照。 |
-| 2025 | [Diff-MoE: Efficient Batched MoE Inference with Priority-Driven Differential Expert Caching](https://doi.org/10.1145/3712285.3759903) | SC 2025 | [SC25 摘要](https://sc25.conference-program.com/presentation/?id=pap990&sess=sess296)区分三种专家：全局热点逐层常驻，短 decode burst 里的热点动态替换，其余只临时装入；预测下一层用谁，是为了把迁移藏在当前计算后。[第一作者的评测脚本](https://github.com/ceciliawinter/Diff-MoE/blob/4d78b3d3bbebf5c048aa3057918701c520109524/scripts/eval_cache.py#L297-L340)默认在 Switch-Base-128/XSum 扫 batch 1–128 和三组常驻/动态槽配比，只启用 Diff-MoE。它不自动复现跨系统倍率；同显存下还要看真正阻塞计算的加载时间，而非仅看命中率。 **[full-text pending]** |
-| 2026 | [Efficient MoE Inference on Single Consumer-grade GPU with Dynamic Expert Caching](https://doi.org/10.1109/IPDPS65963.2026.00101) | IPDPS 2026 | **[problem]** 单张 24GB 消费卡承载超大 MoE 时，每个阶段的 PCIe 搬运和 CPU/GPU 负载失衡不同。<br>**[gap]** 固定热专家常驻只覆盖小部分专家，逐层预取又不一定有足够计算时间隐藏传输。<br>**[approach]** SMOE 在 Prefill 按专家负载做按需搬运及流水执行，在 Decode 利用下一 token 的预测做跨层预取并选择可用的预取层。<br>**[evidence]** [作者稿 §V/Fig. 10](https://zeyiwen.github.io/papers/ipdps26-smoe.pdf) 的 RTX 4090 24GB、1TB DRAM、单并发 DeepSeek-V3，4K Prefill 相对 KTransformers 最高 8.68×、相对 HybriMoE 最高 2.98×。<br>**[takeaway]** 这是异构卸载下分阶段的单并发测量；与另一个用专家替代的 ISCA SMoE 不是同一工作。 |
-| 2026 | [FIRM-MoE: Fine-Grained Expert Decomposition for Resource-Adaptive MoE Inference](https://ojs.aaai.org/index.php/AAAI/article/download/39106/43068) | AAAI 2026 (full paper) | **[problem]** 专家整块换入显存让 FFN 子层权重必须等齐才能执行，预测错又会整块白搬。<br>**[gap]** 以整专家为单位做 cache 或预取，难在 24 GB 卡内同时控制缓存压力与到达时刻。<br>**[approach]** 把 gated MLP 分成线性子层，按缓存容量和预测稳定性调整分解及预取，流水重叠 CPU/GPU 传输与运算。<br>**[evidence]** RTX 3090 24 GB/PCIe 4.0 上，图 5 三个模型与多种生成长度的单请求对照，论文报告相对 Fiddler/llama.cpp 平均 1.31× 吞吐（[AAAI 图 5](https://ojs.aaai.org/index.php/AAAI/article/download/39106/43068#page=5)）。<br>**[takeaway]** 预测与预取粒度不是可直接相加的收益：[表 1](https://ojs.aaai.org/index.php/AAAI/article/download/39106/43068#page=6) 中 Qwen 的 cache=512 时，只预取一个线性子层为 1.24×，再加跨层投票反降至 1.19×，完整策略才到 1.29×（同一粗粒度基线）。 |
 | 2026 | [LayerScope: Predictive Cross-Layer Scheduling for Efficient Multi-Batch MoE Inference on Legacy Servers](https://doi.org/10.1145/3797905.3807834) | ICS 2026 | **[problem]** 小显存、多 batch 时，各层的专家预取、按需搬运和 CPU 计算会争同一带宽，贪心调度容易留下流水气泡。<br>**[gap]** 每层固定预取专家数既可能多搬，也可能让关键专家到达太晚；只升 batch 还会同时激活更多专家。<br>**[approach]** 训练逐层预测器，跨层规划何时预取、何时由 CPU 执行，并异步提交专家 I/O。<br>**[evidence]** A100 限 24 GB、ShareGPT 定长 512/64、batch 64，Qwen3-30B-A3B 输出 17.4 tok/s，对 HybriMoE +37.6%；各基线共用作者的异步搬运和热专家表（[§5.2，图 11](https://arxiv.org/html/2509.23638#S5.SS2)）。<br>**[takeaway]** 测到的是固定批处理生成吞吐，含 prefill；把预测质量、真实有效字节和同一搬运基础设施上的调度变化分别验收。 |
 | 2026 | [SpecMD: A Comprehensive Study On Speculative Expert Prefetching](https://icml.cc/virtual/2026/poster/62315) | ICML 2026 | **[problem]** 缓存很小时，推测搬来的专家还没消费就被逐出，命中率会掩盖无用预取和碰撞缺失。<br>**[gap]** LRU 只看最近访问，不能保护马上要用的预取条目，也没有区分配置之间不同的路由和精度策略。<br>**[approach]** 标准化相同模型、缓存和链路下的实验；Least-Stale 用可预测的消费顺序做淘汰，对不同基线只换淘汰策略。<br>**[evidence]** 同一 A100 限约 0.6 GB 专家缓存、固定 OLMoE-1B-7B，换为 Least-Stale 时，Zhu 基线 TTFT 为 2257.2→1473.1 ms，原本更快的 HOBBIT 为 1590.1→1309.2 ms，降幅分别是 34.7% 与 17.7%（[附录对照表](https://arxiv.org/pdf/2602.03921v1#page=17)）。<br>**[takeaway]** 这是对该组配置的隔离替换，不是任意 decode 的提速；有的基线本身改路由或精度，命中率与任务质量都要单报。 |
 | 2026 | [Taming Latency-Memory Trade-Off in MoE-Based LLM Serving via Fine-Grained Expert Offloading](https://doi.org/10.1145/3767295.3769319) | EuroSys 2026 | **[problem]** 小显存环境的专家加载粒度和请求语义失配时，可复用的权重还没到，GPU 就会在 decode 中等待。<br>**[gap]** 整请求的粗粒度专家频次不能准确描述每轮变化，固定预取距离又难匹配不同 KV 与权重压力。<br>**[approach]** FineMoE 用迭代级关联的 expert map 驱动语义检索、预取排序与缓存淘汰，并按阶段安排传输。<br>**[evidence]** 六 RTX 3090 的离线对照，在 6 GB 专家缓存下三模型平均 TPOT 比 ProMoE 低 16%、比 MoE-Infinity 低 29%；图 11 是另一个 Azure 轨迹定长在线回放（[§6.3，图 11–12](https://arxiv.org/html/2502.05370v2#S6)）。<br>**[takeaway]** 按需整层搬运可以没有统计上的专家 miss 却更慢，关键是数据是否及时到达，以及为此花了多少 I/O。 |
-| 2026 | [DeepInfer-Mac: Running a 750B-Class MoE on a 24 GB Laptop](https://arxiv.org/abs/2610.36564) | arXiv 2026 (preprint; Oct 28 announcement; arXiv ancillary source) | **[problem]** 24 GB 统一内存放不下 750B 级模型，单流 decode 受 SSD 专家权重加载限制。<br>**[gap]** 只把权重放进 SSD 不解决同步读取的等待，而多预取会增大 I/O 和缓冲需求。<br>**[approach]** 量化权重按专家行布局供 SSD 填充可重用 GPU buffer，把真实需求优先并推测预取下一层。<br>**[evidence]** 24 GB M4 Air 九组暖态配对中，**在驻留专家计算与 I/O 重叠之上再加下一层推测**，decode 从 0.92 到 1.11 tok/s（+21.0%），多读 5.4% 专家数据；完整请求另测仅 0.21–0.72 tok/s（[v2 图 3](https://arxiv.org/pdf/2610.36564v2)）。<br>**[takeaway]** 这是独立 SSD 原型而非 DeepSeek 官方引擎；[v2 表 4](https://arxiv.org/pdf/2610.36564v2) 换到 M3，只把 LRU 改成预估下次访问的淘汰策略，专家容量从 4.495 缩到 2.989 GiB 时，收益由 6.1% 扩到 35.8%，不能同 M4 的 21% 相加。 |
 | 2026 | [PDScope: Breaking the Prefill-Decode Seesaw for Memory-Bound MoE Inference](https://arxiv.org/abs/2610.39216) | arXiv 2026 (preprint; submitted Oct 29) | **[problem]** 显存不足时 prefill 主要要算力，decode 主要要减少 PCIe 反复取专家；同一卸载策略很难同时匹配两段。<br>**[gap]** 纯按需 GPU 加载使 decode 受 I/O 限制，而过多静态 CPU 放置不易把 prefill 的并行性用好。<br>**[approach]** 按阶段分别预测专家，改变 CPU/GPU 驻留和批内搬运，使用静态图配异步 I/O 隔离执行开销。<br>**[evidence]** 作者在 24 GB 限制下分别跑 prefill 和 decode，相对 MoE-APEX 的阶段峰值为 2.5× 和 2.1×；常见 10.3×/6.1× 是相对 Fate（[§5.1，图 9–10](https://arxiv.org/html/2610.39216#S5.SS1)）。<br>**[takeaway]** 这些是分阶段吞吐和指定对照，不是单一在线 goodput；按阶段重新算必要的激活/权重流量才能迁移。 |
+
+##### 缺失专家怎样分批搬入并避免阻塞？
+
+**同题辨析** · FIRM-MoE 缩小搬运单位，DeepInfer-Mac 改磁盘布局，Bevy 让已就绪请求先行。Diff-MoE 全文待核，先比较实际缺页阻塞与批尾。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2025 | [Diff-MoE: Efficient Batched MoE Inference with Priority-Driven Differential Expert Caching](https://doi.org/10.1145/3712285.3759903) | SC 2025 | [SC25 摘要](https://sc25.conference-program.com/presentation/?id=pap990&sess=sess296)区分三种专家：全局热点逐层常驻，短 decode burst 里的热点动态替换，其余只临时装入；预测下一层用谁，是为了把迁移藏在当前计算后。[第一作者的评测脚本](https://github.com/ceciliawinter/Diff-MoE/blob/4d78b3d3bbebf5c048aa3057918701c520109524/scripts/eval_cache.py#L297-L340)默认在 Switch-Base-128/XSum 扫 batch 1–128 和三组常驻/动态槽配比，只启用 Diff-MoE。它不自动复现跨系统倍率；同显存下还要看真正阻塞计算的加载时间，而非仅看命中率。 **[full-text pending]**<br>**待核问题** 相同专家缓存总容量下，固定常驻、动态替换和临时加载分别贡献多少？默认脚本是否包含跨系统基线？ |
+| 2026 | [Efficient MoE Inference on Single Consumer-grade GPU with Dynamic Expert Caching](https://doi.org/10.1109/IPDPS65963.2026.00101) | IPDPS 2026 | **[problem]** 单张 24GB 消费卡承载超大 MoE 时，每个阶段的 PCIe 搬运和 CPU/GPU 负载失衡不同。<br>**[gap]** 固定热专家常驻只覆盖小部分专家，逐层预取又不一定有足够计算时间隐藏传输。<br>**[approach]** SMOE 在 Prefill 按专家负载做按需搬运及流水执行，在 Decode 利用下一 token 的预测做跨层预取并选择可用的预取层。<br>**[evidence]** [作者稿 §V/Fig. 10](https://zeyiwen.github.io/papers/ipdps26-smoe.pdf) 的 RTX 4090 24GB、1TB DRAM、单并发 DeepSeek-V3，4K Prefill 相对 KTransformers 最高 8.68×、相对 HybriMoE 最高 2.98×。<br>**[takeaway]** 这是异构卸载下分阶段的单并发测量；与另一个用专家替代的 ISCA SMoE 不是同一工作。 |
+| 2026 | [FIRM-MoE: Fine-Grained Expert Decomposition for Resource-Adaptive MoE Inference](https://ojs.aaai.org/index.php/AAAI/article/download/39106/43068) | AAAI 2026 (full paper) | **[problem]** 专家整块换入显存让 FFN 子层权重必须等齐才能执行，预测错又会整块白搬。<br>**[gap]** 以整专家为单位做 cache 或预取，难在 24 GB 卡内同时控制缓存压力与到达时刻。<br>**[approach]** 把 gated MLP 分成线性子层，按缓存容量和预测稳定性调整分解及预取，流水重叠 CPU/GPU 传输与运算。<br>**[evidence]** RTX 3090 24 GB/PCIe 4.0 上，图 5 三个模型与多种生成长度的单请求对照，论文报告相对 Fiddler/llama.cpp 平均 1.31× 吞吐（[AAAI 图 5](https://ojs.aaai.org/index.php/AAAI/article/download/39106/43068#page=5)）。<br>**[takeaway]** 预测与预取粒度不是可直接相加的收益：[表 1](https://ojs.aaai.org/index.php/AAAI/article/download/39106/43068#page=6) 中 Qwen 的 cache=512 时，只预取一个线性子层为 1.24×，再加跨层投票反降至 1.19×，完整策略才到 1.29×（同一粗粒度基线）。 |
+| 2026 | [DeepInfer-Mac: Running a 750B-Class MoE on a 24 GB Laptop](https://arxiv.org/abs/2610.36564) | arXiv 2026 (preprint; Oct 28 announcement; arXiv ancillary source) | **[problem]** 24 GB 统一内存放不下 750B 级模型，单流 decode 受 SSD 专家权重加载限制。<br>**[gap]** 只把权重放进 SSD 不解决同步读取的等待，而多预取会增大 I/O 和缓冲需求。<br>**[approach]** 量化权重按专家行布局供 SSD 填充可重用 GPU buffer，把真实需求优先并推测预取下一层。<br>**[evidence]** 24 GB M4 Air 九组暖态配对中，**在驻留专家计算与 I/O 重叠之上再加下一层推测**，decode 从 0.92 到 1.11 tok/s（+21.0%），多读 5.4% 专家数据；完整请求另测仅 0.21–0.72 tok/s（[v2 图 3](https://arxiv.org/pdf/2610.36564v2)）。<br>**[takeaway]** 这是独立 SSD 原型而非 DeepSeek 官方引擎；[v2 表 4](https://arxiv.org/pdf/2610.36564v2) 换到 M3，只把 LRU 改成预估下次访问的淘汰策略，专家容量从 4.495 缩到 2.989 GiB 时，收益由 6.1% 扩到 35.8%，不能同 M4 的 21% 相加。 |
 | 2026 | [Accelerating Offloading-Based MoE Inference by Interleaving Concurrent Requests](https://arxiv.org/abs/2611.04794) | arXiv 2026 (preprint, Nov 3) | **[problem]** 本地多请求绑在同一专家层时，一次权重缺失会让已就绪请求一同等待。<br>**[gap]** 预测预取容易把本已常驻的命中当收益，而真正的缺失又可能预测错，占用宝贵带宽。<br>**[approach]** Bevy 允许就绪请求跑到后层，用真实路由提早发起缺失专家读取，同时按层合并可运行请求并优先推进落后请求。<br>**[evidence]** 两类本地设备、llama.cpp Metal/CUDA 试验中，八个并发聊天请求扫缓存容量时比最快预取对照高 1.07–1.55× decode 吞吐；并发 2 的部分配置仅 1.01×（[§5.2，图 9](https://arxiv.org/html/2611.04794#S5.SS2)）。<br>**[takeaway]** 适合有独立就绪请求和权重缺失的本地场景；调度把部分共享权重读拆开，并不天然适合锁步 EP。 |
 
 #### Run work where weights are, or overlap CPU and GPU phases
+
+##### 怎样按设备特性选择专家或子算子落点？
+
+**同题辨析** · PowerInfer-2 细到神经元簇，Fiddler 按专家负载选设备，KTransformers 加强 CPU 算术。低并发看单次搬运，高并发看整批 CPU 排队。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2024 | [PowerInfer-2: Fast Large Language Model Inference on a Smartphone](https://arxiv.org/abs/2406.06282) | arXiv 2024 (preprint) | **[problem]** 手机主存远小于模型权重，闪存随机访问和频繁唤起协处理器会拖慢逐 token 生成。<br>**[gap]** 整层复制工作量大，按单 neuron 读又不适合闪存带宽和 NPU 启动成本。<br>**[approach]** 以 neuron cluster 为搬运和执行单位，在 CPU/NPU 间保存热权重，并将分段缓存、预测及闪存 I/O 流水化。<br>**[evidence]** OnePlus 12 上 TurboSparse-Mixtral-47B 使用 19 GB 内存时 decode 达 11.68 tok/s，限制为 7 GB 时仅 2.13 tok/s（[图 10](https://arxiv.org/html/2406.06282)）。<br>**[takeaway]** 这是使用激活稀疏模型的端侧内存对照，不是原版 Mixtral-47B 或 Ascend NPU 的性能结论。 |
 | 2025 | [Fiddler: CPU-GPU Orchestration for Fast Inference of Mixture-of-Experts Models](https://proceedings.iclr.cc/paper_files/paper/2025/hash/8cd1ce03ea58b3d7dfd809e4d42f08ea-Abstract-Conference.html) | ICLR 2025 | **[problem]** 低显存单请求解码每个专家的 token 少，PCIe 上搬整个权重可能比算 FFN 更慢。<br>**[gap]** 全量权重搬上 GPU 浪费低批次的带宽，但全把冷专家留给 CPU 又损失长 prefill 的并行算力。<br>**[approach]** 常驻热专家，并依每专家的 token 数在 CPU 上搬激活执行或搬权重到 GPU 执行之间选择，另用 BF16 向量核优化 CPU。<br>**[evidence]** 16 位 Mixtral-8×7B 在 RTX 6000 与 RTX 6000 Ada 单卡环境，15 组单请求输入输出组合的端到端平均速度为最佳对照 llama.cpp 的 1.26×（[ICLR §4，图 4](https://proceedings.iclr.cc/paper_files/paper/2025/file/8cd1ce03ea58b3d7dfd809e4d42f08ea-Paper-Conference.pdf#page=8)）。<br>**[takeaway]** 先量 CPU 算力和 PCIe 两条路径的交叉点；单请求结果不代替在线批处理或尾延迟。 |
 | 2025 | [KTransformers: Unleashing the Full Potential of CPU/GPU Hybrid Inference for MoE Models](https://doi.org/10.1145/3731569.3764843) | SOSP 2025 | **[problem]** 低并发大 MoE 能把专家留在主存，但 CPU FFN 效率和 CPU/GPU 每层同步让实际 decode 远低于内存带宽上限。<br>**[gap]** 常规混合实现沿原顺序发起 CPU 和 GPU 操作，在等待专家或提交 CUDA 核时两端常空闲。<br>**[approach]** 用 AMX 优化 CPU expert GEMM/GEMV，将 attention 留 GPU 并异步提交；另提供可选 Expert Deferral，把少数专家贡献推迟一个层边界提高重叠。<br>**[evidence]** 不打开 Expert Deferral 的全精度 decode，论文对 Fiddler 报告 2.42–4.09×，对 llama.cpp 为 1.25–1.76×；另比较打开 deferral 后的模型质量（[SOSP §6.2–6.3，图 12](https://madsys.cs.tsinghua.edu.cn/publication/ktransformers-unleashing-the-full-potential-of-cpu/gpu-hybrid-inference-for-moe-models/SOSP25-chen.pdf#page=11)）。<br>**[takeaway]** CPU/GPU 协作本身不等于近似，延迟部分专家贡献到下一层才改动计算：[表 2](https://madsys.cs.tsinghua.edu.cn/publication/ktransformers-unleashing-the-full-potential-of-cpu/gpu-hybrid-inference-for-moe-models/SOSP25-chen.pdf#page=11) 中 DS-3 把 8 个即时专家改为 2 即时＋6 延迟，HumanEval 仍为 83.0，MBPP 却由 71.2 降为 70.2。 |
+| 2026 | [Efficient Mixture-of-Experts LLM Inference with Apple Silicon NPUs](https://arxiv.org/abs/2604.18788) | arXiv 2026 | **[problem]** Apple ANE 适合固定形状，而长 prefill 中每个专家实际 token 数随路由变化。<br>**[gap]** 简单为每个专家临时建图，或把稀疏路由整体交给 ANE，会受形状和 dispatch overhead 限制。<br>**[approach]** 用静态容量档和分组 FFN 把规则计算放 ANE，动态 top-k/scatter 留 CPU/GPU，并对低重要路由做有损裁剪。<br>**[evidence]** M2 Ultra、PhiMoE、1024 prompt、256 prefill chunk，TTFT 相对朴素 CoreML 快 5.55×，相对 ANEMLL 快 1.95×；另有任务精度对照（[§5.3–5.6，图 14、表 3](https://arxiv.org/html/2604.18788#S5)）。<br>**[takeaway]** [表 3](https://arxiv.org/pdf/2604.18788v1) 的 PhiMoE 在 HellaSwag 平均丢掉 10.63% 专家路由、填充 34.77%，精度 88.57%→87.62%；即使其它任务不掉分，也不同于等价搬运，更不是 Ascend 同样受限的证据。 |
+
+##### 如何跨批或跨阶段重叠 CPU 与 GPU 工作？
+
+**同题辨析** · MoE-Lightning 让 KV 和部分计算留在主机，Apto 双端取任务，CoX-MoE 跨微批合并。核对同一份 CPU 带宽是否被注意力和专家同时占用。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2025 | [MoE-Lightning: High-Throughput MoE Inference on Memory-constrained GPUs](https://doi.org/10.1145/3669940.3707267) | ASPLOS 2025 | **[problem]** 显存紧张的大批量 MoE 在换入权重之外还可能反复交换大块 KV，GPU 计算无法充分摊销搬运。<br>**[gap]** FlexGen 即使用作者的批处理配置，只要仍换入 KV，就会在大 batch 上被传输限制。<br>**[approach]** 在主要配置把 decode Attention 和 KV 留在 CPU，GPU 计算专家 FFN；CGOPipe 跨微批重叠计算和权重传输，内存约束模型选择批划分。<br>**[evidence]** 单 16 GB T4、Mixtral-8×7B、MTBench 输出 128，等微批和总批配置下，FlexGen 采用同一策略达 16.82 tok/s，带填充的 MoE-Lightning 达 30.12 tok/s（[§6.1，表 5](https://arxiv.org/html/2411.11217#S6.SS1)）。<br>**[takeaway]** 这是离线吞吐；上下文和微批增大后 CPU Attention 也会变成瓶颈。 |
 | 2026 | [Achieving Cloud-Grade SLOs for Local Mixture-of-Experts Inference through CPU-GPU Hybrid Design](https://www.usenix.org/conference/osdi26/presentation/wang-wenxin) | OSDI 2026 | **[problem]** 把大模型放进主存可以运行，但 CPU-only prefill 的算力不足，GPU-only 又放不下原精度权重。<br>**[gap]** 固定把专家都放 CPU 或都搬 GPU，无法同时满足长 prefill 和低延迟 decode。<br>**[approach]** GPU prefill 按子层 stream-load 权重，双卡 SmallEP 分担负载；节点内跨阶段共用权重，CPU decode 用 AVX-512 FP8 GEMV 和双微批重叠。<br>**[evidence]** 双 EPYC 9355、1.15 TB 主存、RTX 5090 平台，原权重 FP8 DeepSeek-R1 单序列 decode 达 21.5 tok/s、32K 附近约 20 tok/s；双请求在 32K 合计 31.1 tok/s（[§4.3，图 15](https://arxiv.org/html/2606.10493#S4.SS3)）。<br>**[takeaway]** 必须分清每流与总吞吐，INT4 对照和长 prompt 的估算点不能当成同精度实测。 |
 | 2026 | [FreeToken: Efficient Edge-Native MoE Serving with Bandwidth-Adaptive Execution](https://arxiv.org/abs/2608.16157) | arXiv 2026 (preprint) | **[problem]** 设备内存不足时模型阶段、专家热度和多轮 cache 状态都变，静态整层 CPU/GPU 放置容易被慢链路或重算拖住。<br>**[gap]** 只选最快单交流式吞吐可能漏掉 agent 多轮里长 TTFT、专家 miss 及前缀复用差异。<br>**[approach]** prefill 双缓冲以流式载入专家，decode 依带宽和专家驻留选择 CPU/GPU 执行，并动态让专家与 KV/递归状态分享内存。<br>**[evidence]** RTX 5090 的四种负载中，Qwen3.6-35B BF16 decode 77–83 tok/s、DeepSeek-V4-Flash MXFP4 为 22–25 tok/s，作者图 3 分别为各负载最强可运行基线的 1.8–2.3× 和 1.5–1.9×（[§5，图 3](https://arxiv.org/html/2608.16157#S5)）。<br>**[takeaway]** 有些基线不支持特定模型或没有多轮 server；分别看支持矩阵、单轮和多轮对照，不把缺项当负性能。 |
 | 2026 | [Apto: Self-Adaptive CPU-GPU Hybrid MoE Inference on Shared PCs](https://arxiv.org/abs/2611.01859) | arXiv 2026 (Nov 1 preprint) | **[problem]** 共享 PC 上 CPU 编译和 GPU 负载动态干扰 MoE，固定的异构专家分工会把尾部留给繁忙设备。<br>**[gap]** 按离线计算速率或静态驻留设 CPU/GPU 份额无法反映当前可用执行能力。<br>**[approach]** CPU/GPU 从双端队列按完成进度取专家，用驻留亲和性排优先级，并可取消地竞速最后几个专家。<br>**[evidence]** RTX 5080/Ultra 9 285K、三个配置与四个基线：六种 CPU 编译共存设置平均 prefill/decode 为 5.97×/3.45×，编译吞吐平均为基线的 1.08×；独占时前两项降为 2.96×/1.52×（[§6.1](https://arxiv.org/pdf/2611.01859v1)）。<br>**[takeaway]** 峰值主要说明资源争用下的调度适应性，不适用于独占服务器；应同时计并行工作吞吐和重复执行成本。 |
 | 2026 | [CoX-MoE: Coalesced Expert Execution for High-Throughput MoE Inference with AMX-Enabled CPU-GPU Co-Execution](https://arxiv.org/abs/2605.17889) | arXiv 2026 | **[problem]** 大批量 MoE 需要 microbatch 来节约显存，但把专家 GEMM 一起切碎会退化成反复读权重的低算术强度路径。<br>**[gap]** 传统 offload pipeline 把注意力与 FFN 绑定在相同切分，CPU 空闲且 GPU 重复搬专家。<br>**[approach]** 合并不同 microbatch 的同专家工作，并用 GPU 常驻、迁移及 CPU AMX 执行三类专家配合可卸载 attention。<br>**[evidence]** batch 1024 的定长离线生成对照中，Mixtral 在所测配置相对 MoE-Lightning 最高 2.4×，相对 FlexGen 最高 7.1×（[图 7](https://arxiv.org/html/2605.17889)）。<br>**[takeaway]** 有效的是跨微批提高专家复用，需计入合并等待和内存配额；不代表在线低延迟或并发需求的同倍收益。 |
-| 2026 | [Efficient Mixture-of-Experts LLM Inference with Apple Silicon NPUs](https://arxiv.org/abs/2604.18788) | arXiv 2026 | **[problem]** Apple ANE 适合固定形状，而长 prefill 中每个专家实际 token 数随路由变化。<br>**[gap]** 简单为每个专家临时建图，或把稀疏路由整体交给 ANE，会受形状和 dispatch overhead 限制。<br>**[approach]** 用静态容量档和分组 FFN 把规则计算放 ANE，动态 top-k/scatter 留 CPU/GPU，并对低重要路由做有损裁剪。<br>**[evidence]** M2 Ultra、PhiMoE、1024 prompt、256 prefill chunk，TTFT 相对朴素 CoreML 快 5.55×，相对 ANEMLL 快 1.95×；另有任务精度对照（[§5.3–5.6，图 14、表 3](https://arxiv.org/html/2604.18788#S5)）。<br>**[takeaway]** [表 3](https://arxiv.org/pdf/2604.18788v1) 的 PhiMoE 在 HellaSwag 平均丢掉 10.63% 专家路由、填充 34.77%，精度 88.57%→87.62%；即使其它任务不掉分，也不同于等价搬运，更不是 Ascend 同样受限的证据。 |
 
 #### Give expert HBM back to KV and recurrent state
 
 同一块 HBM 有两种相反的花法：[CRAFT §5.4](https://proceedings.mlsys.org/paper_files/paper/2026/file/3a7f9e485845dac27423375c934cb4db-Paper-Conference.pdf) 用少量**额外**专家副本均衡 EP，六节点时 CRA8 比不复制少 6% KV 容量、平均 goodput 却是 1.14×；VAMP 则把原本驻留的专家让给前缀，拿持续的 host→GPU 权重流量换更少重算。判断该加还是减，要同时看最慢 rank 的专家耗时、未被遮蔽的搬运、被驱逐前缀的重算量与双 SLO 达标请求，而不能按两篇论文的倍率选赢家。
+
+##### 如何从常驻专家中让出 KV 与循环状态空间？
+
+**同题辨析** · 动态重分区将专家页交给 KV，Rimuru 处理异质状态视图。多装一个请求带来的收益应扣掉专家失驻后的重复加载。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -237,10 +344,14 @@ For the same miss, some systems ship weights, some ship activations to the CPU, 
 
 #### Reduce bytes with compression or change the executed expert
 
+##### 专家压缩与替代执行各自损失什么？
+
+**同题辨析** · ZipMoE 无损压缩，MatMoE 改位平面，CommitMoE 提前确定路由，SMoE 可能更换专家。按权重逐位一致、路由一致和任务质量三层验收。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [ZipMoE: Efficient On-Device MoE Serving via Lossless Compression and Cache-Affinity Scheduling](https://proceedings.mlr.press/v306/yang26ds.html) | ICML 2026 | **[problem]** 端侧 SSD 装得下完整 MoE，却容易在每步专家换入时被读盘及解压阻塞。<br>**[gap]** 有损量化改变模型，不做解压调度又会把节省的 I/O 转成额外 CPU 等待。<br>**[approach]** 无损压缩专家块，后台预取和并行解压，将 UMA 缓冲分池并按缓存亲和性决定供给顺序，不改专家数学语义。<br>**[evidence]** Jetson AGX Orin 32/64 GB、三模型、batch 1/4/16、为非 DeepSpeed 各系统固定 10/20 GB 内存，图 8 由作者报告 decoder-only 吞吐对不同 SSD offload 基线为 1.79–42.49×（[§5.1](https://arxiv.org/html/2601.21198#S5.SS1)）。<br>**[takeaway]** 高倍率是小内存和 SSD 基线下的跨配置范围；还要看缓冲预算、CPU 解压争用、page cache 与 TTFT。 |
-| 2026 | [MoE-APEX: An Efficient MoE Inference System with Adaptive Precision Expert Offloading](https://doi.org/10.1145/3779212.3790187) | ASPLOS 2026 | [ASPLOS 作者摘要](https://research.cuhk.edu.hk/en/publications/moe-apex-an-efficient-moe-inference-system-with-adaptive-precisio/)按 token 决定 miss 时加载哪个精度，按层预取、按序列缓存；低重要性专家降精度是改变计算，而非无损少搬字节。同一组八位作者的 [HOBBIT v2 §5.4、图 15](https://arxiv.org/pdf/2411.01433v2#page=11)给出有用的反例：RTX 4090 + CPU 与 Fiddler 比，Mixtral-8×7B 的 decode 为 0.99×，Phi-MoE 为 1.46×。这是早期稿结果，不移作 ASPLOS 定稿数据；比较时要同时对齐 CPU 分工和质量。 **[full-text pending]** |
+| 2026 | [MoE-APEX: An Efficient MoE Inference System with Adaptive Precision Expert Offloading](https://doi.org/10.1145/3779212.3790187) | ASPLOS 2026 | [ASPLOS 作者摘要](https://research.cuhk.edu.hk/en/publications/moe-apex-an-efficient-moe-inference-system-with-adaptive-precisio/)按 token 决定 miss 时加载哪个精度，按层预取、按序列缓存；低重要性专家降精度是改变计算，而非无损少搬字节。同一组八位作者的 [HOBBIT v2 §5.4、图 15](https://arxiv.org/pdf/2411.01433v2#page=11)给出有用的反例：RTX 4090 + CPU 与 Fiddler 比，Mixtral-8×7B 的 decode 为 0.99×，Phi-MoE 为 1.46×。这是早期稿结果，不移作 ASPLOS 定稿数据；比较时要同时对齐 CPU 分工和质量。 **[full-text pending]**<br>**待核问题** 在同模型、同链路、同任务精度下，按 token 选位和预取分别减少多少等待？需核 ASPLOS 版本自身实验。 |
 | 2026 | [MatMoE: Matryoshka Mixture-of-Experts with Dynamic Mixed-Precision Quantization for Efficient Inference](https://arxiv.org/abs/2611.01704) | arXiv 2026 | **[problem]** 端侧精度通常在加载模型前固定，但专家分数和实际 CPU/GPU 执行时间随请求变化。<br>**[gap]** 静态混合精度不随每步路由动态调整，存多份精度又挤占端侧内存。<br>**[approach]** 用 Matryoshka bitplane 表示同一专家权重，由路由分数和时延模型给每专家分配 bitwidth，在 llama.cpp 适配 CPU/GPU 内核。<br>**[evidence]** 在 Raspberry Pi 5 的多线程设置，DeepSeek-V2-Lite 平均快 3.7×；RTX 4090 与 Jetson Orin 多模型和精度对照为 1.2–1.3×（[图 7–8](https://arxiv.org/html/2611.01704)）。<br>**[takeaway]** 比较必须对齐权重预算和任务质量；静态混合精度质量对照和 llama.cpp 的时延对照不是同一实验。 |
 | 2026 | [CommitMoE: Efficient Fallback-Free MoE Inference with Offloading Under GPU Memory Constraints](https://doi.org/10.1609/aaai.v40i27.39454) | AAAI 2026 (full paper) | **[problem]** 专家预取预测错误时，先等错误加载又等正确专家 fallback，会把两次传输都压进延迟。<br>**[gap]** 标准预测式 offload 只有先保证执行原 router 选择，才能维持同一模型输出，这使 miss 的额外加载难免。<br>**[approach]** Commit Router 依置信度提交可提前加载的专家选择以避免 fallback，并用 CUDA streams 重叠传输和计算。<br>**[evidence]** 更受限的 Environment 2（RTX 2080 Ti）中，Qwen 对 vLLM 的完整推理最高 9.4×，Mixtral 为 4.3×，DeepSeek 为 7.5×（[AAAI 图 5](https://ojs.aaai.org/index.php/AAAI/article/download/39454/43415#page=7)）。<br>**[takeaway]** 它以提前提交替代原 router 的部分选择，不是等价缓存：[表 3](https://ojs.aaai.org/index.php/AAAI/article/download/39454/43415#page=7) 的 Mixtral 四任务汇总为原模型 50.85、无权重修正 51.02、加入修正 50.73，均值接近也不代表逐 token 不变。 |
 | 2026 | [SMoE: An Algorithm-System Co-Design for Pushing MoE to the Edge via Expert Substitution](https://arxiv.org/abs/2508.18983) | ISCA 2026 | **[problem]** 显存受限多请求中，部分低分专家不在缓存，换入它们的 PCIe 时间可能超过 FFN 本身。<br>**[gap]** 简单丢掉低分专家改变有效 top-k，静态权重缓存也很难追上跨请求热点。<br>**[approach]** 按重要性用相近的已驻留专家替代低分选择，再把多 token 的热点共用和缓存保留纳入 CPU/GPU 调度。<br>**[evidence]** A6000 PCIe 4.0 的 S3 条件，batch 3 对最快基线的平均 TPOT 降 48%，batch 1 降 34%；全设置平均为 35% 与 24%（[图 12](https://arxiv.org/html/2508.18983)）。<br>**[takeaway]** 区别于无损副本分配；必须对照替换率、显存命中和 GSM8K/代码等任务质量。 |
@@ -264,20 +375,35 @@ Attention sparsity changes which history participates in QK/AV; FFN sparsity cha
 
 固定 prompt 长度和质量，区分 indexer 时间、保留块比例和整段 prefill；高稀疏率不代表更低 TTFT。
 
+##### 利用头模式或代理信号如何预选区域？
+
+**同题辨析** · MInference 固定头模式，SampleAttention 采样查询，ProxyAttn 合并信号，学习边界还需训练。短上下文先检查选区固定成本。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2024 | [MInference 1.0: Accelerating Pre-filling for Long-Context LLMs via Dynamic Sparse Attention](https://proceedings.neurips.cc/paper_files/paper/2024/hash/5dfbe6f5671e82c76841ba687a8a9ecb-Abstract-Conference.html) | NeurIPS 2024 | **[problem]** 长上下文 prefill 的全注意力随长度平方增长，而不同头的高权重区域形态不同。<br>**[gap]** 固定窗口或统一的 top-k 模式无法同时覆盖局部、斜线和聚块结构。<br>**[approach]** 离线为每个头选择 A-shape、Vertical-Slash 或 Block-Sparse，运行时按输入构建稀疏索引并调用对应 GPU 核。<br>**[evidence]** 单 A100 上 Llama-3-8B 的 prefill 在 100K、300K、500K 和 1M 分别为 1.8×、4.1×、6.8× 和 10×，1M 从约 30 分钟变为 3 分钟（[§4，图 1b](https://arxiv.org/html/2407.02490#S4)）。<br>**[takeaway]** 把选索引的成本与序列长度一起报；长上下文任务得分相近不等于全注意力数值一致，也不是 decode 收益。 |
 | 2025 | [SampleAttention: Near-Lossless Acceleration of Long Context LLM Inference with Adaptive Structured Sparse Attention](https://proceedings.mlsys.org/paper_files/paper/2025/hash/2d04d97593c8c33d415337f408ed0e1b-Abstract-Conference.html) | MLSys 2025 | **[problem]** 长 prefill 的高权重位置因头和输入而异，逐 token 找全量重要性又会损失节省的算力。<br>**[gap]** 静态局部或全局 mask 缺乏输入适应性，过于灵活的不规则 mask 则不利于 GPU。<br>**[approach]** 每头用少量 query 采样决定关键的 KV 列并叠加局部带，按被保留注意力的预算构造可执行的结构化 mask。<br>**[evidence]** 单 A100、GLM4-9B 合成输入，[§5 Fig. 11](https://proceedings.mlsys.org/paper_files/paper/2025/file/2d04d97593c8c33d415337f408ed0e1b-Paper-Conference.pdf) 的 32K/128K/1M TTFT 相对 FA2 分别快 1.15×/1.95×/5.29×；前两种长度，动态采样分别占本方法所测采样＋稀疏计算时间的 39.1%/21.6%。<br>**[takeaway]** 8K 的耗时已与 FA2 接近，超过 256K 才分块并按头切分；RULER 的质量结果并不是这个 1M 合成时延点的输出等价证明。 |
+| 2026 | [ProxyAttn: Guided Sparse Attention via Representative Heads](https://proceedings.iclr.cc/paper_files/paper/2026/hash/1fa81061d6d4d7fea88f803d89ae9d6e-Abstract-Conference.html) | ICLR 2026 | **[problem]** 长 prefill 逐头做稀疏打分会让 indexer 渐成瓶颈，哪怕实际执行的注意力已很少。<br>**[gap]** 用所有 query 头找同一批重要位置计算昂贵，固定预算也难匹配层与头的输入差异。<br>**[approach]** 把信息互补的头聚合为少量代理头，估计块重要性及动态头预算后再执行细粒度稀疏注意力。<br>**[evidence]** RULER 128K 的质量与效率扫描中，图 1 对 dense 的端到端 prefill 最高约 2.4×；10.3× 是图 4 的 attention 组件峰值（[ICLR §4，图 1、4](https://proceedings.iclr.cc/paper_files/paper/2026/file/1fa81061d6d4d7fea88f803d89ae9d6e-Paper-Conference.pdf#page=8)）。<br>**[takeaway]** 代理头数量要按模型选；减少索引 FLOPs 不等于整模型同倍提速，模型输出是近似的。 |
+| 2026 | [Long-Context Modeling with Dynamic Hierarchical Sparse Attention for Memory-Constrained LLM Inference](https://proceedings.mlr.press/v306/xiong26q.html) | ICML 2026 | **[problem]** 有限显存下的超长输入 Prefill 同时受注意力算力和临时工作区限制。<br>**[gap]** 固定窗口丢长距离依赖，固定分块则不适应输入相关的语义边界。<br>**[approach]** 冻结 LLM、训练轻量边界预测器，以变长 chunk 粗选再路由到 token，交由 tiled GPU 或 SDPA CPU 后端。<br>**[evidence]** [§3.4/§4](https://arxiv.org/html/2510.24606) 的单张 24GB RTX 3090 上，4-bit Llama-3.1-8B 可跑到 100K，而稠密路径失败；Fig. 6 另比较 Prefill Attention kernel。<br>**[takeaway]** [正式稿 §§3.4、4.1](https://raw.githubusercontent.com/mlresearch/v306/main/assets/xiong26q/xiong26q.pdf) 的效率路径对长 prompt 做稀疏 prefill，质量评估后续生成仍走 dense decode；100K 是该配置的可运行长度，不是实测同一请求的 100K 加速比。 |
+
+##### 如何以低代价筛块或筛 token 并真正跳算？
+
+**同题辨析** · SpargeAttention 分阶段筛选，XAttention 采样反对角线，SALE 低位估分。相同保留比例下，非连续块可能让实际执行量大于逻辑选中量。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2025 | [SpargeAttention: Accurate and Training-free Sparse Attention Accelerating Any Model Inference](https://proceedings.mlr.press/v267/zhang25ch.html) | ICML 2025 | **[problem]** 长序列的稠密 Attention 即使在 Flash 风格实现里仍遍历大量低贡献 QK 块。<br>**[gap]** 仅按固定结构裁块依赖输入模态，完全计算分数后再稀疏又付出了 QK 成本。<br>**[approach]** 先用块内相似性和池化分数生成保守块掩码，再在在线 softmax 中用局部最大值跳过低贡献 warp 的 PV 更新。<br>**[evidence]** [§4.1 Table 1](https://raw.githubusercontent.com/mlresearch/v267/main/assets/zhang25ch/zhang25ch.pdf) 将稠密 attention 的理论工作量除以从 Q/K/V 到输出的实测耗时（含选块）：Llama-3.1、NIAH 128K 为 708.1 对 156.9 有效 TOPS，NIAH 得分为 0.909 对 0.907。<br>**[takeaway]** SpargeAttn 同时基于低位 SageAttention；4.51× 是 attention 接口的逆时延比，不是实际执行了 708.1 万亿次乘加，也不能仅归因于稀疏或当作服务吞吐。 |
 | 2025 | [XAttention: Block Sparse Attention with Antidiagonal Scoring](https://proceedings.mlr.press/v267/xu25ag.html) | ICML 2025 | **[problem]** 长文本 prefill 减少注意力块之后，逐块找重要区域本身可能成新瓶颈。<br>**[gap]** 均值池化可能抹掉窄的高分部分，仅从最后一段 query 搜索又可能漏掉前部模式。<br>**[approach]** 从每块反对角线稀疏采样 QK 来估分，按累计注意力阈值选块，并交给块稀疏核。<br>**[evidence]** 256K 时 stride 16 和 8 相对 FlashInfer 的 dense FlashAttention 分别达到 13.5×、9.8× 的 prefill 注意力组件加速（[图 4–5、表 5](https://arxiv.org/html/2503.16428)）。<br>**[takeaway]** 该倍率包含选块和稀疏注意力计时而不是完整请求；保留比例和任务质量需要分别看。 |
-| 2026 | [ProxyAttn: Guided Sparse Attention via Representative Heads](https://proceedings.iclr.cc/paper_files/paper/2026/hash/1fa81061d6d4d7fea88f803d89ae9d6e-Abstract-Conference.html) | ICLR 2026 | **[problem]** 长 prefill 逐头做稀疏打分会让 indexer 渐成瓶颈，哪怕实际执行的注意力已很少。<br>**[gap]** 用所有 query 头找同一批重要位置计算昂贵，固定预算也难匹配层与头的输入差异。<br>**[approach]** 把信息互补的头聚合为少量代理头，估计块重要性及动态头预算后再执行细粒度稀疏注意力。<br>**[evidence]** RULER 128K 的质量与效率扫描中，图 1 对 dense 的端到端 prefill 最高约 2.4×；10.3× 是图 4 的 attention 组件峰值（[ICLR §4，图 1、4](https://proceedings.iclr.cc/paper_files/paper/2026/file/1fa81061d6d4d7fea88f803d89ae9d6e-Paper-Conference.pdf#page=8)）。<br>**[takeaway]** 代理头数量要按模型选；减少索引 FLOPs 不等于整模型同倍提速，模型输出是近似的。 |
 | 2026 | [SALE: Low-bit Estimation for Efficient Sparse Attention in Long-context LLM Prefilling](https://proceedings.mlr.press/v306/ji26m.html) | ICML 2026 | **[problem]** 长文 Prefill 既要减少 QK/PV 工作，也要保留块内少量关键 token。<br>**[gap]** 仅靠块代表向量可能掩盖关键 token，而用高精度全量打分会抵消部分收益。<br>**[approach]** 用 4-bit QK 估计和逐头校准阈值选块，再用量化稀疏 Attention 计算保留块。<br>**[evidence]** [ICML §§4.3–4.4 Fig. 3、Table 4](https://raw.githubusercontent.com/mlresearch/v306/main/assets/ji26m/ji26m.pdf) 的 RTX 4090 平台（无 TP/CP）、Llama-3.1-8B、128K：32 层累计量化 208 ms、选块 2,562 ms、块计算 3,599 ms，合计 6,369 ms，对 FA2 的 24,731 ms 为 3.88×。<br>**[takeaway]** 只比保留块计算可得 6.87×，但整个过程达不到；论文指出约 8K 以下估分会吃掉节省时间，缺少高速 INT4 矩阵乘的硬件也未必受益。 |
-| 2026 | [Long-Context Modeling with Dynamic Hierarchical Sparse Attention for Memory-Constrained LLM Inference](https://proceedings.mlr.press/v306/xiong26q.html) | ICML 2026 | **[problem]** 有限显存下的超长输入 Prefill 同时受注意力算力和临时工作区限制。<br>**[gap]** 固定窗口丢长距离依赖，固定分块则不适应输入相关的语义边界。<br>**[approach]** 冻结 LLM、训练轻量边界预测器，以变长 chunk 粗选再路由到 token，交由 tiled GPU 或 SDPA CPU 后端。<br>**[evidence]** [§3.4/§4](https://arxiv.org/html/2510.24606) 的单张 24GB RTX 3090 上，4-bit Llama-3.1-8B 可跑到 100K，而稠密路径失败；Fig. 6 另比较 Prefill Attention kernel。<br>**[takeaway]** [正式稿 §§3.4、4.1](https://raw.githubusercontent.com/mlresearch/v306/main/assets/xiong26q/xiong26q.pdf) 的效率路径对长 prompt 做稀疏 prefill，质量评估后续生成仍走 dense decode；100K 是该配置的可运行长度，不是实测同一请求的 100K 加速比。 |
 | 2026 | [Token Sparse Attention: Efficient Long-Context Inference with Interleaved Token Selection](https://proceedings.mlr.press/v306/jo26a.html) | ICML 2026 | **[problem]** 长文 Prefill 的各层和各头需要不同 token，永久删除会阻断后层重新使用。<br>**[gap]** 固定稀疏率或不可逆 eviction 把后续需求约束在先前层的决定里。<br>**[approach]** 在选定层按头做动态 token 覆盖选择，将紧凑 QKV 送入现成 kernel，未选 token 仍沿残差路径保留供后层重选。<br>**[evidence]** [正式稿附录 A.4 Tables 10–11](https://raw.githubusercontent.com/mlresearch/v306/main/assets/jo26a/jo26a.pdf) 的单 A100、Llama-3.1-8B：128K 的完整 prefill 由 31.04 降至 24.35 s，8K 却由 0.68 升至 0.70 s；A6000 上的两点分别为 1.24× 和 0.86×。<br>**[takeaway]** 掩码只在 prefill 对当前层生效，未选 token 在残差流中保留；论文所有方法的 decode 都读完整 KV，在 128K、生成 128 token 的测例中 TPOT 同为 89 ms。 |
 
 #### Decode and mixed phases: read fewer KV pages or amortize their selection
 
 同样的候选页预算下，索引跨 head、跨步、跨 query 的摊销不同；TileSparse 还减少 Q-head × 页的实际 tile 计算。
+
+##### 解码如何复用选页结果并减少历史读量？
+
+**同题辨析** · LServe 区分头类型，Kascade 跨层复用，LycheeDecode 学习头选择。用突然切换引用位置的查询检验旧选择还能有效多久。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -295,6 +421,10 @@ Attention sparsity changes which history participates in QK/AV; FFN sparsity cha
 
 目标是近似全量 attention 的输出，可显式修补遗漏质量，也可通过采样估计 PV；这不等同于让同一批 KV 更早到卡。
 
+##### 不读全部 value 如何估计输出？
+
+**同题辨析** · RESA 用预填充先验补偿未选部分，随机采样方法仍做完整 QK。前者关注先验漂移，后者关注估计方差与只节省 V 读取的上界。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [RESA: Bringing Back What Sparse Attention Ignores with Residual Estimation](https://proceedings.iclr.cc/paper_files/paper/2026/hash/89bd6217280d1417370c89ee493ba3c7-Abstract-Conference.html) | ICLR 2026 | **[problem]** decode 只让被选 KV 参与 softmax，会丢掉未选位置的总质量，在摘要或多跳任务尤甚。<br>**[gap]** 只增加 top-k 预算能召回一些信息，却抵消稀疏 KV 的访存节省。<br>**[approach]** 在 prefill 为未选部分提取低秩先验，decode 用轻量聚合器估计遗漏的权重及 value 贡献并并入输出。<br>**[evidence]** 限定准确率降幅在 2% 内，图 7b 的第一组相对 PSA 最高少用 33.2% KV 预算、attention 吞吐最高 1.23×，相对 Ada-KV 是另一组 28.7% 与 1.16×（[ICLR 图 7](https://proceedings.iclr.cc/paper_files/paper/2026/file/89bd6217280d1417370c89ee493ba3c7-Paper-Conference.pdf#page=10)）。<br>**[takeaway]** 补偿不是恢复逐 token 的完整 dense 结果；需要同时看质量容忍阈值、预处理成本与组件吞吐。 |
@@ -303,6 +433,10 @@ Attention sparsity changes which history participates in QK/AV; FFN sparsity cha
 #### Make selected host KV ready before use
 
 SparDA 的分界在跨层预测和预取时机。完整选页策略要评估质量；隔离传输收益时应回放同一组 block。
+
+##### 主机 KV 如何赶上稀疏 attention？
+
+**同题辨析** · SparDA 在前层预测主机侧需求。错取会占链路，漏取会让消费者等待，应同时给出浪费的字节和暴露等待。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -314,17 +448,25 @@ SparDA 的分界在跨层预测和预取时机。完整选页策略要评估质�
 
 被删的是神经元、通道或权重块，并非路由目标或 KV 页。区分掩码预测、稀疏 GEMM、模型质量与真实权重读取。
 
+##### FFN 的零值和低贡献通道能否转成批级跳算？
+
+**同题辨析** · DIP 依赖输入，归因方法离线学习，统一布局处理静态与动态跳列。统计整个 batch 的非零并集，避免把单 token 零率当成跳算率。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2025 | [Efficient LLM Inference using Dynamic Input Pruning and Cache-Aware Masking](https://proceedings.mlsys.org/paper_files/paper/2025/hash/afd6374c7f2839cba22f537f15f4f760-Abstract-Conference.html) | MLSys 2025 | **[problem]** 移动端 SwiGLU 解码反复搬入大量 FFN 权重，闪存与 DRAM 的流量可能支配生成。<br>**[gap]** 预测器引入自己的内存和延迟，纯缓存淘汰则不利用近阈值激活的可替换性。<br>**[approach]** DIP 按当前输入裁剪，DIP-CA 给未缓存的权重对应激活施加小惩罚并与 LFU 配合。<br>**[evidence]** [MLSys §6.2 Table 2](https://proceedings.mlsys.org/paper_files/paper/2025/file/afd6374c7f2839cba22f537f15f4f760-Paper-Conference.pdf) 的 Apple A18 式 I/O 模拟（DRAM 60 GB/s、闪存 1 GB/s），Phi-3-Medium 的 DIP-CA 对从闪存流入 dense 权重少用 46% DRAM、估计吞吐高 40%，对应 PPL 损失约 0.1；不是手机真机 TPOT。<br>**[takeaway]** 质量实验与硬件模拟是两类证据，不能据此推断 NPU 计算时间或线上 TPOT。 |
 | 2026 | [Attribution-based Sparse Activation in Large Language Models](https://proceedings.mlsys.org/paper_files/paper/2026/hash/29591f355702c3f4436991335784b503-Abstract-Conference.html) | MLSys 2026 | **[problem]** 现代致密激活 LLM 动态跳过神经元时，低幅值不一定意味着低输出贡献。<br>**[gap]** 逐神经元 Gradient×Output 忽略跨层依赖，逐步反传也不适合在线做。<br>**[approach]** 校正跨层 Gradient×Output，离线按层标注并学习预测 mask，分别以 FFN 神经元和 attention *整头* 为单位停用；不是按某个 query 选择历史页。<br>**[evidence]** [MLSys Tables 1、5](https://proceedings.mlsys.org/paper_files/paper/2026/file/29591f355702c3f4436991335784b503-Paper-Conference.pdf) 的 Phi-2/TruthfulQA 冷启动对照：激活率 30% 的延迟/显存是 1.06 s/7.91 GB，dense 为 1.59 s/13.76 GB，BLEU 从 33.9 到 26.8；保留 100% 却使用稀疏路径时为 2.86 s/24.39 GB。<br>**[takeaway]** 预测本身并不自动获利：低激活率才有机会省下权重加载；对照 sparse-100% 与 dense 已能看到索引和稀疏格式代价，这组不是常驻服务的每 token 时延。 |
-| 2026 | [oFFN: Outlier and Neuron-aware Structured FFN for Fast yet Accurate LLM Inference](https://doi.org/10.1145/3779212.3790194) | ASPLOS 2026 | 在 ReLU 化模型中，一个 token 的零神经元未必在整个 batch 都为零。[作者团队说明](https://computing.sogang.ac.kr/en/community/news/detail/243)用两种统计量静态重排 FFN 权重：把经常出现 outlier 的输入维度聚在一起用于预测，把激活频率相近的输出神经元聚在一起选择计算路径；这是神经元稀疏，不是 MoE 专家路由。[机构摘要](https://scholarworks.sogang.ac.kr/item/a1927bac-bcfa-480b-a782-0f4211f38aea)分报 FFN 层与端到端加速，未核定稿前不录倍率；要看 batch 增大后还能跳过哪些整块，以及误判对任务质量的影响。 **[full-text pending]** |
+| 2026 | [oFFN: Outlier and Neuron-aware Structured FFN for Fast yet Accurate LLM Inference](https://doi.org/10.1145/3779212.3790194) | ASPLOS 2026 | 在 ReLU 化模型中，一个 token 的零神经元未必在整个 batch 都为零。[作者团队说明](https://computing.sogang.ac.kr/en/community/news/detail/243)用两种统计量静态重排 FFN 权重：把经常出现 outlier 的输入维度聚在一起用于预测，把激活频率相近的输出神经元聚在一起选择计算路径；这是神经元稀疏，不是 MoE 专家路由。[机构摘要](https://scholarworks.sogang.ac.kr/item/a1927bac-bcfa-480b-a782-0f4211f38aea)分报 FFN 层与端到端加速，未核定稿前不录倍率；要看 batch 增大后还能跳过哪些整块，以及误判对任务质量的影响。 **[full-text pending]**<br>**待核问题** 随 batch 增大，仍可整组跳过的神经元比例如何变化？预测成本和权重重排是否包含在 FFN 计时中？ |
 | 2026 | [Unified Static–Dynamic Pruning for Efficient LLM Inference](https://doi.org/10.14778/3836663.3836665) | PVLDB 2026 | **[problem]** 带宽受限 Decode 要同时利用权重永久稀疏和输入相关的激活稀疏。<br>**[gap]** 只有静态剪枝容易出现质量急降；只报告联合稀疏率不能证明能够在 GPU 跳过载入。<br>**[approach]** 以 Tiled-CBC 统一布局支持静态位图和动态跳列，为 Prefill/Decode 分别提供 SpMM/SpMspV。<br>**[evidence]** [§5.3、§5.5](https://arxiv.org/html/2607.21985) 在 A10G/L4 的 Decode kernel 对 SpInfer 平均 1.24×/1.37×；Llama-2-7B 中等稀疏率的整模型 TPOT 比较另报平均 1.34×。<br>**[takeaway]** 算子节省不会等比传给整模型，计算密集 Prefill 甚至不一定赢 dense cuBLAS。 |
 | 2026 | [Channel Selection for Mixture-of-Experts Decoding Needs No Calibration Data](https://arxiv.org/abs/2610.37386) | arXiv 2026 (preprint; Oct 28 announcement; author code) | **[problem]** MoE 已经选了逻辑专家，但低批 decode 仍会从 HBM 读入该专家大量 FFN 通道。<br>**[gap]** 激活阈值经校准后，换模型或输入的实际读量仍会漂移；固定 top-k 也不能弥补粗糙的排序。<br>**[approach]** 保持原 MoE 路由，用从权重构造的 ternary sketch 和低秩校正为专家内通道排序，再按 token 执行定预算 top-k。<br>**[evidence]** RTX PRO 6000 Blackwell 上，对调优的 vLLM、同一逻辑 router，三个模型 batch 1 的 MoE block 快 1.60–1.90×；17.8% routed-expert 读量时，论文表 1 的平均相对准确率为 98.1%（[§6，图 7](https://arxiv.org/pdf/2610.37386#page=9)）。<br>**[takeaway]** [附录 Table 22 与 Same outputs](https://arxiv.org/pdf/2610.37386) 中快速核与作者 reader 的 25,606 个通道选择均吻合，这验证实现而不是对 dense 无损；128 入/64 出、Qwen3-Thinking 的整模型 decode 在 batch 1 为 1.36×，到 batch 128 只剩 1.00×。 |
 
 #### Compress expert weights before inference
 
 PuzzleMoE 合并权重并让内核直接读取打包后的表示；它不是同一 checkpoint 上逐 token 少选若干通道。对照[量化与压缩](quantization-compression.md)核对权重误差和解包成本。
+
+##### 专家权重如何在推理前压缩？
+
+**同题辨析** · PuzzleMoE 区分共享冗余权重与特化元素。把掩码、指数编码和专用解码计入有效压缩率，同时检查冷门专家质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -336,6 +478,10 @@ PuzzleMoE 合并权重并让内核直接读取打包后的表示；它不是同�
 
 vSkipper 把 token 的层计算和 KV 更新拆开；固定形状的执行路径与 projection-only 成本决定 FLOPs 能省成多少时间。
 
+##### 跳过层以后如何维护服务状态？
+
+**同题辨析** · vSkipper 跳过层内部分工作仍保留 KV 投影。比较真实跳过的计算量、分组填充和后续长程引用的质量。
+
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [vSkipper: Translating Dynamic Layer Skipping into LLM Serving Gains](https://arxiv.org/abs/2609.37062) | arXiv 2026-09 (preprint) | **[problem]** token 按层跳过减少 FLOPs，却会把连续批打散，令小 GEMM 和动态 CUDA Graph 开销抵消收益。<br>**[gap]** 原始 FlexiDepth 没给 serving runtime 稳定的形状，轻载时即使跳层也可能仍要流过同样的权重。<br>**[approach]** 用 token 分组、固定形状图和保留 KV 的 projection-only 路径接入 SGLang，按可节约的工作量决定是否启用。<br>**[evidence]** [§4.2 Table 2](https://arxiv.org/pdf/2609.37062) 的单 A100、GSM8K、到达率 0.95×Q*，按对照自然长度逐请求重放生成 token，六组配对 mean E2E 低 36.8%，但同一注入窗的整批 makespan 仅低 1.4%；CoQA 饱和吞吐没有确定改善。<br>**[takeaway]** 需要已训练的跳层 checkpoint，且最大延迟收益含排队；应同时报告负载、生成长度、质量和实际执行路径。 |
@@ -343,6 +489,10 @@ vSkipper 把 token 的层计算和 KV 更新拆开；固定形状的执行路径
 #### Prune tokens before the upper layers
 
 二者都缩短后续序列，但 TokenGate 在文本模型中途裁剪，SieveServe 在视觉 token 进入 LLM 之前决定是否裁剪；检查两者实际减少的 KV 层和输入信息。
+
+##### 哪些 token 不再需要进入高层？
+
+**同题辨析** · TokenGate 在中间层学习门控，SieveServe 在进入模型前裁剪视觉输入。前者已付低层代价，后者更早丢信息，比较时需给分层 token 数。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
