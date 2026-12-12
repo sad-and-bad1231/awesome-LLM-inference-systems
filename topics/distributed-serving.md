@@ -2,7 +2,7 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
-[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+[固定平台实验](#固定平台实验) · [同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
 
 ## Overview & principles
 
@@ -25,6 +25,20 @@ Distributed inference changes physical placement of computation and state. TP/PP
 
 ## Open-source ecosystem
 
+### 固定平台实验
+
+[固定实验平台](README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
+
+**相同设备预算下，阶段隔离能否覆盖交接等待？** 在模型、精度、并发和设备预算相同且支持所选连接器时，比共置与分离。普通 Mooncake P2P 的[传输结果](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2791-L2825)分开发送完成、接收完成、接收失败和无效块。核心[预分配与延迟缓存](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L1242-L1269)之后，[接收完成的请求](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L3175-L3189)在调度器处理完成信号并解阻时回到 WAITING 或 PREEMPTED，后续还要通过准入与分配。
+
+**判读**　用请求 ID 对齐 P 端计算结束、D 端容量就绪、传输完成、首轮实际执行及客户端第一个和第二个输出。固定冷热比例，对比联合达标吞吐和首个间隔。若首字在 P 端发送，只看 TTFT 会隐藏交接等待。分层推送、共享前缀与这条 P2P 路径分开记。
+
+**边界示例**　同一请求已收到完成信号，但活跃槽已满，[等待循环](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L912-L934)可在检查请求前停止。若资源充足，通过解阻后可在本次循环继续尝试准入。把信号到解阻、解阻到实际执行分开，才能判断加带宽是否有用。
+
+### 上游与跨平台资料
+
+以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
+
 - **Ascend serving:** [vLLM-Ascend P/D design (v0.27.1rc)](https://docs.vllm.ai/projects/ascend/en/v0.27.1rc/developer_guide/Design_Documents/disaggregated_prefill.html) distinguishes decode-side pull from prefill-side layerwise push. The documented asymmetric TP path requires prefill TP to be a larger integer multiple of decode TP; the guide does not support mixing A2 and A3 across the two stages.
 - **Ascend communication:** [CANN 9.1 HCCL `Iterate`](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/910/API/ascendcopapi/docs/en/api/SIMD-API/advanced_api/hccl_communication/HCCL-Kernel/Iterate-99.md) exposes per-step buffers for supported collective algorithms, so compute can be pipelined with communication at finer granularity. This specific API is documented for Atlas A3, not Atlas A2 or Ascend 950.
 - **GPU comparison:** [vLLM disaggregated prefill](https://docs.vllm.ai/en/stable/features/disagg_prefill/) and the [NIXL compatibility matrix](https://docs.vllm.ai/en/stable/features/nixl_connector_compatibility/) show how KV layout and model architecture constrain P/D: replicated MLA KV does not use head splitting under heterogeneous TP. [llm-d](https://llm-d.ai/docs) is a deployment reference; [DeepEP](https://github.com/deepseek-ai/DeepEP) covers MoE token dispatch and combine, a different path from P/D KV transfer.
@@ -45,7 +59,7 @@ Reading snapshot: 2026-12-10. The links below pin independently inspected `main`
 
 ### Three source checks: group membership, reservation, and usable state
 
-2026-12-11 源码快照。以下 vLLM、SGLang 与 vLLM-Ascend 分别核对；[此版 Ascend 的 CI 配对](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/.github/vllm-main-verified.commit)是 vLLM `9d86a6a3`，不是下面举例的 vLLM main，也不是历史 910B2 基线。
+2026-12-11 源码快照。以下 vLLM、SGLang 与 vLLM-Ascend 分别核对；[此版 Ascend 的 CI 配对](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/.github/vllm-main-verified.commit)是 vLLM `9d86a6a3`，仅说明该快照的 CI 依赖。固定实验使用本页[固定平台实验](#固定平台实验)指定的发布组合。
 
 - **不要从并行度猜通信域。** [vLLM `initialize_model_parallel`](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/distributed/parallel_state.py#L2128-L2155) 给出 TP2/PP4 八 rank 的反例：TP 对是 (0,1)、(2,3)…，首个 PP 组却是 (0,2,4,6)。[DCP 建组](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/distributed/parallel_state.py#L2311-L2331) 在既有 rank 上重组，覆盖完整 TP×PCP 时还要保证 rank 顺序与 collective 输出一致。判断“是否跨慢链路”，要拿实际 group 成员去对物理拓扑，不能把每个并行度都乘作新增设备。
 - **有空闲 HBM ≠ 能预留 ≠ 传输完成。** SGLang [`_admit_preallocation`](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L699-L745) 看分池预算、可回收页和所需状态槽；[`process_decode_queue`](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L4702-L4744) 有待恢复的 retracted 请求时暂缓新预分配，但已占页的 transfer 仍会轮询，完成后才移入 waiting queue。[预分配循环](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L1823-L1874)遇到本次暂不可排的 LoRA 请求会 `continue`；但[分池 reservation 不满足](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L1955-L1970)会 `break`。可验证队首阻塞：保持同优先级、无在途复制和相同可用页，比较“大请求在前、小请求在后”与相反次序；仅前者的小请求若未提交第一笔传输，不能归咎带宽。另记持页传输中、完成后等待调度两段。
@@ -86,7 +100,7 @@ Use [DeepSeek](../organizations/DeepSeek.md), [Moonshot](../organizations/Moonsh
 
 设一个可证伪的问题：**拆 P/D 后的首个 token 间隔变长，是 KV 搬得慢，还是 D 在等页？** 先确认第一个客户端 token 在哪侧发出：若由 P 流出，交接延迟可能可见于第一个到第二个 token 的间隔，而不在 TTFT。不能把“D 首个 runnable step”和“客户端首个 token”当成同一时钟事件。
 
-1. **固定比较单位。** 在 1–8 张 910B2 的一台机上，先记录芯片拓扑、CANN、vLLM/Ascend 配对、实际 connector/缓存布局及图模式。若所选模型以 TP2 放得下且该配对支持同机 P/D，四卡比较 **两套共置 TP2 副本** 与 **1P(TP2)+1D(TP2)**；还可测聚合 TP4，但不要将其与前两者混报。单卡只做阶段/重算成本基线；没有相应 connector 时保留共置结果，不把 CPU 拷贝当 P/D 实测。
+1. **固定比较单位。** 以单机 1–8 张 910B2 为例，先记录芯片拓扑、CANN、固定平台的两份 SHA、实际 connector/缓存布局及图模式。若所选模型以 TP2 放得下且该配对支持同机 P/D，四卡比较 **两套共置 TP2 副本** 与 **1P(TP2)+1D(TP2)**；还可测聚合 TP4，但不要将其与前两者混报。单卡只做阶段/重算成本基线；没有相应 connector 时保留共置结果，不把 CPU 拷贝当 P/D 实测。
 2. **先拿证据再改配置。** 每个 request/attempt 对齐 P 结束、D 拿页、拷贝首提交/末完成、D 可运行、D 实际首步和客户端 token；逐 rank 保留 bytes、持有未用的页及 collective 时间线。可重叠的事件画在同一轴上，不相加；跨主机无校时则用单端间隔与握手，不直接相减。Ascend [集群分析说明](https://github.com/Ascend/msprof-analyze/blob/6607a546c64534ae2a8061dd5fa3dd5d9abff7f1/docs/en/user_guide/cluster_analyse_instruct.md#L23-L37)建议 Level1 或以上以取通信矩阵；缺失的 transit/wait 值不是实测零。
 3. **做一对能推翻判断的反事实。** 固定到达、前缀、长度、路由和精度，在每请求待传字节近似不变时只改 D 的可用块预算，若延迟只落在“拿页前”，不应先改 transport；固定可用块和在途并发，只改传输 payload 或受控传输服务率，若末完成随之变动而首步不动，复制已被隐藏，找最后的依赖。记录预算变化后的 admission/拒绝，不能只算幸存者。分别报 P99 TTFT、P99 ITL、单位时间同时满足 TTFT/ITL 门槛的请求数，以及总 offered load。单机能验证等待顺序和暴露代价，不能验证跨机 RoCE 拥塞、CXL 一致性或超节点规模。
 
@@ -130,22 +144,22 @@ Engineering directions organize the research literature by primary mechanism; re
 
 **从上游到企业实现**
 
-| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+| [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
 | [vLLM-Ascend](https://docs.vllm.ai/projects/ascend/en/v0.27.1rc/developer_guide/Design_Documents/disaggregated_prefill.html)区分 D 侧拉取与 P 侧逐层推送，[NIXL](https://docs.vllm.ai/en/stable/features/nixl_connector_compatibility/)矩阵 还限定模型与 KV 布局。先查两端能否解释同一批字节。 | [华为](https://arxiv.org/html/2508.02520)xDeepServe 披露 D 侧检查容量、触发接收、确认后 P 才释放页。[DeepInfer](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/README.md#performance-benchmarks)离线扫点 分开测阶段，无法还原上述握手、超时和排队。 |
 
-**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+**重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
-| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+| 小问题与论文 | 已经验证到哪一步 | 结论边界与固定平台验证 |
 |---|---|---|
-| **长上下文能放下后，吞吐就会上升吗？**<br>[LoongServe](#如何沿序列切分长上下文并动态调节分片) · [RingAttention](#如何沿序列切分长上下文并动态调节分片) | RingAttention 的百万 token 来自 32×A100、7B FSDP 训练。LoongServe 在 8×A800 的 LWM-1M-Text 服务负载对 MII / LightLLM SplitFuse 最高 3.85× 吞吐。 | 前者验证序列可扩展，后者还要调度不同长度。固定总卡数，核算扩缩序列分片对其他请求的挤占。 |
-| **拆开 P/D 后交接是否划算？**<br>[Inference without Interference](#跨池路由怎样平衡隔离和-kv-交接) · [P/D-Serve](#跨池路由怎样平衡隔离和-kv-交接) | TetriInfer 在四张 V100、OPT-13B、128 条混合请求对 vLLM 平均 TTFT/JCT 低 85%/50%，部分连接由映射模拟。P/D-Serve 在 Ascend 镜像环境连续传输比逐块 D2D 平均时间低 46%。 | 把隔离收益和传输优化分开。D 端预分配、等待、重排和首次 decode 都要跟踪，尤其注意首字由哪端发出。 |
-| **应该按阶段还是按组件分设备？**<br>[MegaScale-Infer](#attention-与专家分开后如何聚合和流水) · [Efficient Multi-round LLM Inference over Disaggregated Serving](#多轮请求该跟随原状态还是搬迁) | MegaScale-Infer 用 H20/L40S 分置 MoE 组件，按购置价归一的 decode 吞吐/成本最高为 H20 TensorRT-LLM 的 1.86×。多轮路由研究则把 13.9%–31.7% 的 prefill 改到 D。 | 前者每层都要交换，后者为复用已有会话而改变阶段归属。分别检查微批聚合等待与留在本地节约的传输。 |
-| **多模态拆分的增益落在何处？**<br>[Cornserve](#编码和生成分别需要多少副本与并发) · [vLLM-Omni](#如何表达多模态阶段图并传递中间结果) | Cornserve 在 16×A100、20% 音频输出的 Omni 负载上，吞吐为 HF 整体部署 3.81×。vLLM-Omni 在 BAGEL 1024² 下 T2I JCT 23.12→9.64 秒，I2I 41.39→11.12 秒。 | 固定模态占比再看编码、生成和回传队列。首个可播放片段与整图完成要用不同终点。 |
-| **多副本慢在没命中，还是命中后读不回来？**<br>[MemServe](#怎样缩短交接迁移与前缀恢复的暴露等待) · [DualPath](#怎样缩短交接迁移与前缀恢复的暴露等待) | MemServe 在 8×H800、1P2D 上加缓存，平均/P99 TTFT 低 58%/45%。DualPath 在独立 3FS 网络与生产 Agent RL trace 下，在线 SLO 吞吐对既有直达路径平均 1.96×。 | 固定命中字节后才看读路径。没有独立带宽时，借用另一阶段网卡也可能阻塞在途 KV。 |
-| **启动快是否足以应付突发？**<br>[ServerlessLLM](#怎样让权重与执行图尽快进入可服务状态) · [BlitzScale](#怎样让权重与执行图尽快进入可服务状态) | ServerlessLLM 的 OPT-6.7B 平均启动 0.8 秒，Ray Serve 加缓存为 8.2 秒，实验限并发一。BlitzScale 在 32×A800、72B、BurstGPT 上对 ServerlessLLM 的 TTFT/TBT 分别降 75.5%/7.4%。 | 从触发扩容量到首批可服务，另测存量请求是否被抢带宽。启动优化对首字和持续出字影响并不对称。 |
-| **有预告的抢占和突然故障能共用恢复结论吗？**<br>[DéjàVu](#如何保存和迁移已提交的请求状态) · [SpotServe](#如何保存和迁移已提交的请求状态) | DéjàVu 在四机 OPT-66B PP4 注入故障，受影响微批相对无故障的累积延迟倍率由 1.91 降至 1.24。SpotServe 在 AWS T4 四条抢占轨迹下对重并行化 P99 加速 1.34–2.43×。 | 先明确预告窗口内能否复制，再验最近已提交 token、重算量、重复输出与未完成请求。微批恢复不能代替用户尾延迟。 |
-| **异构卡划算的条件是什么？**<br>[HexGen-2](#异构芯片怎样匹配阶段与-kv-布局) · [ThunderServe](#异构芯片怎样匹配阶段与-kv-布局) | HexGen-2 用近似相同的时租比较混合 20 卡与 8×H100，70B 在线吞吐 350 对 256 tok/s。同为 4×H100 的 OPT-30B 双重负载对 DistServe 却是 683 对 692。ThunderServe 的两张 A5000、40 Gb/s 实验把交接占比 16–30% 降至 4–9%。 | 先固定小时预算与 SLO，再扫有效带宽。占比下降还要核对绝对传输时间和总时长。 |
+| **长上下文能放下后，吞吐就会上升吗？**<br>[LoongServe](#如何沿序列切分长上下文并动态调节分片) · [RingAttention](#如何沿序列切分长上下文并动态调节分片) | RingAttention 的百万 token 来自 32×A100、7B FSDP 训练。LoongServe 在 8×A800 的 LWM-1M-Text 服务负载对 MII / LightLLM SplitFuse 最高 3.85× 吞吐。 | 前者验证序列可扩展，后者还要调度不同长度。固定总卡数，核算扩缩序列分片对其他请求的挤占。<br>**本版观测** · 在模型支持的并行配置内固定总卡数和请求轨迹。分别测最长可容纳输入、相同输入下每卡交付量与跨卡暴露等待，记录并行轴的连带变化。 |
+| **拆开 P/D 后交接是否划算？**<br>[Inference without Interference](#跨池路由怎样平衡隔离和-kv-交接) · [P/D-Serve](#跨池路由怎样平衡隔离和-kv-交接) | TetriInfer 在四张 V100、OPT-13B、128 条混合请求对 vLLM 平均 TTFT/JCT 低 85%/50%，部分连接由映射模拟。P/D-Serve 在 Ascend 镜像环境连续传输比逐块 D2D 平均时间低 46%。 | 把隔离收益和传输优化分开。D 端预分配、等待、重排和首次 decode 都要跟踪，尤其注意首字由哪端发出。<br>**本版观测** · 给同一请求标记预填完成、接收就绪与首次解码，统计有多少交接被排队掩盖。对照共置时把路由和所有空闲预留卡计入预算。 |
+| **应该按阶段还是按组件分设备？**<br>[MegaScale-Infer](#attention-与专家分开后如何聚合和流水) · [Efficient Multi-round LLM Inference over Disaggregated Serving](#多轮请求该跟随原状态还是搬迁) | MegaScale-Infer 用 H20/L40S 分置 MoE 组件，按购置价归一的 decode 吞吐/成本最高为 H20 TensorRT-LLM 的 1.86×。多轮路由研究则把 13.9%–31.7% 的 prefill 改到 D。 | 前者每层都要交换，后者为复用已有会话而改变阶段归属。分别检查微批聚合等待与留在本地节约的传输。<br>**额外条件** · 按层拆 Attention/FFN 需要额外执行与传输路径。按每层往返次数、微批聚合和未覆盖延迟计费，单次 KV 交接不能代表它。 |
+| **多模态拆分的增益落在何处？**<br>[Cornserve](#编码和生成分别需要多少副本与并发) · [vLLM-Omni](#如何表达多模态阶段图并传递中间结果) | Cornserve 在 16×A100、20% 音频输出的 Omni 负载上，吞吐为 HF 整体部署 3.81×。vLLM-Omni 在 BAGEL 1024² 下 T2I JCT 23.12→9.64 秒，I2I 41.39→11.12 秒。 | 固定模态占比再看编码、生成和回传队列。首个可播放片段与整图完成要用不同终点。<br>**额外条件** · 需要相同模态编解码器及可分离的执行阶段。固定输入媒体、分辨率与质量，分别记录编码完成、首个可消费片段和最后一帧。 |
+| **多副本慢在没命中，还是命中后读不回来？**<br>[MemServe](#怎样缩短交接迁移与前缀恢复的暴露等待) · [DualPath](#怎样缩短交接迁移与前缀恢复的暴露等待) | MemServe 在 8×H800、1P2D 上加缓存，平均/P99 TTFT 低 58%/45%。DualPath 在独立 3FS 网络与生产 Agent RL trace 下，在线 SLO 吞吐对既有直达路径平均 1.96×。 | 固定命中字节后才看读路径。没有独立带宽时，借用另一阶段网卡也可能阻塞在途 KV。<br>**代理实验** · 固定命中与恢复字节，改变背景传输负载。若最后所需页到达时间跟随链路拥塞，再检验第二条独立读路径是否存在。 |
+| **启动快是否足以应付突发？**<br>[ServerlessLLM](#怎样让权重与执行图尽快进入可服务状态) · [BlitzScale](#怎样让权重与执行图尽快进入可服务状态) | ServerlessLLM 的 OPT-6.7B 平均启动 0.8 秒，Ray Serve 加缓存为 8.2 秒，实验限并发一。BlitzScale 在 32×A800、72B、BurstGPT 上对 ServerlessLLM 的 TTFT/TBT 分别降 75.5%/7.4%。 | 从触发扩容量到首批可服务，另测存量请求是否被抢带宽。启动优化对首字和持续出字影响并不对称。<br>**本版观测** · 同一镜像和模型分别测冷、暖文件缓存。区分进程就绪、图捕获完成与第一批达标响应，另外检查扩容期间存量请求的输出间隔。 |
+| **有预告的抢占和突然故障能共用恢复结论吗？**<br>[DéjàVu](#如何保存和迁移已提交的请求状态) · [SpotServe](#如何保存和迁移已提交的请求状态) | DéjàVu 在四机 OPT-66B PP4 注入故障，受影响微批相对无故障的累积延迟倍率由 1.91 降至 1.24。SpotServe 在 AWS T4 四条抢占轨迹下对重并行化 P99 加速 1.34–2.43×。 | 先明确预告窗口内能否复制，再验最近已提交 token、重算量、重复输出与未完成请求。微批恢复不能代替用户尾延迟。<br>**额外条件** · 需要可控的故障与恢复机制。分别在交接前、交接后和首次提交后中断，按客户端确认的最后一个 token 查遗漏、重复和重算。 |
+| **异构卡划算的条件是什么？**<br>[HexGen-2](#异构芯片怎样匹配阶段与-kv-布局) · [ThunderServe](#异构芯片怎样匹配阶段与-kv-布局) | HexGen-2 用近似相同的时租比较混合 20 卡与 8×H100，70B 在线吞吐 350 对 256 tok/s。同为 4×H100 的 OPT-30B 双重负载对 DistServe 却是 683 对 692。ThunderServe 的两张 A5000、40 Gb/s 实验把交接占比 16–30% 降至 4–9%。 | 先固定小时预算与 SLO，再扫有效带宽。占比下降还要核对绝对传输时间和总时长。<br>**额外条件** · 需要实际可协作的多类设备、各自服务曲线和成本。单种设备只能估计在给定目标成本下最多容许的额外通信时间。 |
 
 ### 问题速查
 

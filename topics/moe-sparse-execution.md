@@ -2,7 +2,7 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
-[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+[固定平台实验](#固定平台实验) · [同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
 
 ## Overview & principles
 
@@ -35,6 +35,20 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 ## Open-source ecosystem
 
+### 固定平台实验
+
+[固定实验平台](README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
+
+**慢在专家分布，还是当前通信路径的开销？** 先核[A2 和 A3 策略映射](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware_profile.py#L295-L326)与[入口优先级](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ascend_forward_context.py#L419-L453)，记录实际 EP 组、LoRA、专家数、token 数、容量与选中方法。标准 A2 且启用多 rank EP、无 LoRA 时，[A2 选择器](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ascend_forward_context.py#L312-L330)要求 `ep_world_size >= 16`、`num_experts // ep_world_size <= 24`，并且 token 数未给出或不超容量，才选普通 MC2。这里的 `ep_world_size` 按跨 DP 的 world size 整除 PP 得出。
+
+**判读**　A2 常规 EP2 应先分析 ALLGATHER。保持专家权重、top-k、有效 token 数和拓扑固定，以均匀与热点路由回放比较各 rank 工作量、填充、分组 GEMM 与最晚完成时间。LoRA 与 EP 的优先分支、A3 的融合分支需另列。没有实测跨路径对照时，不能宣称另一种通信更快。
+
+**边界示例**　设有效 EP 规模 16、384 个专家、容量 256。普通 A2 选择器在 256 token 选 MC2，257 时选 ALLGATHER。保持 256 token 但改为 400 个专家，每卡整数商为 25，也会改变选择。上述数值只用于核对分支。另查[MRv2 专家负载均衡限制](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L236-L249)，尤其是权重卸载互斥。
+
+### 上游与跨平台资料
+
+以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
+
 | Implementation | First-party reading path | Gate or pitfall to record |
 |---|---|---|
 | vLLM EP | [Deployment and backend matrix](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/docs/serving/expert_parallel_deployment.md#backend-selection-guide) · [DeepEP V2 communicator](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/distributed/device_communicators/all2all.py#L1226-L1293) · [prepare/finalize](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/model_executor/layers/fused_moe/prepare_finalize/deepep_v2.py#L166-L229) | Record transport and fused MoE backend separately; a megakernel can own dispatch/combine itself. The V2 wrapper buckets receive capacity and retains a handle per microbatch; enabling CPU count synchronization is incompatible with capture. Check the requirements of the installed DeepEP release as well as the integrator. |
@@ -43,14 +57,14 @@ Sparse attention has a different contract: it chooses **history positions**, not
 | Ascend EPLB and offload | [EPLB policy, static placement and communicator](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md) · [offload and DSpark pool gates](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/user_guide/configuration/additional_config.md#expert_offload_config) · [graph eligibility](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/distributed/expert_transfer/expert_offload_manager.py#L550-L602) | A2 has zero redundant experts in this guide. HIXL auto-selection requires compatible bindings on all EPLB ranks; startup may choose Gloo CPU staging, but does not silently fall back after a live HIXL failure. Single-device offload is a separate 950/MR V2 path without EP; normal routing stays native unless the optional **lossy** DSpark expert pool is enabled, with its own graph restrictions. |
 | SGLang | [DeepEP mode selection](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/layers/moe/token_dispatcher/deepep.py#L1325-L1333) · [low-latency dispatch completion](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/layers/moe/token_dispatcher/deepep.py#L951-L1009) | The dispatcher resolves the mode from the actual batch's extend state, not simply from a deployment's name. A dispatched buffer is not ready for GEMM until its receive hook or stream wait has run. |
 
-**Concrete Ascend paths to compare (source snapshots, 2026-12-11; not an installed compatibility pair).** In the pinned [v0.23-era A2 selector](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/ascend_forward_context.py#L239-L254), ordinary MC2 needs sufficient EP size, sufficiently few experts per device, and a fitting token count. At EP2 that MC2 gate cannot pass. In the [current A2 selector](https://github.com/vllm-project/vllm-ascend/blob/8eb7f08fd0f6fa915fdef75e9eb987a7184473fd/vllm_ascend/ascend_forward_context.py#L366-L391), `FUSED_MC2` can win before the ordinary MC2 gates, but it is **not an operator name**. [User mode 1](https://github.com/vllm-project/vllm-ascend/blob/8eb7f08fd0f6fa915fdef75e9eb987a7184473fd/vllm_ascend/ascend_config.py#L923-L940) requests the plugin’s `dispatch_ffn_combine` (EP ≤ 32 here); modes 2/3 request CANN MegaMoe, with the shared expert separate/fused when supported. [At execution](https://github.com/vllm-project/vllm-ascend/blob/8eb7f08fd0f6fa915fdef75e9eb987a7184473fd/vllm_ascend/ops/fused_moe/moe_comm_method.py#L735-L765), the former needs both weight scale-bias tensors and uses a fixed output capacity of 65,536; the latter uses its own symmetric buffer. Neither proves support for the older BF16 stack. The [950DT V4.1 P/D recipe](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L409-L446) uses a different model/precision and moves placement on the P side in its example. Do not copy those settings across SoCs or infer that decoding always runs the same route.
+**后续上游快照只说明融合演进。** 实验平台的 A2 门槛见[固定平台实验](#固定平台实验)。In the [current A2 selector](https://github.com/vllm-project/vllm-ascend/blob/8eb7f08fd0f6fa915fdef75e9eb987a7184473fd/vllm_ascend/ascend_forward_context.py#L366-L391), `FUSED_MC2` can win before the ordinary MC2 gates, but it is **not an operator name**. [User mode 1](https://github.com/vllm-project/vllm-ascend/blob/8eb7f08fd0f6fa915fdef75e9eb987a7184473fd/vllm_ascend/ascend_config.py#L923-L940) requests the plugin’s `dispatch_ffn_combine` (EP ≤ 32 here); modes 2/3 request CANN MegaMoe, with the shared expert separate/fused when supported. [At execution](https://github.com/vllm-project/vllm-ascend/blob/8eb7f08fd0f6fa915fdef75e9eb987a7184473fd/vllm_ascend/ops/fused_moe/moe_comm_method.py#L735-L765), the former needs both weight scale-bias tensors and uses a fixed output capacity of 65,536; the latter uses its own symmetric buffer. These main-branch paths do not establish support in the pinned release candidate. The [950DT V4.1 P/D recipe](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L409-L446) uses a different model/precision and moves placement on the P side in its example. Do not copy those settings across SoCs or infer that decoding always runs the same route.
 
 **为什么 `dispatch` 和 `combine` 两段计时不一定覆盖通信？** Ascend 的 [AllGather prepare/finalize](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/ops/fused_moe/prepare_finalize.py#L491-L536) 根据 sequence-parallel 配置走不同路径；[本地 token dispatcher](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/ops/fused_moe/token_dispatcher.py#L431-L483) 用 `expert_map` 掩掉非本地专家，生成打包行和逆排列，随后 unpermute；[finalize](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/ops/fused_moe/prepare_finalize.py#L656-L707) 再按分组与配置归约。只量本地排列，就可能把真正的 collective 漏在区间外。跨后端移植还要查谁乘路由权重：[DeepEP expanded API](https://github.com/deepseek-ai/DeepEP/blob/091d508330867de3e77c00c2c1afda14bb6e1219/README.md#L290) 让 expert 侧先乘、combine 只求和。对标准输出加权的 top-2，令输出 2、6，权重 0.75、0.25，参考答案是 3；漏乘得到 8，乘两次是 1.5。在昇腾 950 的 shared-expert MegaMoe 中，两支输出在算子内相加，不能在相加后给整体乘 routed scale。新[实现](https://github.com/vllm-project/vllm-ascend/blob/3652fc5f682b5fe81124f8c2e347a1be16bf2f07/vllm_ascend/ops/fused_moe/fused_moe.py#L423-L453)由支持该参数的 gate 乘一次，退出融合时恢复原系数；也只在[不消费 runner-padding mask 的 A5 路径](https://github.com/vllm-project/vllm-ascend/blob/3652fc5f682b5fe81124f8c2e347a1be16bf2f07/vllm_ascend/ops/fused_moe/prepare_finalize.py#L270-L286)省掉掩码加工。[8×950DT、W4A4、EP8 的作者 trace](https://github.com/vllm-project/vllm-ascend/pull/24499)每个 102 ms decode 步少了 149 µs device work（0.146%），未分辨出端到端加速。
 
 **三个上游变更，分别解决三个不同的问题：**
 
 - **稳态 decode shape 不是最大输入。** [vLLM-Ascend #23903](https://github.com/vllm-project/vllm-ascend/pull/23903) 把 decode 节点的 MegaMoE 对称缓冲区上界改为 scheduler token budget：启动 profile、本地重算/回退 prefill 可能比通常的 decode batch 大。该缓冲区要求 EP ranks 一致且权重布局专用，不是超额就能逐步切回普通 MC2；修复初始化失败不是吞吐提升。
-- **“A2 支持融合”有型号、精度和算子版本。** [#24640](https://github.com/vllm-project/vllm-ascend/pull/24640) 在已安装配套算子的 910B3 上验证 routed W4A8 + shared W8A8 的融合，P/D 分机，测试输出长度为 1。它证明路径能走，不证明 910B2、原 BF16 固定版或长输出 decode 加速。历史 [A2 selector](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/ascend_forward_context.py#L240-L252) 的普通 MC2 门槛是 EP≥16、每卡专家数≤24 且 token 数不超容量，单机 1–8 卡不满足第一项。
+- **“A2 支持融合”有型号、精度和算子版本。** [#24640](https://github.com/vllm-project/vllm-ascend/pull/24640) 在已安装配套算子的 910B3 上验证 routed W4A8 + shared W8A8 的融合，P/D 分机，测试输出长度为 1。这组测试不能推出固定平台在 910B2 上有相同分支或长输出加速。
 - **专家权重可迁移，不等于原始 tensor 仍活着。** [#25594](https://github.com/vllm-project/vllm-ascend/pull/25594) 修复 950 W4A4 MXFP4 与动态 EPLB 的交界：融合后原 batched 权重已释放，迁移须登记实际的逐专家权重、E8M0 scales 和重建接收布局的 NZ 参数。这是兼容性证据，不是「开启 EPLB 提速」；移植时应先验证迁移后同一逻辑专家的输出，再看负载均衡。
 
 ## Industry practice & engineering developments
@@ -66,7 +80,7 @@ Sparse attention has a different contract: it chooses **history positions**, not
 ### From a layer trace to a serving claim
 
 1. **先定位步骤。** 同时记录 step/layer、实际 TP/DP/EP/PP groups、prefill/decode/verify、有效 token 和 graph bucket、逻辑 top-k/权重、物理 slot map 的版本。取 rank 时间线上的 dispatch 完成 → 首个可计算分片 → 最后一个本地 FFN 分片 → combine 可消费；融合核无这些可见边界时，标为整体耗时，用分阶段实现做对照，不把异步提交时间当完成时间。
-2. **再做一次可证伪的重放。** 单机 910B2 先检查版本、算子包与实际路由；EP2 若在旧版走 AllGather，就研究已选路径的流量、分组小 M 和负载偏斜，而不是把 profile 中的空白归因于 MC2。固定捕获的 `topk_ids/weights` 与专家权重，分别改变物理映射、通信实现或分块形状；多个因素变动的性能差只能归给组合方案。无副本支持时，用不增加副本的静态映射或离线重放验证 skew 假设，不声称动态复制有效。
+2. **再做一次可证伪的重放。** 以单机 910B2 为例，先检查版本、算子包与实际路由。若固定平台的 EP2 实际选中 ALLGATHER，就研究已选路径的流量、分组小 M 和负载偏斜。固定捕获的 `topk_ids/weights` 与专家权重，分别改变物理映射、通信实现或分块形状；多个因素变动的性能差只能归给组合方案。无副本支持时，用不增加副本的静态映射或离线重放验证 skew 假设，不声称动态复制有效。
 3. **判断收益归属。** 比较相同模型、精度、热身、到达轨迹和输入/输出长度下的最慢层、完整 step、TTFT/ITL 分位数及满足固定阈值的 goodput。冻结 expert 或 KV 配额可以隔离机制；再放开总 HBM 预算内的 admission，看容量是否改变结论。[CRAFT §5.2](https://proceedings.mlsys.org/paper_files/paper/2026/file/3a7f9e485845dac27423375c934cb4db-Paper-Conference.pdf#page=8) 研究的是该给哪些层副本；[VAMP 表 IV](https://arxiv.org/html/2609.13537v1#S6.SS2) 则让专家页退给多轮前缀，原轨迹 P90 TTFT 从 26.1 s 降至 1.10 s，TPOT 反而从 170.9 升至 224.0 ms。若优化目标是流式解码尾延迟，不能仅拿后一篇的 TTFT 选方案。
 
 **从企业机制到实验假设。** [DeepSeek 部署 Q&A](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md#expert-parallel-load-balancing) 的 GPU 示例区分统计窗口与迁移周期：prefill 从 100 / 1,000 步起，decode 从 1,000 / 10,000 步起。可迁移的是问题，不是这两个默认值：热点持续多久，能否在漂移前收回移动权重和占用 KV 的代价？[vLLM #70343](https://github.com/vllm-project/vllm/pull/70343) 给出另一种反例：两个串行层的最忙 rank 相反，整体平衡但每层都在等。该 PR 修改的是 ROCm **同步** EPLB 的重排判定；其 MI355X 实测 balancedness 与 offline replay 估计吞吐不是同一证据。
@@ -93,20 +107,20 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 **从上游到企业实现**
 
-| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+| [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
 | [vLLM](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/model_executor/layers/fused_moe/prepare_finalize/deepep_v2.py#L166-L229)的准备与收尾 决定交换边界，[EPLB](https://github.com/vllm-project/vllm/blob/a4050053a9d21a1cc4f53c57da65ed018fb0e600/vllm/distributed/eplb/eplb_state.py#L1046-L1114)将物理副本计数聚合回逻辑专家。先判负载偏斜，再决定搬副本还是优化传输。 | [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend/blob/f5ea3045ba7f5c181b10f804f1eabd572db7b431/tests/ep/test_ep.py#L412-L430)计数器 含本地 token，[MegaMoE](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/tests/test_mega_moe.py#L295-L325)测试 只算远端拉取和推送且排除尺度等元数据。统一远端有效字节和收尾时刻以后才能比较链路效率。 |
 
-**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+**重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
-| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+| 小问题与论文 | 已经验证到哪一步 | 结论边界与固定平台验证 |
 |---|---|---|
-| **交换变快和通信被遮住有什么区别？**<br>[UBEP](#传输拓扑与中间拷贝如何影响-dispatch) · [COMET](#专家何时可以先算回传何时真正完成) · [StreamEP](#专家何时可以先算回传何时真正完成) | UBEP 在 CM384 EP256 将 CANN EP 算子 151→112 μs。COMET 在 8×H800 对 Tutel 单层遮蔽率 68.6%→86.5%，整模型延迟平均低 31.8%。StreamEP 另测共享 RoCE 下的峰值窗口。 | 同一 token 分布分别量裸交换、可见等待和最终 epilogue。DeepEP-Ascend 的逻辑接收量含本地 token，不能拿来直接除网卡峰值。 |
-| **专家小矩阵的瓶颈是形状还是权重供给？**<br>[Decoding the Skew](#如何应对分组矩阵偏斜和权重流量) · [Expert Streaming](#如何应对分组矩阵偏斜和权重流量) | Decoding the Skew 用 B200 路由回放对固定 bucket，看实际分组 GEMM。Expert Streaming 基于测试芯片的 RTL 周期模拟给出 1.22–2×。 | 一个能检验现有 GPU 上分桶浪费，一个探索硬件容量边界。先固定每专家 token 直方图再评估搬运。 |
-| **热点值得常驻副本还是在线搬迁？**<br>[CRAFT](#如何给热点分副本并匹配物理拓扑) · [Director](#用预测还是在途路由决定下一次搬迁) · [vExpert](#负载已经倾斜时从哪里借权重和算力) | CRAFT 对均匀 EPLB 在八节点 R1/K2 饱和前平均 1.15/1.12×。Director 对离线放置在 32 卡 H200 延迟低 48%。vExpert 在构造漂移、64×H100 对无均衡 SGLang，B128/256 吞吐高 12.4%/28.4%。 | 看热点寿命内节省的最慢 rank 时间能否偿还复制和切换。分别对常驻冗余与无冗余，避免夸大在线策略。 |
-| **专家放 CPU 是搬权重还是搬激活？**<br>[Fiddler](#怎样按设备特性选择专家或子算子落点) · [KTransformers](#怎样按设备特性选择专家或子算子落点) | Fiddler 在单卡混合执行 Mixtral-8×7B，15 组单请求对 llama.cpp 平均 1.26×。KTransformers 关闭 deferral 的全精度 decode 对 Fiddler 为 2.42–4.09×。 | 锁定实际执行专家集合、CPU 线程和 NUMA。延迟执行部分专家会改语义，应把质量和无跳过路径分开。 |
-| **超长 prefill 跳过多少块才回本？**<br>[MInference 1.0](#利用头模式或代理信号如何预选区域) · [XAttention](#如何以低代价筛块或筛-token-并真正跳算) | MInference 在 A100、Llama-3-8B 从 100K 的 1.8× 到 1M 的 10× prefill。XAttention 在 256K、stride 16/8 对 dense 的 attention 组件为 13.5/9.8×。 | 把选块开销、遗漏重要块的质量损失、非 attention 层加回。长度和计时边界都不同，组件峰值不决定 TTFT。 |
-| **逐步选历史会吃掉 decode 收益吗？**<br>[LServe](#解码如何复用选页结果并减少历史读量) · [LycheeDecode](#解码如何复用选页结果并减少历史读量) | LServe 在 A100、两款模型的 decode 吞吐对 vLLM 平均 1.5×。LycheeDecode 在 128K、B1、预算 4096 下对全注意力最高 2.7×，对 TidalDecode 为 1.73×。 | 同样预算下同时给 dense 与已有稀疏基线。增加刷新间隔后再看突发跨段引用能否找回。 |
+| **交换变快和通信被遮住有什么区别？**<br>[UBEP](#传输拓扑与中间拷贝如何影响-dispatch) · [COMET](#专家何时可以先算回传何时真正完成) · [StreamEP](#专家何时可以先算回传何时真正完成) | UBEP 在 CM384 EP256 将 CANN EP 算子 151→112 μs。COMET 在 8×H800 对 Tutel 单层遮蔽率 68.6%→86.5%，整模型延迟平均低 31.8%。StreamEP 另测共享 RoCE 下的峰值窗口。 | 同一 token 分布分别量裸交换、可见等待和最终 epilogue。DeepEP-Ascend 的逻辑接收量含本地 token，不能拿来直接除网卡峰值。<br>**本版观测** · 先按真实通信方法分组，再对齐 dispatch、专家计算和 combine 的起止。若裸通信时间不变而最后一个消费者提前，优先检查重叠与等待。 |
+| **专家小矩阵的瓶颈是形状还是权重供给？**<br>[Decoding the Skew](#如何应对分组矩阵偏斜和权重流量) · [Expert Streaming](#如何应对分组矩阵偏斜和权重流量) | Decoding the Skew 用 B200 路由回放对固定 bucket，看实际分组 GEMM。Expert Streaming 基于测试芯片的 RTL 周期模拟给出 1.22–2×。 | 一个能检验现有 GPU 上分桶浪费，一个探索硬件容量边界。先固定每专家 token 直方图再评估搬运。<br>**代理实验** · 回放相同的专家 token 直方图，只置换专家对应的 rank。若尾时显著变化，单看矩阵形状不足以解释，还要查局部性与链路。 |
+| **热点值得常驻副本还是在线搬迁？**<br>[CRAFT](#如何给热点分副本并匹配物理拓扑) · [Director](#用预测还是在途路由决定下一次搬迁) · [vExpert](#负载已经倾斜时从哪里借权重和算力) | CRAFT 对均匀 EPLB 在八节点 R1/K2 饱和前平均 1.15/1.12×。Director 对离线放置在 32 卡 H200 延迟低 48%。vExpert 在构造漂移、64×H100 对无均衡 SGLang，B128/256 吞吐高 12.4%/28.4%。 | 看热点寿命内节省的最慢 rank 时间能否偿还复制和切换。分别对常驻冗余与无冗余，避免夸大在线策略。<br>**代理实验** · 从路由轨迹估计每个热点驻留期少等的总时间，与复制权重和切换映射的实测成本对照。没有迁移事件时只给可接受成本上限。 |
+| **专家放 CPU 是搬权重还是搬激活？**<br>[Fiddler](#怎样按设备特性选择专家或子算子落点) · [KTransformers](#怎样按设备特性选择专家或子算子落点) | Fiddler 在单卡混合执行 Mixtral-8×7B，15 组单请求对 llama.cpp 平均 1.26×。KTransformers 关闭 deferral 的全精度 decode 对 Fiddler 为 2.42–4.09×。 | 锁定实际执行专家集合、CPU 线程和 NUMA。延迟执行部分专家会改语义，应把质量和无跳过路径分开。<br>**额外条件** · 需独立 CPU 专家实现及 NUMA 绑定。逐次分开发往主机的激活、取回设备的权重和重叠后等待。仅卸载 KV 不能代替专家卸载。 |
+| **超长 prefill 跳过多少块才回本？**<br>[MInference 1.0](#利用头模式或代理信号如何预选区域) · [XAttention](#如何以低代价筛块或筛-token-并真正跳算) | MInference 在 A100、Llama-3-8B 从 100K 的 1.8× 到 1M 的 10× prefill。XAttention 在 256K、stride 16/8 对 dense 的 attention 组件为 13.5/9.8×。 | 把选块开销、遗漏重要块的质量损失、非 attention 层加回。长度和计时边界都不同，组件峰值不决定 TTFT。<br>**代理实验** · 固定模型、序列和分块，先测 dense attention 占 TTFT 的份额。即使把该段完全消去，剩余时间仍超标时，单改选块无法达标。 |
+| **逐步选历史会吃掉 decode 收益吗？**<br>[LServe](#解码如何复用选页结果并减少历史读量) · [LycheeDecode](#解码如何复用选页结果并减少历史读量) | LServe 在 A100、两款模型的 decode 吞吐对 vLLM 平均 1.5×。LycheeDecode 在 128K、B1、预算 4096 下对全注意力最高 2.7×，对 TidalDecode 为 1.73×。 | 同样预算下同时给 dense 与已有稀疏基线。增加刷新间隔后再看突发跨段引用能否找回。<br>**额外条件** · 需要同模型的 dense 与稀疏路径及可调的刷新周期。把刷新步、复用步和漏召回后的补读分别计时，检查最坏间隔。 |
 
 ### 问题速查
 
