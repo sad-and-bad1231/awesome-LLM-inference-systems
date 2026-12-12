@@ -67,6 +67,46 @@ def is_existing_non_markdown_target(path):
     return path.is_dir() or (path.is_file() and path.suffix.lower() != ".md")
 
 
+PENDING = re.compile(r"全文待重?核|full-text pending", re.I)
+
+
+def question_issues(content):
+    """Check question membership, local navigation and pending evidence notes."""
+    problems = []
+    if "### 问题速查" not in content or "## Papers (" not in content:
+        return ["missing question menu or paper section"]
+    menu = section(content, "### 问题速查", "## Papers (")
+    body = section(content, "## Papers (")
+    current = None
+    counts = Counter()
+    notes = Counter()
+    for line in body.splitlines():
+        if line.startswith(("### ", "#### ")):
+            current = None
+        elif line.startswith("##### "):
+            current = next(iter(anchors(line)))
+            if current in counts:
+                problems.append(f"duplicate question {current}")
+            counts[current] = 0
+        elif line.startswith("**同题辨析** · "):
+            notes[current] += 1
+        elif ROW.match(line):
+            if not current:
+                problems.append("paper outside question group")
+            else:
+                counts[current] += 1
+            if bool(PENDING.search(line)) != ("**待核问题** " in line):
+                problems.append(f"pending marker and follow-up disagree: {line[:70]}")
+    for slug, n in counts.items():
+        if not n or notes[slug] != 1:
+            problems.append(f"empty question or missing/duplicate analysis: {slug}")
+        if menu.count(f"](#{slug})（{n}）") != 1:
+            problems.append(f"question menu count mismatch: {slug}")
+    if len(re.findall(r"\]\(#[^)]+\)（\d+）", menu)) != len(counts):
+        problems.append("question menu has missing or extra entries")
+    return problems
+
+
 def check(root):
     issues = []
     docs = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
@@ -81,6 +121,7 @@ def check(root):
     aliases = defaultdict(list)
     total = 0
     n_groups = 0
+    questions = cases = families = pending = cards = 0
     n_found = 0
     n_topic_surveys = 0
     for name in TOPICS:
@@ -91,6 +132,21 @@ def check(root):
         content = docs[path]
         rows = [line for line in content.splitlines() if ROW.match(line)]
         total += len(rows)
+        issues.extend(f"{path}: {item}" for item in question_issues(content))
+        if "## Papers (" not in content or "## 同题对照" not in content:
+            issues.append(f"{path}: missing papers or comparison section")
+            continue
+        body = section(content, "## Papers (")
+        local_questions = body.count("\n##### ")
+        local_cases = section(content, "## 同题对照", "### 问题速查").count("？**<br>")
+        questions += local_questions
+        cases += local_cases
+        families += body.count("\n#### ")
+        pending += sum(bool(PENDING.search(row)) for row in rows)
+        cards += sum("**[problem]**" in row for row in rows)
+        marker = f"({name}.md#问题速查) | {local_questions} | [{local_cases} 组对照]"
+        if marker not in topic_index:
+            issues.append(f"{path}: comparison or question count mismatch")
         stated = re.search(r"^## Papers \((\d+)\)$", content, re.M)
         if not stated or int(stated.group(1)) != len(rows):
             issues.append(f"{path}: paper heading != {len(rows)} rows")
@@ -126,6 +182,12 @@ def check(root):
         issues.append(f"topic index directions != {n_groups}")
     # Live landing pages must not silently drift from canonical topic rows.
     home = docs["README.md"]
+    for label in (f"{questions} 个小问题", f"{cases} 组重点对照", f"{families} 个阅读组",
+                  f"{pending} 篇全文待核", f"{cards} 篇有五段记录", f"{total-cards} 篇为简述"):
+        if label not in topic_index:
+            issues.append(f"topic index missing current count: {label}")
+    if f"{questions} 个小问题" not in home or f"{cases} 组同题对照" not in home:
+        issues.append("homepage question counts out of date")
     home_total = re.search(r"^\*\*(\d+) source-curated papers", home, re.M)
     if not home_total or int(home_total.group(1)) != total:
         issues.append(f"homepage current corpus count != {total}")

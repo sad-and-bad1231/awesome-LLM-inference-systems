@@ -17,6 +17,8 @@ A curated, engineering-first map of LLM inference systems: principles, research 
 
 ## Technical Topics
 
+[按 235 个小问题找论文 · 61 组同题对照](topics/README.md#按问题找论文) · [八组企业与上游实践](topics/README.md#同一问题企业和上游分别改了哪一层) · [跨专题诊断](topics/README.md#跨专题的六个判断) · [离线比较器](CURATION.md#离线同题比较)
+
 | Topic | Focus |
 |---|---|
 | [Kernels & Compilers](topics/kernels-compilers.md) | Attention, GEMM, fusion, compilers and kernel agents |

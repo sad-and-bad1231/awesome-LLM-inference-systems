@@ -1,0 +1,146 @@
+"""Build a self-contained reader from the canonical topic tables."""
+import argparse
+import json
+import re
+from pathlib import Path
+from urllib.parse import urljoin
+
+import mistune
+
+from check_catalog import TOPICS, ROW, GROUP, PENDING, anchors, check
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = 'https://github.com/sad-and-bad1231/awesome-LLM-inference-systems/blob/main/'
+MD = mistune.create_markdown(escape=True, plugins=['table', 'strikethrough'])
+FIELDS = ['problem', 'gap', 'approach', 'evidence', 'takeaway']
+
+
+def render(value, path):
+    html = MD(value.replace('<br>', '\n\n'))
+    # The downloaded file has no local Markdown siblings.
+    def href(m):
+        url = urljoin(BASE + path, m[1])
+        return f'href="{url}" target="_blank" rel="noopener noreferrer"'
+    return re.sub(r'href="([^"]*)"', href, html)
+
+
+def paper(line, path, group, number):
+    year, title, venue, body = line[2:-2].split(' | ', 3)
+    match = re.match(r'\[(.+?)\]\((https?://[^ ]+?)\)(?:$| )', title)
+    if not match:
+        raise ValueError(title)
+    parts = re.split(r'\*\*\[(problem|gap|approach|evidence|takeaway)\]\*\*', body)
+    if len(parts) > 1 and parts[1::2] != FIELDS:
+        raise ValueError(title)
+    fields = [render(x.strip().removesuffix('<br>'), path) for x in parts[2::2]]
+    if not fields:
+        summary, _, question = body.partition('<br>**待核问题**')
+        fields = ['', '', '', render(summary, path),
+                  render('**待核问题** ' + question, path) if question else '']
+    return dict(id=number, group=group, year=year, title=match[1], url=match[2],
+                venue=render(venue, path), fields=fields, brief=len(parts) == 1,
+                pending=bool(PENDING.search(line)))
+
+
+def catalog():
+    topics, groups, papers, resources = [], [], [], []
+    index = (ROOT / 'topics/README.md').read_text()
+    names = dict((m[2], m[1]) for m in re.finditer(
+        r'^\| \[(.+?)\]\(([-a-z]+)\.md#问题速查\)', index, re.M))
+    for i, name in enumerate(TOPICS):
+        path = f'topics/{name}.md'
+        text = (ROOT / path).read_text()
+        front, body = text.split('## Papers (', 1)
+        intro, compare = front.split('## 同题对照\n', 1)
+        lead, compare = compare.split('**从上游到企业实现**')
+        bridge, compare = compare.split('**重点问题**')
+        compare, menu = compare.split('### 问题速查')
+        topic = dict(slug=name, name=names[name], lead=render(lead, path), bridge=render(
+            re.sub(r'\[([^\]]+)\]\(#[^)]+\)', r'\1', bridge), path), cases=[])
+        topics.append(topic)
+        lookup = {}
+        for line in body.splitlines():
+            if GROUP.match(line):
+                direction = line[4:].rsplit(' (', 1)[0]
+            elif line.startswith('#### '):
+                family = line[5:]
+            elif line.startswith('##### '):
+                question = line[6:]
+                key = next(iter(anchors(line)))
+                if key in lookup:
+                    raise ValueError(question)
+                group = len(groups)
+                lookup[key] = group
+                groups.append(dict(id=group, topic=i, direction=direction,
+                                   family=family, name=question, note='', ids=[]))
+            elif line.startswith('**同题辨析** · '):
+                groups[group]['note'] = line.split(' · ', 1)[1]
+            elif ROW.match(line):
+                item = paper(line, path, group, len(papers))
+                groups[group]['ids'].append(item['id'])
+                papers.append(item)
+        for key, g in lookup.items():
+            entry = groups[g]
+            count = len(entry['ids'])
+            if not entry['note'] or not count or f'](#{key})（{count}）' not in menu:
+                raise ValueError(entry['name'])
+        for line in compare.splitlines():
+            if not line.startswith('| **'):
+                continue
+            label, evidence, gap = line[2:-2].split(' | ')
+            question, links = label.split('<br>')
+            targets = [(title, lookup[key]) for title, key in
+                       re.findall(r'\[([^\]]+)\]\(#([^)]+)\)', links)]
+            resolved = []
+            for label, g in targets:
+                entries = [papers[k] for k in groups[g]['ids']]
+                exact = [p for p in entries if p['title'].split(':')[0].strip() == label.strip()]
+                choices = exact or [p for p in entries if p['title'].startswith(label.strip())]
+                if len(choices) != 1:
+                    raise ValueError(f'Ambiguous comparison: {label}')
+                resolved.append((label.strip(), g, choices[0]['id']))
+            if not targets:
+                raise ValueError(label)
+            topic['cases'].append(dict(name=question.strip('*'), evidence=evidence,
+                                       gap=gap, targets=resolved))
+        for part in intro.split('\n## ')[1:]:
+            heading, section = part.split('\n', 1)
+            resources.append(dict(name=names[name]+' · '+heading, kind='专题', topic=i,
+                                  html=render(section, path)))
+    for name, body in [
+        ('跨专题的六个判断', index.split('### 跨专题的六个判断')[1].split('### 同一问题')[0]),
+        ('企业与上游对照', index.split('### 同一问题')[1].split('### 证据怎么读')[0].split('\n', 1)[1]),
+        ('证据怎么读', index.split('### 证据怎么读')[1].split('[离线比较器')[0])
+    ]:
+        resources.insert(0, dict(name=name, kind='专题', topic=-1,
+                                 html=render(body, 'topics/README.md')))
+    for path, title in [('frontiers/README.md', '研究前沿与待观察方向'),
+                        ('topics/attention-fusion-map.md', 'Attention 与融合路径'),
+                        ('README.md', '全局综述')]:
+        text = (ROOT / path).read_text()
+        if path == 'README.md':
+            text = text.split('## Surveys')[1].split('## Technical Topics')[0]
+        resources.append(dict(name=title, kind='专题', topic=-1, html=render(text, path)))
+    for folder in ['communities', 'organizations']:
+        for file in sorted((ROOT / folder).glob('*.md')):
+            text = file.read_text()
+            resources.append(dict(name=text.splitlines()[0].strip('# '), path=file.relative_to(ROOT).as_posix(),
+                                  kind='上游' if folder == 'communities' else '企业',
+                                  topic=-1, html=render(text, file.relative_to(ROOT).as_posix())))
+    return dict(topics=topics, groups=groups, papers=papers, resources=resources)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    out = parser.parse_args().output
+    if out.suffix.lower() != '.html':
+        parser.error('output must be an HTML file')
+    errors = check(ROOT)
+    if errors:
+        raise SystemExit('\n'.join(errors))
+    data = catalog()
+    payload = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', r'\u003c')
+    template = Path(__file__).with_name('reader.html').read_text()
+    out.write_text(template.replace('<!--DATA-->', payload), encoding='utf8')
+    print(out, len(data['groups']), 'questions,', len(data['papers']), 'papers')
