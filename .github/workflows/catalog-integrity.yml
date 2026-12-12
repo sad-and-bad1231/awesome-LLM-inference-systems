@@ -5,12 +5,14 @@ on:
     paths:
       - "**/*.md"
       - "scripts/check_catalog.py"
+      - "tests/**/*.py"
       - ".github/workflows/catalog-integrity.yml"
   push:
     branches: [main]
     paths:
       - "**/*.md"
       - "scripts/check_catalog.py"
+      - "tests/**/*.py"
       - ".github/workflows/catalog-integrity.yml"
 
 permissions:

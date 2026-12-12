@@ -2,7 +2,7 @@
 
 A curated, engineering-first map of LLM inference systems: principles, research literature, upstream implementations, industrial systems and emerging execution paradigms.
 
-**977 source-curated papers** across eight technical topics, with 30 historical foundations and dedicated surveys in their topic homes. Selection indicates reading and research value, not independent performance reproduction.
+The [topic index](topics/README.md) lists papers, foundations and focused surveys by the problem they address. Reported performance belongs to the cited source unless an independent reproduction is identified.
 
 ## Surveys — start here
 
@@ -19,7 +19,7 @@ A curated, engineering-first map of LLM inference systems: principles, research 
 
 **[固定实验平台](topics/README.md#固定实验平台)** · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`。在同一版本组合内隔离机制变化，论文结果保留原实验条件。
 
-[按 235 个小问题找论文 · 61 组同题对照](topics/README.md#按问题找论文) · [八组企业与上游实践](topics/README.md#同一问题企业和上游分别改了哪一层) · [跨专题诊断](topics/README.md#跨专题的六个判断) · [离线比较器](CURATION.md#离线同题比较)
+[按问题找论文与同题对照](topics/README.md#按问题找论文) · [八组企业与上游实践](topics/README.md#同一问题企业和上游分别改了哪一层) · [跨专题诊断](topics/README.md#跨专题的六个判断) · [离线比较器](CURATION.md#离线同题比较)
 
 | Topic | Focus |
 |---|---|
@@ -34,10 +34,6 @@ A curated, engineering-first map of LLM inference systems: principles, research 
 
 [Complete topic index](topics/README.md)
 
-## Curation Policy
-
-[Curation policy](CURATION.md) · [G0–G5 review protocol](STRICT_REVIEW.md) · [Review receipts](reviews/README.md). Prefer original papers, inspectable code and specific technical mechanisms. Preprints, published results and first-party engineering reports remain explicitly distinguished.
-
 ## Emerging Frontiers
 
 [Frontiers](frontiers/README.md) tracks new execution or optimization contracts: agent-native inference, autonomous inference-engine evolution, diffusion-language-model serving and real-time multimodal / interactive inference. Concrete mechanisms are cross-linked to their topic homes.
@@ -50,6 +46,8 @@ A curated, engineering-first map of LLM inference systems: principles, research 
 
 [Research labs and communities](communities/README.md) — upstream runtimes, compilers, kernel libraries, communication systems and research teams.
 
+<a name="curation-policy"></a>
+
 ## Contributing
 
-Follow the [curation policy](CURATION.md), preserve one primary paper identity, and keep links to original sources. Submit focused changes with the offline catalog checks passing.
+Start with the [curation policy](CURATION.md) for admission, paper cards, engineering evidence and checks. Past decisions and unresolved cases are in the [review index](reviews/README.md).

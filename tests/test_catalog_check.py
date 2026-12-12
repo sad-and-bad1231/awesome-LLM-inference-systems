@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.check_catalog import anchors, first_source_id, is_existing_non_markdown_target
+from scripts.check_catalog import anchors, first_source_id, is_existing_non_markdown_target, paper_group_counts
 
 
 class CatalogIdentityTests(unittest.TestCase):
@@ -41,6 +41,14 @@ class CatalogIdentityTests(unittest.TestCase):
     def test_doi_identity(self):
         row = "| 2026 | [Paper](https://doi.org/10.1145/123.456) | Venue | ..."
         self.assertEqual(first_source_id(row), "doi:10.1145/123.456")
+
+    def test_direction_counts_expose_offsetting_errors(self):
+        body = "## Papers (2)\n### A (2)\n#### reading group\n##### question\n| 2020 | a |\n### B (0)\n| 2021 | b |"
+        self.assertEqual(list(paper_group_counts(body)), [("A (2)", 2, 1), ("B (0)", 0, 1)])
+
+    def test_direction_count_stops_at_sibling_or_end_of_papers(self):
+        body = "## Papers (1)\n### A (1)\n| 2020 | a |\n### Notes\n| 2021 | b |\n## After\n### B (1)\n| 2022 | c |"
+        self.assertEqual(list(paper_group_counts(body)), [("A (1)", 1, 1)])
 
     def test_github_heading_slug_and_duplicate(self):
         heads = "## Surveys — start here\n## Sample Title\n## Sample Title\n"
