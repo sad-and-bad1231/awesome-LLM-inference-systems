@@ -2,7 +2,7 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
-[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+[固定平台实验](#固定平台实验) · [同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
 
 ## Overview & principles
 
@@ -16,6 +16,20 @@ Speculative decoding proposes a continuation, verifies it with a target model, a
 | When does serving benefit? | Compare strong target-only and fixed-speculation settings on matched traffic. Track latency, throughput, correctness, and actual draft/verify work as the batch fills. | [vLLM Dynamic Speculative Decoding](https://docs.vllm.ai/en/latest/features/speculative_decoding/dynamic_speculative_decoding/) · [ForeSpark](https://arxiv.org/abs/2611.13442) · [SpecSearch](https://arxiv.org/abs/2611.22296) |
 
 ## Open-source ecosystem
+
+### 固定平台实验
+
+[固定实验平台](README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
+
+**每轮多提交的 token 能否抵消验证成本？** 同模型、同精度、同采样参数与到达流，先比纯目标模型与该模型支持的一种固定 K 投机配置，再只变并发。查看[调度器接收与回滚](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L2113-L2147)、[无效候选扣减](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L2961-L2978)和[统计定义](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L26-L49)。普通 AR 投机的[平均接受长度](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L106-L117)按 `1 + 接受的草稿 token / 草稿轮数` 报告，不能用它直接推算每秒交付量。
+
+**判读**　每轮同时记调度槽数、无效槽数、实际执行行数、接受长度、最终输出和墙钟时间。这里没有独立的物理验证行计数，需从 runner 或 trace 交叉核实。若开启投机同时令 PA 改走 FIA，先将两侧对齐到可用的共同 attention 路径，或把结果标为组合变化。
+
+**边界示例**　一轮排了 4 个草稿槽，语法过滤 1 个，最终接受 2 个。统计分母为 3，草稿接受率为 2/3，平均接受长度为 3。三者都没有给出设备实际执行了几行。
+
+### 上游与跨平台资料
+
+以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
 
 [vLLM](https://docs.vllm.ai/en/latest/features/speculative_decoding/) · [vLLM-Ascend](https://docs.vllm.ai/projects/ascend/en/main/user_guide/feature_guide/speculative_decoding.html) · [SGLang](https://docs.sglang.io/docs/advanced_features/speculative_decoding) · [TensorRT-LLM](https://nvidia.github.io/TensorRT-LLM/advanced/speculative-decoding.html) · [DeepInfer](https://github.com/deepseek-ai/DeepInfer) · [DeepSpec](https://github.com/deepseek-ai/DeepSpec) (DSpark, DFlash and EAGLE-3 training/evaluation; not a serving runtime). For the four-part systems treatment and community changes, see the [SAGE topic](https://lab.sage.org.ai/auto-research-report-website/#/topics/speculative-decoding).
 
@@ -31,7 +45,9 @@ Speculative decoding proposes a continuation, verifies it with a target model, a
 | DeepInfer DP verify budget | [MTP variable-length scheduler](https://github.com/deepseek-ai/DeepInfer/blob/68f0edbe7f273b2465303b014a5b763b0d3643df/csrc/engine/mtp_varlen.hpp#L290-L326) | The coordinated path sums expected progress and takes the maximum timing across ranks on supported query bounds; this is not independently choosing K per rank. |
 | P/D split | [vLLM prefill-only drafter state #70829](https://github.com/vllm-project/vllm/pull/70829) · [Ascend P/D constraints](https://docs.vllm.ai/projects/ascend/en/main/user_guide/feature_guide/speculative_decoding.html#pd-separation) | Avoid conflating skipping draft verification on P with omitting all draft state: the vLLM P path still builds context K/V for the D drafter. The published P-only pressure experiment does not establish end-to-end fleet goodput. |
 
-For a matched experiment, fix target, precision, topology, graph mode, arrival trace and sampling contract. Compare **target-only, speculation enabled with K=0 where supported, tuned fixed K, and adaptive K**; K=0 can still carry the drafter's state or memory footprint. Keep six counters: configured K, logical drafts, admitted queries, physical graph rows, accepted draft prefix and output actually emitted (including correction or bonus when emitted). Time the critical path through preparation, draft, verification, sampling and commit rather than summing overlapping spans. Use total output divided by total time for throughput; label server ITL separately from client stream-chunk gaps and SLO-qualified goodput. [vLLM acceptance metrics](https://docs.vllm.ai/en/latest/features/speculative_decoding/acceptance_metrics/) explicitly separate draft count from verified count and include a bonus token in its mean acceptance length convention. Check the counter producer: [current core](https://github.com/vllm-project/vllm/blob/51df69b7fac723e24ddfa5a67bd6f6f33bbe5ec7/vllm/v1/core/sched/scheduler.py#L2691-L2704) substitutes scheduled length for **both** drafted and verified counts when runner-side counts are absent. The [v0.23 metric](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/sched/scheduler.py#L2061-L2077) subtracts flagged invalid slots from scheduled drafts, with no separate verified count. Equal dashboard totals do not prove every draft reached the device.
+For a matched experiment, fix target, precision, topology, graph mode, arrival trace and sampling contract. 在固定平台先用纯目标与支持的固定 K 方案对照。K=0、按批动态 K 和自适应验证只有明确支持且实际生效时才单独研究。K=0 仍可能保留草稿权重或图开销。分开记录逻辑草稿、实际验证行、接受前缀、纠正或奖励 token 和客户端最终输出。
+
+**上游统计演进。** [vLLM acceptance metrics](https://docs.vllm.ai/en/latest/features/speculative_decoding/acceptance_metrics/) explicitly separate draft count from verified count and include a bonus token in its mean acceptance length convention. Check the counter producer: [current core](https://github.com/vllm-project/vllm/blob/51df69b7fac723e24ddfa5a67bd6f6f33bbe5ec7/vllm/v1/core/sched/scheduler.py#L2691-L2704) substitutes scheduled length for **both** drafted and verified counts when runner-side counts are absent. Equal dashboard totals do not prove every draft reached the device.
 
 ## Industry practice & engineering developments
 
@@ -94,22 +110,22 @@ The [SAGE SpecDec analysis](https://lab.sage.org.ai/auto-research-report-website
 
 **从上游到企业实现**
 
-| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+| [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
 | [vLLM](https://docs.vllm.ai/en/latest/features/speculative_decoding/dynamic_speculative_decoding/#limitations)动态投机 可以按批量统一选 K，含关闭。[自适应验证](https://github.com/vllm-project/vllm/blob/e0a4fb81bee6a1a225607fe989cfba6f6e5df06c/vllm/v1/worker/gpu/spec_decode/adaptive_verification.py#L411-L477)的主机预算还要落到 [设备逐请求槽位。 | I0:DeepInfer](https://github.com/vllm-project/vllm/blob/e0a4fb81bee6a1a225607fe989cfba6f6e5df06c/vllm/v1/worker/gpu/spec_decode/adaptive_verification.py#L130-L149)的验证核 按置信度生成可变查询长度，[调度器](https://github.com/deepseek-ai/DeepInfer/blob/68f0edbe7f273b2465303b014a5b763b0d3643df/csrc/engine/mtp_varlen.hpp#L160-L337)还考虑图成本与并行预算。比较相同 K 时要核实实际执行行数、填充和跨 rank 一致性。 |
 
-**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+**重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
-| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+| 小问题与论文 | 已经验证到哪一步 | 结论边界与固定平台验证 |
 |---|---|---|
-| **训练改进能否落到目标引擎？**<br>[EAGLE](#目标模型怎样向草稿传递监督与特征) · [EAGLE-3](#目标模型怎样向草稿传递监督与特征) | EAGLE 在 RTX 3090、7B、MT-Bench、贪心 FP16 上把 gpt-fast 从 55.1 提到 100.2 tok/s。EAGLE-3 在 H100、Llama-3.1-8B、B1 的同组 SGLang 对照中，AR/EAGLE-2/3 为 158/244/373 tok/s。 | 只有后组能直接看版本增量。换权重量化、温度和并发后，草稿成本占比会重新排序。 |
-| **并行出草稿能否顶住高并发？**<br>[DFlash](#并行块生成还需要多少串行头) · [DSpark](#并行块生成还需要多少串行头) | B200、SGLang Spec-v1 无调度重叠，GSM8K 并发 1→32，DFlash 块长 10 对 AR 从 2.4× 降至 1.6×，EAGLE-3 验 60 槽从 1.9× 降至 0.6×。DSpark-5 的线上预览则固定每用户速度比较旧 MTP-1 的聚合吞吐。 | 一组隔离实现，一组比较服务曲线。M4 报告的 EAL 还缺每轮时间，不能直接换算线上 TPS。 |
-| **上下文很长还能投机吗？**<br>[TriForce](#怎样从目标验证或检索结果更新草稿历史) · [MagicDec](#长历史草稿只保留什么工作集) | TriForce 在 A100、122K 输入贪心下对 AR 为 2.31×，同组小草稿 1.56×。MagicDec 用 SnapKV 自投机，在 8×H100、100K、B41 的 CWE 达 2.51× AR。 | 决定因素是草稿少读的历史能否覆盖额外验证。分别固定上下文和并发扫描，不能只拿两组峰值比较。 |
-| **没有独立小模型时从哪里提案？**<br>[LayerSkip](#能否少跑几层再用深层验证) · [SuffixDecoding](#如何从后缀重复片段或已有计算得到候选) | LayerSkip 依靠训练后的早退，7B HumanEval 最高 1.82×，参照是未经该训练的 AR。SuffixDecoding 从重复串提案，单 H100 B1 AgenticSQL 每输出 token 时间加速 5.3×。 | 一个改变训练，一个依赖可重复文本。换到低重复对话，记录无候选轮次和空查时间。 |
-| **更大的树值得验证吗？**<br>[EAGLE-2](#节点预算给树宽树深还是动态剪枝) · [Sequoia](#节点预算给树宽树深还是动态剪枝) | EAGLE-2 在 Vicuna-7B 贪心六任务中把接受长度 3.79→4.68，对 AR 从 2.78× 到 3.39×。Sequoia 在 A100、C4 上为 4.04× AR，SpecInfer 为 3.45×，两者节点数不同。 | 固定节点数看选枝，固定验证时间看整树收益。额外节点若挤掉其他请求，应改看系统 goodput。 |
-| **高负载下该给谁更多验证槽？**<br>[AdaSpec](#怎样按负载选择开关和验证槽数) · [AdaServe](#怎样按负载选择开关和验证槽数) | AdaSpec 在 vLLM 0.6.3 派生实现和真实到达轨迹上，相对固定长度额外改善延迟加速 7–18%。AdaServe 将槽位分给有不同服务目标的请求，评价达标吞吐。 | 先分离同一请求的长度选择与跨请求分配，再看超时率。平均提速可能掩盖少数慢请求。 |
-| **验完 token 后什么状态还没交付？**<br>[SpecMemo](#提交后如何恢复树掩码及循环状态) · [HybridSpec](#提交后如何恢复树掩码及循环状态) | SpecMemo 将每请求树掩码缓冲从 55 降至 19.5 MB，保留 96% 吞吐。HybridSpec 处理混合状态，在 A100 对 DFlash 单请求为 1.30–1.33×，四并发差距缩到 1.10×。 | 分别检查临时树内存和持久状态恢复。强制在不同深度拒绝，再比下一步 logits。 |
-| **少做去噪轮等于无损投机吗？**<br>[Fast-dLLM](#去噪一轮可以安全提交哪些位置) · [Fast-dLLM v2](#去噪一轮可以安全提交哪些位置) | Fast-dLLM 在 A100、LLaDA GSM8K 256 token 下由 6.7 到 54.4 tok/s，得分 79.3%→78.5%。v2 的 2.54× 则用重新训练的模型对 Qwen2.5-7B-Instruct AR。 | 冻结模型测缓存与并行提交，再单列重训对照。任务分数接近仍不能证明目标采样分布相同。 |
+| **训练改进能否落到目标引擎？**<br>[EAGLE](#目标模型怎样向草稿传递监督与特征) · [EAGLE-3](#目标模型怎样向草稿传递监督与特征) | EAGLE 在 RTX 3090、7B、MT-Bench、贪心 FP16 上把 gpt-fast 从 55.1 提到 100.2 tok/s。EAGLE-3 在 H100、Llama-3.1-8B、B1 的同组 SGLang 对照中，AR/EAGLE-2/3 为 158/244/373 tok/s。 | 只有后组能直接看版本增量。换权重量化、温度和并发后，草稿成本占比会重新排序。<br>**额外条件** · 两套草稿权重须匹配同一目标修订与词表。固定 K、树形和验证实现，再配对看逐位置接受率。仅换 MTP 开关无法区分两种训练。 |
+| **并行出草稿能否顶住高并发？**<br>[DFlash](#并行块生成还需要多少串行头) · [DSpark](#并行块生成还需要多少串行头) | B200、SGLang Spec-v1 无调度重叠，GSM8K 并发 1→32，DFlash 块长 10 对 AR 从 2.4× 降至 1.6×，EAGLE-3 验 60 槽从 1.9× 降至 0.6×。DSpark-5 的线上预览则固定每用户速度比较旧 MTP-1 的聚合吞吐。 | 一组隔离实现，一组比较服务曲线。M4 报告的 EAL 还缺每轮时间，不能直接换算线上 TPS。<br>**本版观测** · 用支持的提案器固定 K，按并发记录每秒最终输出、每轮实际行数和轮时。当纯目标的批处理效率追上来时，定位相对收益变号的负载点。 |
+| **上下文很长还能投机吗？**<br>[TriForce](#怎样从目标验证或检索结果更新草稿历史) · [MagicDec](#长历史草稿只保留什么工作集) | TriForce 在 A100、122K 输入贪心下对 AR 为 2.31×，同组小草稿 1.56×。MagicDec 用 SnapKV 自投机，在 8×H100、100K、B41 的 CWE 达 2.51× AR。 | 决定因素是草稿少读的历史能否覆盖额外验证。分别固定上下文和并发扫描，不能只拿两组峰值比较。<br>**代理实验** · 固定 K 与并发，分别画随历史长度增长的草稿、验证、纯目标三段耗时。斜率只能说明读历史的压力，不能证明某种检索器有效。 |
+| **没有独立小模型时从哪里提案？**<br>[LayerSkip](#能否少跑几层再用深层验证) · [SuffixDecoding](#如何从后缀重复片段或已有计算得到候选) | LayerSkip 依靠训练后的早退，7B HumanEval 最高 1.82×，参照是未经该训练的 AR。SuffixDecoding 从重复串提案，单 H100 B1 AgenticSQL 每输出 token 时间加速 5.3×。 | 一个改变训练，一个依赖可重复文本。换到低重复对话，记录无候选轮次和空查时间。<br>**代理实验** · 若可用 n-gram 提案，保留 token 总数和采样设置，改变重复片段间距，测无提案比例及查找耗时。它只检验重复性依赖。 |
+| **更大的树值得验证吗？**<br>[EAGLE-2](#节点预算给树宽树深还是动态剪枝) · [Sequoia](#节点预算给树宽树深还是动态剪枝) | EAGLE-2 在 Vicuna-7B 贪心六任务中把接受长度 3.79→4.68，对 AR 从 2.78× 到 3.39×。Sequoia 在 A100、C4 上为 4.04× AR，SpecInfer 为 3.45×，两者节点数不同。 | 固定节点数看选枝，固定验证时间看整树收益。额外节点若挤掉其他请求，应改看系统 goodput。<br>**代理实验** · 先在固定拓扑的可用方案上改变 K，找验证行数越过图档位的位置。要验证选枝策略，还需同节点数、不同拓扑的树回放。 |
+| **高负载下该给谁更多验证槽？**<br>[AdaSpec](#怎样按负载选择开关和验证槽数) · [AdaServe](#怎样按负载选择开关和验证槽数) | AdaSpec 在 vLLM 0.6.3 派生实现和真实到达轨迹上，相对固定长度额外改善延迟加速 7–18%。AdaServe 将槽位分给有不同服务目标的请求，评价达标吞吐。 | 先分离同一请求的长度选择与跨请求分配，再看超时率。平均提速可能掩盖少数慢请求。<br>**本版观测** · 重放同一长短请求流，分别固定两个 K。按长度桶统计未获执行的轮数和每请求联合达标率，检查收益是否以挤出短请求为代价。 |
+| **验完 token 后什么状态还没交付？**<br>[SpecMemo](#提交后如何恢复树掩码及循环状态) · [HybridSpec](#提交后如何恢复树掩码及循环状态) | SpecMemo 将每请求树掩码缓冲从 55 降至 19.5 MB，保留 96% 吞吐。HybridSpec 处理混合状态，在 A100 对 DFlash 单请求为 1.30–1.33×，四并发差距缩到 1.10×。 | 分别检查临时树内存和持久状态恢复。强制在不同深度拒绝，再比下一步 logits。<br>**本版观测** · 对照自然拒绝后和重算同一已提交前缀后的下一步 logits。固定采样及容差，先排除批形状改变，再按拒绝深度找偏差。 |
+| **少做去噪轮等于无损投机吗？**<br>[Fast-dLLM](#去噪一轮可以安全提交哪些位置) · [Fast-dLLM v2](#去噪一轮可以安全提交哪些位置) | Fast-dLLM 在 A100、LLaDA GSM8K 256 token 下由 6.7 到 54.4 tok/s，得分 79.3%→78.5%。v2 的 2.54× 则用重新训练的模型对 Qwen2.5-7B-Instruct AR。 | 冻结模型测缓存与并行提交，再单列重训对照。任务分数接近仍不能证明目标采样分布相同。<br>**额外条件** · 需要相应扩散模型、画布调度与质量评估。单列去噪步、每步提交位置和总墙钟，普通 AR 的“加一”接受长度在这里没有对应含义。 |
 
 ### 问题速查
 

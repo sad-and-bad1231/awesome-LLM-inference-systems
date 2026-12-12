@@ -18,11 +18,13 @@ ROW = re.compile(r"^\|\s*(?:19|20)\d\d\s*\|")
 GROUP = re.compile(r"^### .+? \((\d+)\)\s*$", re.M)
 LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^\n]+?)\)")
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$")
+SCOPES = ("本版观测", "代理实验", "额外条件")
+EXPERIMENT = re.compile(r"<br>\*\*(" + "|".join(SCOPES) + r")\*\* · ([^|\n]+)$")
 
 
 def anchors(markdown):
     seen = Counter()
-    result = set()
+    result = set(re.findall(r'^<a name="([^"]+)"></a>$', markdown, re.M))
     for line in markdown.splitlines():
         match = HEADING.match(line)
         if not match:
@@ -107,6 +109,50 @@ def question_issues(content):
     return problems
 
 
+def release_pins(index):
+    """Read both version labels and immutable source refs from the visible index."""
+    return re.findall(
+        r"\[(vLLM(?:-Ascend)?) `(v[\w.]+)`\]"
+        r"\(https://github\.com/vllm-project/(vllm(?:-ascend)?)/tree/([0-9a-f]{40})\)",
+        index.partition("## 固定实验平台\n")[2].partition("\n## ")[0])
+
+
+def platform_issues(docs):
+    index = docs["topics/README.md"]
+    pins = release_pins(index)
+    if [(label.lower(), repo) for label, _, repo, _ in pins] != [
+            ("vllm", "vllm"), ("vllm-ascend", "vllm-ascend")]:
+        return ["topics/README.md: missing or ambiguous fixed release pair"]
+    refs = {repo: sha for _, _, repo, sha in pins}
+    pair = " + ".join(f"{label} `{version}`" for label, version, _, _ in pins)
+    problems = []
+    counts = Counter()
+    for path in ("README.md", "topics/attention-fusion-map.md"):
+        if pair not in docs.get(path, ""):
+            problems.append(f"{path}: release pair differs from topic index")
+    for name in TOPICS:
+        path = f"topics/{name}.md"
+        text = docs.get(path, "")
+        lab, end, _ = text.partition("### 固定平台实验\n")[2].partition("### 上游与跨平台资料\n")
+        if not end or pair not in lab or f"({name}.md#固定平台实验)" not in index:
+            problems.append(f"{path}: missing experiment or inconsistent release pair")
+        sources = re.findall(r"github\.com/vllm-project/(vllm(?:-ascend)?)/blob/([^/]+)/", lab)
+        if not sources or any(refs[repo] != ref for repo, ref in sources):
+            problems.append(f"{path}: missing or mismatched pinned source")
+        cases = text.partition("## 同题对照\n")[2].partition("### 问题速查")[0]
+        for line in cases.splitlines():
+            if line.startswith("| **"):
+                matches = EXPERIMENT.findall(line.removesuffix(" |"))
+                if len(matches) != 1 or line.count("<br>**") != 1 or not matches[0][1].strip():
+                    problems.append(f"{path}: expected one verification scope: {line[:50]}")
+                else:
+                    counts[matches[0][0]] += 1
+    for scope in SCOPES:
+        if f"**{scope}（{counts[scope]} 组）**" not in index:
+            problems.append(f"topic index scope count mismatch: {scope}")
+    return problems
+
+
 def check(root):
     issues = []
     docs = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
@@ -117,6 +163,7 @@ def check(root):
             issues.append(f"missing {path}")
     if issues:
         return issues
+    issues.extend(platform_issues(docs))
     topic_index = docs["topics/README.md"]
     aliases = defaultdict(list)
     total = 0

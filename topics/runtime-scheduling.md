@@ -2,7 +2,7 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
-[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+[固定平台实验](#固定平台实验) · [同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
 
 ## Overview & principles
 
@@ -17,6 +17,20 @@ Runtime control spans four timescales: **one iteration** (which tokens enter a b
 | SLO misses persist even with a fast engine | Front-door routing/admission and slower capacity control | [llm-d Request Scheduler](https://llm-d.ai/docs/dev/architecture/router/scheduling) selects an endpoint; [NVIDIA Dynamo Planner](https://docs.dynamo.nvidia.com/dynamo/knowledge-base/modular-components/planner/overview) changes replica capacity. Record traffic shape, locality, startup/scale lag and the exact SLO. |
 
 ## Open-source ecosystem
+
+### 固定平台实验
+
+[固定实验平台](README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
+
+**调度 token 数相同，为什么设备时间仍不同？** 固定请求轨迹、并行度、缓存预热和 runner。沿[引擎推进与排队](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/engine/core.py#L657-L732)、[两种预算](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L609-L617)及[等待队列入口](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L912-L924)核对一轮。以 64 个单 token decode 和 57 个 prefill token 加 7 个 decode 为例。调度 token 同为 64，query 长度分布、KV 访问与图覆盖仍不同。
+
+**判读**　只改变分块或准入参数之一。联合看等候请求数、调度与输入余量、实际 query 行数、填充后行数、抢占、图回放与最长出字间隔。[worker 选择](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/worker.py#L595-L610)按有效配置分流，[ACLGraph 重放](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/compilation/acl_graph.py#L288-L302)还区分同步与更新路径。命令行开启图并不保证每步重放。
+
+**边界示例**　假设等待循环尚有调度预算，但剩余输入预算与草稿预留均为 4，循环在取出下个等待请求前就退出。输入余量变为 5 只能通过这一处检查，不能保证有活跃槽和可分配的块。
+
+### 上游与跨平台资料
+
+以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
 
 ### Upstream implementation
 
@@ -37,7 +51,7 @@ At [vLLM 5cff913](https://github.com/vllm-project/vllm/tree/5cff9138becafbcb3435
 
 - **Logical work vs device shape:** 64 one-token decodes and a 57-token prefill plus seven decodes both schedule 64 tokens. [Worker dispatch](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/worker/gpu/model_runner.py#L1910-L1974) distinguishes eligibility, actual query rows, DP synchronization and graph coverage; [replay / eager branches](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/worker/gpu/model_runner.py#L2175-L2207) use the physical shape. Measure capture mode, padded rows and slowest rank. A zero-model-token step can still do connector work. Short single-row residual prompt work [can be decode-shape eligible under specific conditions](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/worker/gpu/model_runner.py#L1432-L1486). Physical input rows are not a FLOP count.
 - **Optimistic vs committed:** [Schedule advances counts](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/core/sched/scheduler.py#L2004-L2024) before execution completes, while [rejections roll them back](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/core/sched/scheduler.py#L2646-L2680). [Stale outputs after preemption](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/core/sched/scheduler.py#L1956-L2002) have separate bookkeeping and can be delivered in ordinary preemption without mutating the reset counters. [Ordinary preemption blocks re-admission](https://github.com/vllm-project/vllm/blob/51df69b7fac723e24ddfa5a67bd6f6f33bbe5ec7/vllm/v1/core/sched/scheduler.py#L1178-L1188) until deliverable old output drains, so the same position is not sampled twice. An explicit [prefix-cache reset of running requests](https://github.com/vllm-project/vllm/blob/51df69b7fac723e24ddfa5a67bd6f6f33bbe5ec7/vllm/v1/core/sched/scheduler.py#L3722-L3735) instead marks old output to be dropped. An abort is different from deliverable stale output: [EngineCore drains aborts before settling the returned batch](https://github.com/vllm-project/vllm/blob/51df69b7fac723e24ddfa5a67bd6f6f33bbe5ec7/vllm/v1/engine/core.py#L855-L873); the [scheduler skips finished/missing requests](https://github.com/vllm-project/vllm/blob/51df69b7fac723e24ddfa5a67bd6f6f33bbe5ec7/vllm/v1/core/sched/scheduler.py#L2650-L2678) even if device work completed. For a surviving request the [DELTA output interval](https://github.com/vllm-project/vllm/blob/51df69b7fac723e24ddfa5a67bd6f6f33bbe5ec7/vllm/v1/engine/output_processor.py#L389-L427) can send the first token, accumulate several, and flush on finish. Count proposed slots, accepted IDs, emitted IDs and client chunk times separately: two requests with identical model-token times can have different stream gaps.
-- **Ascend execution:** current regular [NPU worker selection](https://github.com/vllm-project/vllm-ascend/blob/00e8ae870d83364c464ec18fcf588a8a510d5216/vllm_ascend/worker/worker.py#L700-L721) and [ACLGraph replay](https://github.com/vllm-project/vllm-ascend/blob/00e8ae870d83364c464ec18fcf588a8a510d5216/vllm_ascend/worker/v2/aclgraph_utils.py#L126-L204) are explicit; do not treat a doc flag as a universal runtime test. The old Ascend [v0.23-paired runner](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/worker/model_runner_v1.py#L3797-L3817) already offered FULL ACLGraph support; existing paths and newly supported combinations are distinct.
+- **Ascend execution:** current regular [NPU worker selection](https://github.com/vllm-project/vllm-ascend/blob/00e8ae870d83364c464ec18fcf588a8a510d5216/vllm_ascend/worker/worker.py#L700-L721) and [ACLGraph replay](https://github.com/vllm-project/vllm-ascend/blob/00e8ae870d83364c464ec18fcf588a8a510d5216/vllm_ascend/worker/v2/aclgraph_utils.py#L126-L204) are explicit; do not treat a doc flag as a universal runtime test. For the fixed release pair, check [Ascend runner selection](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/worker.py#L595-L610) and the [replay branch](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/compilation/acl_graph.py#L288-L302) separately.
 
 | Pressure to reproduce | Pairwise reading and control |
 |---|---|
@@ -115,22 +129,22 @@ Engineering directions organize the research literature by primary mechanism; re
 
 **从上游到企业实现**
 
-| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+| [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
 | [vLLM](https://github.com/vllm-project/vllm/blob/cc5391ef5811f1f7efe7629a073b7f995bc43739/vllm/v1/core/sched/scheduler.py#L744-L793)V1 按待计算 token 推进，[分配与抢占](https://github.com/vllm-project/vllm/blob/cc5391ef5811f1f7efe7629a073b7f995bc43739/vllm/v1/core/sched/scheduler.py#L934-L1028)还要满足真实 KV 容量。留有 token 预算也可能没有可分配块。 | [百度](https://github.com/PaddlePaddle/FastDeploy/blob/d923caf15e1eb0da8e2efd75b0152e65cefeeddd/fastdeploy/golang_router/internal/scheduler/handler/prefill_cache_aware.go#L57-L132)FastDeploy 路由 看的是估计位置，[阿里](https://github.com/alibaba/rtp-llm/blob/efb58012fff299698b13dea3d86b8d7884536d69/rtp_llm/cpp/cache/connector/p2p/transfer/tcp/TcpTransferService.cc#L123-L137)RTP-LLM 解码传输 还要处理取消并完成拷贝。两套实现分别说明选中和就绪，需单独记录命中后等待。 |
 
-**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+**重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
-| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+| 小问题与论文 | 已经验证到哪一步 | 结论边界与固定平台验证 |
 |---|---|---|
-| **优先救首 token 还是避免中途停顿？**<br>[Andes](#如何分配逐步余量避免断流) · [Queue Management for SLO-Oriented Large Language Model Serving](#如何把截止期或服务率化为队列优先级) | Andes 在受控突发下对 vLLM 平均 QoE 最高 4.7 倍。Queue Management 在 50×A100、交互 0.5K req/s 的分档 P99 TTFT 目标下，比 vLLM/EDF 多 20% 吞吐。 | 重放同一输出时间线，逐请求检查首字、最长间隔和饥饿。两种目标会给同一条时间线不同评分。 |
-| **缓存热了为什么还要等？**<br>[XGrammar](#分词约束和主机处理何时进入关键路径) · [Delta Tokenizer](#分词约束和主机处理何时进入关键路径) · [Taking Tokenization off the Host for Agentic LLM Serving (GraphTok)](#分词约束和主机处理何时进入关键路径) | Delta Tokenizer 在暖会话追加 400 字符，100K 时中位 TTFT 136.8→53.7 ms，8K 时 29.1→29.2 ms。另一项在 99% 复用下替换 tokenizer 改善 2.06–2.43×。XGrammar 降低的是生成时 mask 开销。 | 分开量输入分词和逐步约束。若短提示仍慢，回查排队、图回退与同步，避免继续调前缀缓存。 |
-| **命中最多的副本一定最早出字吗？**<br>[Preble](#如何同时计入缓存位置就绪和队列) · [Simple Is Better](#如何同时计入缓存位置就绪和队列) | Preble 联合考虑前缀局部性与负载，多负载下平均延迟最高改善约 14.5×。Simple Is Better 的单项实验中 P-token 对仅看一次命中使 P95 TTFT 低 42.8%。 | 比较少做的 prefill 与多等的排队。保留相同缓存内容，只切换路由，观察热点副本的活跃 decode。 |
-| **应固定拆池还是随负载换角色？**<br>[Libra](#何时允许两个阶段临时共用容量) · [FluidPD](#何时允许两个阶段临时共用容量) | Libra 在两台四卡 A100 上对共置和拆分的 goodput 峰值分别高 91% 和 61%。FluidPD 在 8×A100、关闭前缀缓存的分阶段负载下检验固定配比失配。 | 按流量相位持续时间计入在途排空、迁移和权重重分片。M4 Forge 把切换成本纳入预测，仍要看预测错误时的尾部。 |
-| **多租户高吞吐能保证公平吗？**<br>[Fairness in Serving Large Language Models](#资源紧张时暂停谁保留什么如何恢复) · [Punica](#适配器冷加载与跨租户合批如何兼顾) | Punica 让不同 LoRA 请求合批，对当时通用基线最高 12× 吞吐。Fairness in Serving 用累计服务差及理论上界约束持续竞争的客户。 | 分开统计合批效率、适配器缺页与每租户服务差。固定总负载改变租户占比，低频客户最容易暴露饥饿。 |
-| **省电费与压峰值是否同一策略？**<br>[throttLL’eM](#怎样分别控制峰值功率和单位有效输出能耗) · [Phase-aware Peak Power Reduction for Minimizing the Capital Expense of LLM Inference](#怎样分别控制峰值功率和单位有效输出能耗) | throttLL’eM 在 A100 的 SLO 约束下最高少用 43.8% 能量。PPPR 根据阶段切换用储能吸收尖峰，原条目标明全文待重核，机架成本还是轨迹仿真。 | 累计焦耳看积分，供电容量看同窗峰值。削峰可能拉长执行，需同步报超时和完成量。 |
-| **引擎需要知道应用的哪些依赖？**<br>[Parrot](#引擎需要应用暴露哪些因果依赖) · [Pie](#引擎需要应用暴露哪些因果依赖) | Parrot 在四应用混合下按应用共置，对不共享前缀的基线可承载 12× 请求率。Pie 在 1B、ReACT 八次外部 I/O 下延迟最多低 15%，交互很少时收益消退。 | 分别关闭前缀共享和外部调用重叠。程序中不在关键路径上的分支变快，用户未必早拿到答案。 |
-| **工具返回后应优化哪一段？**<br>[Pythia](#工具回返如何影响任务放置与执行顺序) · [SmoothAgent](#如何在等待期间提前做下游工作) | Pythia 在峰值并发下平均 JCT 改善 1.38–2.9×，测试床替换了原模型。SmoothAgent 的 11.9× 对应需摘要和重新预填充的转换点 TTFT。 | 保留真实工具时延和错误重试，分别报局部恢复、整任务时长与成功率。摘要改变状态时还要验后续决策。 |
+| **优先救首 token 还是避免中途停顿？**<br>[Andes](#如何分配逐步余量避免断流) · [Queue Management for SLO-Oriented Large Language Model Serving](#如何把截止期或服务率化为队列优先级) | Andes 在受控突发下对 vLLM 平均 QoE 最高 4.7 倍。Queue Management 在 50×A100、交互 0.5K req/s 的分档 P99 TTFT 目标下，比 vLLM/EDF 多 20% 吞吐。 | 重放同一输出时间线，逐请求检查首字、最长间隔和饥饿。两种目标会给同一条时间线不同评分。<br>**本版观测** · 固定到达流，只改变一个分块预算。对同一请求配对看首次输出、最大流式间隔与完成时间，按长短提示分列受益与受损请求。 |
+| **缓存热了为什么还要等？**<br>[XGrammar](#分词约束和主机处理何时进入关键路径) · [Delta Tokenizer](#分词约束和主机处理何时进入关键路径) · [Taking Tokenization off the Host for Agentic LLM Serving (GraphTok)](#分词约束和主机处理何时进入关键路径) | Delta Tokenizer 在暖会话追加 400 字符，100K 时中位 TTFT 136.8→53.7 ms，8K 时 29.1→29.2 ms。另一项在 99% 复用下替换 tokenizer 改善 2.06–2.43×。XGrammar 降低的是生成时 mask 开销。 | 分开量输入分词和逐步约束。若短提示仍慢，回查排队、图回退与同步，避免继续调前缀缓存。<br>**本版观测** · 锁住前缀命中长度，分开记录分词结束、引擎入队、语法就绪与首次执行。启用约束还需控制输出长度，防止把生成差异归给前端。 |
+| **命中最多的副本一定最早出字吗？**<br>[Preble](#如何同时计入缓存位置就绪和队列) · [Simple Is Better](#如何同时计入缓存位置就绪和队列) | Preble 联合考虑前缀局部性与负载，多负载下平均延迟最高改善约 14.5×。Simple Is Better 的单项实验中 P-token 对仅看一次命中使 P95 TTFT 低 42.8%。 | 比较少做的 prefill 与多等的排队。保留相同缓存内容，只切换路由，观察热点副本的活跃 decode。<br>**代理实验** · 用两个相同副本预置不同热度，外部重放相同请求，逐步加重热副本排队。找到首次输出优势消失的交点，再评估在线路由。 |
+| **应固定拆池还是随负载换角色？**<br>[Libra](#何时允许两个阶段临时共用容量) · [FluidPD](#何时允许两个阶段临时共用容量) | Libra 在两台四卡 A100 上对共置和拆分的 goodput 峰值分别高 91% 和 61%。FluidPD 在 8×A100、关闭前缀缓存的分阶段负载下检验固定配比失配。 | 按流量相位持续时间计入在途排空、迁移和权重重分片。M4 Forge 把切换成本纳入预测，仍要看预测错误时的尾部。<br>**额外条件** · 需要能改变角色的部署控制器。在相同阶段配比下，计入切换期间未完成请求、重建状态与恢复到稳态的时间，静态分离只提供参照。 |
+| **多租户高吞吐能保证公平吗？**<br>[Fairness in Serving Large Language Models](#资源紧张时暂停谁保留什么如何恢复) · [Punica](#适配器冷加载与跨租户合批如何兼顾) | Punica 让不同 LoRA 请求合批，对当时通用基线最高 12× 吞吐。Fairness in Serving 用累计服务差及理论上界约束持续竞争的客户。 | 分开统计合批效率、适配器缺页与每租户服务差。固定总负载改变租户占比，低频客户最容易暴露饥饿。<br>**本版观测** · 为请求保留租户标识，固定总到达率改变流量份额。按租户报告等待分布、已交付量和最大服务空窗，单列适配器首次装载。 |
+| **省电费与压峰值是否同一策略？**<br>[throttLL’eM](#怎样分别控制峰值功率和单位有效输出能耗) · [Phase-aware Peak Power Reduction for Minimizing the Capital Expense of LLM Inference](#怎样分别控制峰值功率和单位有效输出能耗) | throttLL’eM 在 A100 的 SLO 约束下最高少用 43.8% 能量。PPPR 根据阶段切换用储能吸收尖峰，原条目标明全文待重核，机架成本还是轨迹仿真。 | 累计焦耳看积分，供电容量看同窗峰值。削峰可能拉长执行，需同步报超时和完成量。<br>**额外条件** · 需要对齐时间的整机或机架功率计以及供电、储能和计费参数。先对同一曲线积分并取窗口峰值，再分开估算电费与供电容量。 |
+| **引擎需要知道应用的哪些依赖？**<br>[Parrot](#引擎需要应用暴露哪些因果依赖) · [Pie](#引擎需要应用暴露哪些因果依赖) | Parrot 在四应用混合下按应用共置，对不共享前缀的基线可承载 12× 请求率。Pie 在 1B、ReACT 八次外部 I/O 下延迟最多低 15%，交互很少时收益消退。 | 分别关闭前缀共享和外部调用重叠。程序中不在关键路径上的分支变快，用户未必早拿到答案。<br>**代理实验** · 外部重放同一依赖图，对照串行与独立分支并发。分别统计占用的执行槽和关键链完成时刻，不据此断言引擎能自动识别依赖。 |
+| **工具返回后应优化哪一段？**<br>[Pythia](#工具回返如何影响任务放置与执行顺序) · [SmoothAgent](#如何在等待期间提前做下游工作) | Pythia 在峰值并发下平均 JCT 改善 1.38–2.9×，测试床替换了原模型。SmoothAgent 的 11.9× 对应需摘要和重新预填充的转换点 TTFT。 | 保留真实工具时延和错误重试，分别报局部恢复、整任务时长与成功率。摘要改变状态时还要验后续决策。<br>**代理实验** · 保留工具耗时分布和请求总数，只改变返回的集中程度。将回流后的重新排队与重算分开，再看活跃解码请求是否出现长停顿。 |
 
 ### 问题速查
 

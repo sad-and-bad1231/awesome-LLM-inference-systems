@@ -2,7 +2,7 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
-[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+[固定平台实验](#固定平台实验) · [同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
 
 ## Overview & principles
 
@@ -10,9 +10,23 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ## Open-source ecosystem
 
+### 固定平台实验
+
+[固定实验平台](README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
+
+**客户端排队改变了哪个达标指标？** 固定同一请求序列、计划到达间隔、随机种子、缓存状态与服务配置，对比不同客户端并发上限。[客户端等待起止](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L969-L985)记录的 `client_queue_time` 包含等待并发名额和任务调度的开销。[结果汇总](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1318-L1327)只在设置并发上限时汇总成功请求的队列延迟，额外的含等待 E2EL 还要求有限请求率。将失败、超时及未如期发出的请求单列。
+
+**判读**　[内置 goodput](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L624-L663)在配置目标后对实发后成功请求逐条联合判断，统计输出不超过一个 token 时 TPOT 按 0 参与达标判断，却不进入 TPOT 均值。另算按计划到达计的首字和 E2E 达标吞吐，TPOT 仍从首字后计算。不要把两个不同分布的 p99 相加。
+
+**边界示例**　假设计划在 0 ms 到达，[创建任务前](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1070-L1081)已是 15 ms，实际发出在 40 ms，首字在 80 ms。默认 TTFT 为 40 ms，加客户端等待后为 65 ms，从计划到达算是 80 ms。若门槛为 70 ms，结论会翻转。
+
+### 上游与跨平台资料
+
+以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
+
 ### 从压测的到达过程读起
 
-- **vLLM：请求卡在 client，还是 server？** [到达生成器](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/serve.py#L507-L569)区分无限速 burst、有限速 Gamma 间隔（`burstiness=1` 为指数）和 trace 自带时刻。有限固定速率、无 ramp 时还会缩放间隔使总发送时长对齐目标，不是任意长度的原样 Poisson 样本。[`--max-concurrency` 信号量](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/serve.py#L1070-L1086)在 HTTP 请求计时之前；记录计划到达、实际开始、完成及失败。与 [v0.23](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/benchmarks/serve.py#L806-L821) 相比，新版单列 `queue_times`；[回归用例与示例](https://github.com/vllm-project/vllm/pull/54136)展示中位 client 排队 1.42 s、含队列 E2EL 1.92 s，不是设备变慢。无限速 burst 不报含队列 E2EL 汇总；[默认联合 goodput](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/serve.py#L675-L716)仍用实发后的 TTFT、平均 TPOT、E2EL，不自动把限流前的等待计入 SLO。
+- **固定平台的客户端到达。** [到达生成器](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L471-L508)在有限固定速率、无 ramp 且累计间隔非零时将时间轴缩放到请求数除以目标速率。即便 `burstiness=1` 生成指数间隔，也要核对最终时间轴。读取[逐请求结果与含队列汇总](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1290-L1327)，同时保留计划到达、实发、完成及失败。[默认联合 goodput](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L640-L663)不自动计入限流前等待。
 - **SGLang：文件里叫会话，压测是否真的等待回复？** [生成器选择](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/serving.py#L1569-L1591)中 native `sglang` + Mooncake 读取毫秒时间戳并忽略 `--request-rate`；[`--mooncake-num-rounds` 的实现](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/datasets/mooncake.py#L63-L124)按原始记录的开始时间到达，却将该记录的各轮连续发出，用占位的 `story` 补历史，而不等待前一轮真实回复。它适合构造共享前缀的 burst，不是闭环工具会话。普通 [rate 模式](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/serving.py#L1091-L1131)才按有限 rate 采样指数间隔；并发上限可以让实际 HTTP 发送落后。
 - **MLPerf：区分 scenario、合规指标和目标部署。** [LoadGen](https://github.com/mlcommons/inference/blob/master/loadgen/README.md)的 Offline/Server 是不同的到达和指标设定；[规则](https://github.com/mlcommons/inference_policies/blob/master/inference_rules.adoc)还约束准确率和有效运行。比较官方结果要固定版本、模型/质量档、division、scenario 和系统规模；Server 的随机到达不能代替你的 trace 或用户会话模型。
 
@@ -42,7 +56,7 @@ Systems analysis connects workload, hardware, execution traces and observable la
 1. **固定输入与负载。** 写明 trace 来源版本/采样区间，以及输入/输出长度、tokenizer、prefix 重用和冷暖策略；注明闭环并发或开环到达、实际发出和失败/取消，单独测隔离负载及逼近 SLO 的负载。
 2. **标明首包和后续间隔究竟是哪个事件。** vLLM 的 [OpenAI completions 客户端](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/lib/endpoint_request_func.py#L279-L318)收到首个非空 `choices` 列表即计 TTFT，即便 `text` 为空；[chat 路径](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/lib/endpoint_request_func.py#L475-L506)过滤没有流式输出的 choice。SGLang [native `/generate`](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/serving.py#L773-L796)将一个 SSE 间隔平摊到这次增加的 token；其 [OpenAI chat](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/serving.py#L550-L577)先记有内容的 chunk，[`sglang-oai[-chat]` 的投机汇总](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/serving.py#L1154-L1187)在取得正 acceptance length 时还会按重分词数摊平。后续一个包带来 4 个 token、距上包 40 ms：客户端真正停顿一次 40 ms，native 统计可以是四个 10 ms，均不是设备逐 token 时间戳。并排保存原始 SSE 时刻、服务端 commit 数、工具/推理与首个用户可见文本；用关联 ID 对齐队列、prefill、decode、transfer 和各 rank 的关键路径。
 3. **P/D 拆分时，先问 TTFT 从哪台机器起算。** SGLang 的 prefill-first 路由可以转发 P 的接收时间；D 启用 header overrides 并收到 `x-override-pd-prefill-received-ts` 时，才把此前经过的时间加到 [TTFT 直方图](https://github.com/sgl-project/sglang/blob/a96652ab64d2b52c6f403a7add2e5d63c7a70570/python/sglang/srt/managers/tokenizer_manager.py#L4479-L4489)。[缺 header，或 P 的时钟超前](https://github.com/sgl-project/sglang/blob/a96652ab64d2b52c6f403a7add2e5d63c7a70570/test/registered/unit/managers/test_tokenizer_manager_rid_cleanup.py#L964-L1005)时不加；对齐主机时钟，仍单独量客户端首个可见 token。该改动不改 D 的本地端到端直方图，所以同一请求的 D 侧 TTFT 可以大于本地 E2E，不代表引擎变慢。
-4. **Ascend：服务等待与算子等待分开取证。** [官方两种 profiler 的粒度及启用条件](https://github.com/vllm-project/vllm-ascend/blob/4d8e5a5ea58ada245fa67b989930bdc56cfaa74d/docs/source/developer_guide/performance_and_debug/service_profiling_guide.md#L11-L60)：MS Service Profiler 看服务函数流，TorchNPU profiler 采 CPU/NPU 算子；未配 `--profiler-config` 不会注册 start/stop 端点。[当前 worker](https://github.com/vllm-project/vllm-ascend/blob/4d8e5a5ea58ada245fa67b989930bdc56cfaa74d/vllm_ascend/profiler/torch_npu_profiler.py#L54-L104)区分 module hierarchy 与逐算子 Python 栈，后者默认关，可为一次会话设 `profiler_kwargs.with_stack`；不要假定 [v0.23 配对 worker](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/profiler/torch_npu_profiler.py#L33-L75)接受同一覆盖项。固定输入、图 bucket、拓扑和缓存状态，先在无采集运行报性能，再在相同负载下用 [CANN 9.1 `msprof`](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/devaids/Profiling/atlasprofiling_16_0010.html) 核对关键 step 的 enqueue、NPU 和 collective；不能把跨 rank 的 kernel 时长简单相加。
+4. **固定平台先测性能，再定位等待。** [Ascend worker.profile](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/worker.py#L1360-L1388)在未启用 profiler 时拒绝采集，首次启动创建带 rank 后缀的 TorchNPU profiler，重启沿用首次名称。[本版封装](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/profiler/torch_npu_profiler.py#L36-L76)同时采集 CPU、NPU，且与 `msmonitor_use_daemon` 互斥。仅主机采集需另行配置工具。不同采集轮次另保留时间窗和运行编号。固定输入、图档位、拓扑和缓存状态，先报无采集结果，再对齐 host 提交、设备执行和 collective 的关键路径。服务端排队与客户端等待分开，跨 rank 的耗时不能简单相加。
 
 ## Industry practice & engineering developments
 
@@ -86,22 +100,22 @@ Engineering directions organize the research literature by primary mechanism; re
 
 **从上游到企业实现**
 
-| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+| [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
 | [vLLM](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/serve.py#L1070-L1086)并发信号量 位于 HTTP 计时之前，[默认联合达标](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/serve.py#L675-L716)采用实发后的时间。客户端积压要从计划到达另算。 | [DeepInfer](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/examples/benchmark.py#L392-L419)离线计数器 按步频和配置槽位折算，[采集说明](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/examples/README.md#L77-L89)还记录了 trace 扰动。与线上已提交 token 对齐前，先恢复真实接受量和无采集窗口。 |
 
-**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+**重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
-| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+| 小问题与论文 | 已经验证到哪一步 | 结论边界与固定平台验证 |
 |---|---|---|
-| **相同 RPS 能复现缓存压力吗？**<br>[BurstGPT](#回放是否保留突发会话和缓存身份) · [TraceLab](#回放是否保留突发会话和缓存身份) · [KVCache Cache in the Wild](#回放是否保留突发会话和缓存身份) | BurstGPT 把首 2000 请求与 MAF2 对齐到 0.326 RPS。TraceLab 的正人等候中位 1.4 分钟，LLM span 中位 5.7 秒。《KVCache Cache in the Wild》两条轨迹的 80% 复用时间分别在 10 分钟与 10 秒内。 | 保留会话身份、工具停顿与复用距离，再打乱身份作对照。压掉等待会同时改变并发和缓存寿命。 |
-| **接受长度相同为何速度和尾延迟不同？**<br>[On Evaluating Performance of LLM Inference Serving Systems](#哪项延迟真正预示-slo-或任务失败) · [SPEED-Bench](#投机接受率何时无法预测速度) · [When Does Better Acceptance Pay? A Controlled Study of Speculative Decoding](#投机接受率何时无法预测速度) | SPEED-Bench 的 70B、B32、贪心、草稿长 3 下，两法 AL 同为 2.44，速度为 1.60/1.90×。另一项 4×H100、0.25 QPS 测到中位 TPOT 改善而 p99 反高 1.16×。 | 按并发记草稿、验证、回滚与排队。再像预算扫描研究那样固定采样温度，找吞吐开始回落的位置。 |
-| **系统优化 agent 是学到策略还是适配了测试集？**<br>[RSIBench-Infra](#系统优化-agent-的成绩能否在新流量上复现) · [ServerBench](#系统优化-agent-的成绩能否在新流量上复现) | RSIBench-Infra 八小时预算中 86/130 超过 1.10×，分母混合训练与推理。ServerBench 在两组新共同 seed、16 会话下 v6 对 v1 的合格价值为 1.35/1.15×。 | 锁住搜索预算与正确性门槛。用未参与选择的流量重验，并报告不同 seed 的波动和未通过数量。 |
-| **每 token 能耗应该除以哪个数？**<br>[TokenPowerBench](#如何界定采样窗口与设备能耗边界) · [Only Accepted Tokens Count](#如何把能量分摊到有效输出和任务) | TokenPowerBench 在 405B/H100 上测到 FP8 权重较 FP16 每 token 能耗约低 30%。Only Accepted Tokens Count 在均值 25 ms/token 门槛下有 10/11 模型投机节能 18–69%。 | 统计已提交输出，草稿与拒绝计算仍进能耗。若基线达不到门槛，单列可行性，避免硬算节能率。 |
-| **采集器会不会制造被观察的停顿？**<br>[ProfInfer](#如何低扰动关联请求主机和设备事件) · [StriaTrace](#如何低扰动关联请求主机和设备事件) | ProfInfer 的 BCC 配置让 decode 慢 1.63–3.67%，只收 token/graph 约 0.1%。StriaTrace 在 8×H20-3e 上仅采 host 时 median 与 p99 TPOT 扰动均低于 1%。 | 同一到达流轮换关闭、host、设备三档。若改进与扰动同量级，需独立无采集复测。 |
-| **模拟器的平均误差能否支撑扩容？**<br>[Vidur](#模拟器能否重现排队缓存和动态吞吐) · [LLMServingSim 2.0](#模拟器能否重现排队缓存和动态吞吐) | Vidur 静态 P95 最大误差 3.33% 排除排队，动态测在容量 85%。LLMServingSim 2.0 在 A6000/H100 的时序吞吐平均误差为 5.14/3.29%。 | 分别验峰值位置、排队拐点和策略排序。平均误差小仍可能选错刚好跨过 SLO 的配置。 |
-| **缓存压缩和缓存复用如何分别验真？**<br>[The Pitfalls](#缓存改变后怎样验证决策保持一致) · [When KV Cache Reuse Fails in Multi-Agent Systems](#缓存改变后怎样验证决策保持一致) | The Pitfalls 对相同淘汰条件重算压缩评分。When KV Cache Reuse Fails 的渐进细化消融中，不打乱候选时 JCR 100%→28.76%，任务准确率只从 45.09% 到 43.79%。 | 前者查比较是否公平，后者查决策是否稳定。用同一输入全重算作配对参考，保留逐例决策变化。 |
-| **生成 kernel 的正确率就是可替换率吗？**<br>[KernelBench](#通过正确性后还有多少内核真正快于强基线) · [KernelBench-Verified](#通过正确性后还有多少内核真正快于强基线) | KernelBench 的 L40S 单次生成对 Eager，三级 fast₁ 为 12/36/2%。Verified 在 H200、TF32、多分布、五选一设置下正确率 98.4%，Fast@1 为 53%。 | 固定尝试次数、参考实现和数值容差。把错误、正确但慢、正确且快都放在原始题数分母里。 |
+| **相同 RPS 能复现缓存压力吗？**<br>[BurstGPT](#回放是否保留突发会话和缓存身份) · [TraceLab](#回放是否保留突发会话和缓存身份) · [KVCache Cache in the Wild](#回放是否保留突发会话和缓存身份) | BurstGPT 把首 2000 请求与 MAF2 对齐到 0.326 RPS。TraceLab 的正人等候中位 1.4 分钟，LLM span 中位 5.7 秒。《KVCache Cache in the Wild》两条轨迹的 80% 复用时间分别在 10 分钟与 10 秒内。 | 保留会话身份、工具停顿与复用距离，再打乱身份作对照。压掉等待会同时改变并发和缓存寿命。<br>**本版观测** · 保持计划到达和长度分布，打乱同会话前缀身份，再对照命中、重算与 TTFT。逐请求保存实际发出时间，排除限流改写负载。 |
+| **接受长度相同为何速度和尾延迟不同？**<br>[On Evaluating Performance of LLM Inference Serving Systems](#哪项延迟真正预示-slo-或任务失败) · [SPEED-Bench](#投机接受率何时无法预测速度) · [When Does Better Acceptance Pay? A Controlled Study of Speculative Decoding](#投机接受率何时无法预测速度) | SPEED-Bench 的 70B、B32、贪心、草稿长 3 下，两法 AL 同为 2.44，速度为 1.60/1.90×。另一项 4×H100、0.25 QPS 测到中位 TPOT 改善而 p99 反高 1.16×。 | 按并发记草稿、验证、回滚与排队。再像预算扫描研究那样固定采样温度，找吞吐开始回落的位置。<br>**本版观测** · 对同一温度和负载的运行，按接受长度分桶，再比较相同桶内轮时、验证行数与尾间隔。保留未投机请求对总吞吐的贡献。 |
+| **系统优化 agent 是学到策略还是适配了测试集？**<br>[RSIBench-Infra](#系统优化-agent-的成绩能否在新流量上复现) · [ServerBench](#系统优化-agent-的成绩能否在新流量上复现) | RSIBench-Infra 八小时预算中 86/130 超过 1.10×，分母混合训练与推理。ServerBench 在两组新共同 seed、16 会话下 v6 对 v1 的合格价值为 1.35/1.15×。 | 锁住搜索预算与正确性门槛。用未参与选择的流量重验，并报告不同 seed 的波动和未通过数量。<br>**代理实验** · 将调参和验收按会话与时间拆开。同一候选配置在两份未见流量上重放，分别记录正确性失败和达标吞吐，不把选优窗口当测试集。 |
+| **每 token 能耗应该除以哪个数？**<br>[TokenPowerBench](#如何界定采样窗口与设备能耗边界) · [Only Accepted Tokens Count](#如何把能量分摊到有效输出和任务) | TokenPowerBench 在 405B/H100 上测到 FP8 权重较 FP16 每 token 能耗约低 30%。Only Accepted Tokens Count 在均值 25 ms/token 门槛下有 10/11 模型投机节能 18–69%。 | 统计已提交输出，草稿与拒绝计算仍进能耗。若基线达不到门槛，单列可行性，避免硬算节能率。<br>**额外条件** · 需要边界明确的功率遥测。对同一时间窗积分，分别除以提交量和合格提交量。重试成本保留在分子，另报空闲扣除策略。 |
+| **采集器会不会制造被观察的停顿？**<br>[ProfInfer](#如何低扰动关联请求主机和设备事件) · [StriaTrace](#如何低扰动关联请求主机和设备事件) | ProfInfer 的 BCC 配置让 decode 慢 1.63–3.67%，只收 token/graph 约 0.1%。StriaTrace 在 8×H20-3e 上仅采 host 时 median 与 p99 TPOT 扰动均低于 1%。 | 同一到达流轮换关闭、host、设备三档。若改进与扰动同量级，需独立无采集复测。<br>**本版观测** · 用相同预热和请求序列，交错运行无采集与 CPU、NPU 联合采集。若采集使图路径变化，该轮只用于定位，另报扰动。 |
+| **模拟器的平均误差能否支撑扩容？**<br>[Vidur](#模拟器能否重现排队缓存和动态吞吐) · [LLMServingSim 2.0](#模拟器能否重现排队缓存和动态吞吐) | Vidur 静态 P95 最大误差 3.33% 排除排队，动态测在容量 85%。LLMServingSim 2.0 在 A6000/H100 的时序吞吐平均误差为 5.14/3.29%。 | 分别验峰值位置、排队拐点和策略排序。平均误差小仍可能选错刚好跨过 SLO 的配置。<br>**额外条件** · 需要可输入相同到达轨迹的模拟器。固定一个排队拐点附近的留出负载，比较预测与实测是否选中相同最小资源配置。 |
+| **缓存压缩和缓存复用如何分别验真？**<br>[The Pitfalls](#缓存改变后怎样验证决策保持一致) · [When KV Cache Reuse Fails in Multi-Agent Systems](#缓存改变后怎样验证决策保持一致) | The Pitfalls 对相同淘汰条件重算压缩评分。When KV Cache Reuse Fails 的渐进细化消融中，不打乱候选时 JCR 100%→28.76%，任务准确率只从 45.09% 到 43.79%。 | 前者查比较是否公平，后者查决策是否稳定。用同一输入全重算作配对参考，保留逐例决策变化。<br>**本版观测** · 先用未压缩的全重算和合法前缀复用核对下一步输出与任务决策。若另有压缩路径，加入只压缩和同时开启两组，检查交互项。 |
+| **生成 kernel 的正确率就是可替换率吗？**<br>[KernelBench](#通过正确性后还有多少内核真正快于强基线) · [KernelBench-Verified](#通过正确性后还有多少内核真正快于强基线) | KernelBench 的 L40S 单次生成对 Eager，三级 fast₁ 为 12/36/2%。Verified 在 H200、TF32、多分布、五选一设置下正确率 98.4%，Fast@1 为 53%。 | 固定尝试次数、参考实现和数值容差。把错误、正确但慢、正确且快都放在原始题数分母里。<br>**额外条件** · 需要生成器、独立参考和可替换算子入口。按原始题目报告编译通过、数值通过、快于基线、进入实际执行和端到端获益各自数量。 |
 
 ### 问题速查
 

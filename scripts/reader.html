@@ -96,6 +96,18 @@
         600 25px/1.35 ui-monospace,
         monospace;
     }
+    #baseline {
+      display: block;
+      margin-top: 3px;
+      color: #b3eee5;
+      font-size: 13px;
+      padding: 0;
+      text-align: left;
+      background: transparent;
+    }
+    #baseline:hover {
+      color: white;
+    }
     nav {
       background: white;
       border-bottom: 1px solid var(--line);
@@ -305,6 +317,31 @@
       margin-top: auto;
       padding-top: 9px;
     }
+    .plan {
+      padding: 10px 12px;
+      background: #f3f8f8;
+      border-left: 3px solid #92bfbb;
+      font-size: 14px;
+    }
+    .lab strong {
+      color: var(--teal);
+    }
+    .lab code {
+      font-size: 0.95em;
+    }
+    .lab .actions {
+      margin-top: 12px;
+    }
+    .guide {
+      padding: 0 18px 0 8px;
+    }
+    .guide summary {
+      font-size: 15px;
+      padding: 12px 10px;
+    }
+    .guide div {
+      padding: 0 12px 12px;
+    }
     .case b,
     .note b {
       color: var(--teal);
@@ -387,8 +424,8 @@
         font-size: 20px;
       }
       nav button {
-        font-size: 14px;
-        padding: 12px 8px;
+        font-size: 13px;
+        padding: 12px 5px;
         flex: 1;
       }
       .casegrid {
@@ -484,6 +521,7 @@
       <div>
         <div class="brand">AWESOME / LLM INFERENCE SYSTEMS</div>
         <h1>推理系统 · 问题与证据</h1>
+        <button id="baseline" class="link" data-act="lab"></button>
       </div>
       <div id="stats"></div>
     </div>
@@ -507,6 +545,7 @@
       groups: G,
       papers: P,
       resources: R,
+      baseline: B,
     } = JSON.parse(document.getElementById("data").textContent);
     const $ = (s) => document.getElementById(s);
     const esc = (s) =>
@@ -528,6 +567,7 @@
       year: "",
       status: "",
       kind: "",
+      scope: "",
       group: "",
       full: false,
     };
@@ -541,7 +581,9 @@
       window.scrollBy(0, -70);
     }
     const chosen = new Set();
-    const queries = ["", "", "", ""];
+    const names = ["论文分组", "重点对照", "工程资料", "并排读", "实验平台"];
+    const queries = names.map(() => "");
+    $("baseline").textContent = "固定实验平台 · " + B.pair;
     let preview = null;
     function page(id) {
       queries[state.page] = state.q;
@@ -574,7 +616,6 @@
         .split(/\s+/)
         .every((k) => s.toLowerCase().includes(k));
     const sameTopic = (g) => state.topic === "" || g.topic === Number(state.topic);
-    const names = ["论文分组", "重点对照", "工程资料", "并排读"];
     const button = (act, label, cls = "") =>
       '<button data-act="' + esc(act) + '" class="' + cls + '">' + esc(label) + "</button>";
     function options(key, all, entries) {
@@ -614,7 +655,7 @@
       tabs();
       const page = state.page;
       let bar = "";
-      if (page < 2)
+      if (page < 2 || page === 4)
         bar += options(
           "topic",
           "全部专题",
@@ -622,6 +663,7 @@
         );
       if (page === 0)
         bar += options("direction", "全部方向", [...new Set(G.filter(sameTopic).map((g) => g.direction))]);
+      if (page === 1) bar += options("scope", "全部验证范围", B.scopes);
       if (page === 2) bar += options("kind", "全部资料", ["专题", "上游", "企业"]);
       if (page < 3)
         bar +=
@@ -641,7 +683,7 @@
             ["brief", "仅简述"],
             ["card", "五段记录"],
           ]);
-      if (page < 3) bar += button("reset", "重置");
+      if (page !== 3) bar += button("reset", "重置");
       $("bar").innerHTML = bar;
       if ($("search"))
         $("search").oninput = (e) => {
@@ -708,9 +750,7 @@
               pick(p) +
               "</div></td>" +
               cols
-                .map(
-                  (i) => '<td data-label="' + fields[i] + '">' + (p.fields[i] || "原条目未分列") + "</td>",
-                )
+                .map((i) => '<td data-label="' + fields[i] + '">' + (p.fields[i] || "原条目未分列") + "</td>")
                 .join("") +
               "</tr>"
             );
@@ -726,8 +766,7 @@
       const ordered = state.q
         ? [...G].sort(
             (a, b) =>
-              Number(b.ids.some((id) => match(P[id].title))) -
-              Number(a.ids.some((id) => match(P[id].title))),
+              Number(b.ids.some((id) => match(P[id].title))) - Number(a.ids.some((id) => match(P[id].title))),
           )
         : G;
       for (const g of ordered) {
@@ -760,6 +799,7 @@
             ? ""
             : button("focus:" + g.id, "查看全组 " + g.ids.length + " 篇", "link")) +
           button("cases:" + g.topic, "专题对照", "link") +
+          button("lab:" + g.topic, "固定平台实验", "link") +
           button(
             "doc:" + R.findIndex((r) => r.topic === g.topic && r.name.includes("Open-source ecosystem")),
             "上游实现",
@@ -791,18 +831,24 @@
       "</div>";
     function cases() {
       let out = "";
+      let total = 0;
       for (const [i, t] of T.entries()) {
         if (state.topic !== "" && Number(state.topic) !== i) continue;
         const list = t.cases.filter(
           (c) =>
-            match([t.name, c.name, c.evidence, c.gap, ...c.targets.map((v) => v[0])].join(" ")) ||
-            match(plain(t.lead + t.bridge)),
+            (!state.scope || c.scope === state.scope) &&
+            (match(
+              [t.name, c.name, c.evidence, c.gap, c.scope, c.plan, ...c.targets.map((v) => v[0])].join(" "),
+            ) ||
+              match(plain(t.lead + t.bridge))),
         );
         if (!list.length) continue;
+        total += list.length;
         out +=
           '<section class="panel"><div class="line"><h2>' +
           esc(t.name) +
           "</h2>" +
+          button("lab:" + i, "固定平台实验", "link") +
           button("topic:" + i, "查看全部小问题", "link") +
           "</div>" +
           t.lead +
@@ -817,6 +863,10 @@
                 esc(c.evidence) +
                 "</p><p><b>判断边界</b>　" +
                 esc(c.gap) +
+                '</p><p class="plan"><b>' +
+                esc(c.scope) +
+                "</b>　" +
+                esc(c.plan) +
                 '</p><div class="actions">' +
                 button("preview:" + c.targets.map((v) => v[2]).join(","), "并排看证据", "primary") +
                 c.targets.map(([n, id]) => button("focus:" + id, n + " ↗", "link")).join("") +
@@ -826,12 +876,46 @@
           "</div>";
       }
       return out
-        ? '<div class="hint">下方数字来自各自实验。点击论文简称进入小组，或并排看原始证据。 ' +
+        ? '<div class="hint">' +
+            total +
+            " 组对照 · 数字来自作者实验，浅色栏是固定平台的实验建议。 " +
             button("doc:" + R.findIndex((r) => r.name === "企业与上游对照"), "企业与上游对照", "link") +
             button("doc:" + R.findIndex((r) => r.name === "跨专题的六个判断"), "跨专题的六个判断", "link") +
+            button("lab:" + state.topic, "验证范围说明", "link") +
             "</div>" +
             out
         : empty();
+    }
+    function experiments() {
+      const overview = '<section class="panel"><h2>固定实验平台</h2>' + B.summary + "</section>";
+      const guide =
+        '<details class="panel guide"' +
+        (state.topic === "" ? " open" : "") +
+        "><summary>验证范围与实验记录</summary><div>" +
+        B.guide +
+        "</div></details>";
+      let labs = "";
+      for (const [i, t] of T.entries()) {
+        if (!sameTopic({ topic: i })) continue;
+        const filters = B.scopes
+          .map((scope) => {
+            const n = t.cases.filter((c) => c.scope === scope).length;
+            return n ? button("scope:" + i + ":" + scope, scope + " · " + n) : "";
+          })
+          .join("");
+        labs +=
+          '<section class="panel lab"><div class="line"><h2>' +
+          esc(t.name) +
+          "</h2>" +
+          button("topic:" + i, "查看论文分组", "link") +
+          "</div>" +
+          t.experiment +
+          '<div class="actions"><small>筛选同题对照</small>' +
+          filters +
+          button("cases:" + i, "全部 " + t.cases.length + " 组", "link") +
+          "</div></section>";
+      }
+      return overview + guide + labs;
     }
     function resources() {
       let out = "";
@@ -898,8 +982,8 @@
       );
     }
     function render() {
-      $("content").innerHTML = [groups, cases, resources, comparison][state.page]();
-      document.querySelectorAll("#content details").forEach((d) => {
+      $("content").innerHTML = [groups, cases, resources, comparison, experiments][state.page]();
+      document.querySelectorAll("#content details[data-ids], #content details[data-r]").forEach((d) => {
         const fill = () => {
           if (!d.open || d.lastElementChild.childElementCount) return;
           d.lastElementChild.innerHTML = d.dataset.ids
@@ -911,7 +995,16 @@
       });
     }
     function reset() {
-      Object.assign(state, { q: "", topic: "", year: "", direction: "", status: "", group: "", kind: "" });
+      Object.assign(state, {
+        q: "",
+        topic: "",
+        year: "",
+        direction: "",
+        status: "",
+        group: "",
+        kind: "",
+        scope: "",
+      });
     }
     document.addEventListener("click", (e) => {
       const anchor = e.target.closest("a");
@@ -928,6 +1021,18 @@
             return;
           }
           const topic = T.findIndex((t) => "topics/" + t.slug + ".md" === path);
+          if (
+            (topic >= 0 && section === "#固定平台实验") ||
+            (path === "topics/README.md" && ["#固定实验平台", "#验证范围"].includes(section))
+          ) {
+            e.preventDefault();
+            page(4);
+            reset();
+            if (topic >= 0) state.topic = String(topic);
+            layout();
+            window.scrollTo(0, 0);
+            return;
+          }
           if (topic >= 0 && ["#同题对照", "#问题速查", ""].includes(section)) {
             e.preventDefault();
             page(section === "#同题对照" ? 1 : 0);
@@ -941,7 +1046,7 @@
       }
       const b = e.target.closest("button[data-act]");
       if (!b) return;
-      const [action, arg] = b.dataset.act.split(":"),
+      const [action, arg, scope] = b.dataset.act.split(":"),
         id = Number(arg);
       if (action === "doc") {
         openResource(id);
@@ -973,9 +1078,7 @@
           .querySelectorAll("details.group")
           .forEach(
             (d) =>
-              (d.lastElementChild.innerHTML = d.open
-                ? paperTable(d.dataset.ids.split(",").map(Number))
-                : ""),
+              (d.lastElementChild.innerHTML = d.open ? paperTable(d.dataset.ids.split(",").map(Number)) : ""),
           );
         b.textContent = state.full ? "精简三栏" : "展开五栏";
         return;
@@ -987,10 +1090,11 @@
         state.group = arg;
         state.topic = String(G[id].topic);
       }
-      if (action === "cases" || action === "topic") {
-        page(action === "cases" ? 1 : 0);
+      if (["cases", "topic", "scope", "lab"].includes(action)) {
+        page({ cases: 1, topic: 0, scope: 1, lab: 4 }[action]);
         reset();
-        state.topic = arg;
+        state.topic = arg || "";
+        if (action === "scope") state.scope = scope;
       }
       layout();
       window.scrollTo(0, 0);

@@ -2,7 +2,7 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
-[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+[固定平台实验](#固定平台实验) · [同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
 
 ## Overview & principles
 
@@ -26,11 +26,27 @@
 
 ## Open-source ecosystem
 
-### Ascend：先分清旧版兼容与当前拒绝路径
+### 固定平台实验
+
+[固定实验平台](README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
+
+**换权重格式后，linear 里真正执行哪种乘法？** 先核对模型文件中的逐层配置。[W8A8_DYNAMIC](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L92)是逐输出通道的 INT8 权重和逐 token 激活。[准备与应用](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L94-L134)既能现场量化，也能接收已量化的 `PreparedLinearInput` 与尺度。选同一层和相同 M/N/K，记录输入类型、尺度来源、量化、乘法与上游准备的总暴露时间。
+
+**判读**　可用 BF16 路径时，在相同请求与质量约束下测 W8A8。再单独放大 batch 测容量。首次装载时的转换、稳态逐步算术和多容纳的请求分开报。若生产者已提前量化，单看 `apply` 会漏掉准备成本。
+
+**边界示例**　同一层 trace 中只见 `npu_quant_matmul` 时，先沿输入追踪尺度和 INT8 张量的生产者。上游已经调用 `npu_dynamic_quant` 的成本仍属于本次请求。
+
+### 上游与跨平台资料
+
+以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
+
+<a name="ascend先分清旧版兼容与当前拒绝路径"></a>
+
+### Ascend 量化路径与硬件限制
 
 - **从一个投影读懂 W8A8。** [ModelSlim](https://gitcode.com/Ascend/msmodelslim) 或 [LLM Compressor](https://github.com/vllm-project/llm-compressor) 负责导出；[插件设计文档](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/developer_guide/Design_Documents/quantization.md)展示同一模型的 `quant_model_description.json` 可以把 QKV 投影标成 `W8A8_DYNAMIC`，把 router/norm 留作 `FLOAT`。先找精确的层名，再看 [linear.apply](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L71-L153)：INT8 权重按输出通道带 scale；普通输入现场做 per-token dynamic quant，已准备/相容的量化输入复用数据与 scale，`npu_quant_matmul` 输出回调用方 dtype。一次 trace 里少了独立 quant kernel，可能是前移/复用，不能据此断言没有激活量化。[A2 SIT 配方](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/tests/SIT/cases/models/configs/Qwen/Qwen3.8-27B-w8a8-A2.yaml)仅证明该测试配置。
-- **910B2 的旧栈有可对照的起点。** [v0.23 所配插件的同一个方法](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/quantization/methods/w8a8_dynamic.py#L48-L140)在 `apply` 入口量化普通输入，再送入一个、或特定 DSA-CP 大投影的两个 quant matmul；此处并没有新主线的预量化输入分支。要在 1–8 张 910B2 验证，先在已跑通的同一模型与 TP 下留 BF16 基线，选该版本可加载的 ModelSlim W8A8 层，固定 decode batch/上下文比较 quant + matmul 临界路径；再扫 batch 和长输入。记录 tokenizer/质量集、绑定的 vLLM/插件 SHA、CANN、graph 和层名。**不需要 950 或多机，也不能借用其 FP8 路径冒充基线。**
-- **同一个 `quant_method: "fp8"` 的版本分歧。** [v0.30.0 文档](https://docs.vllm.ai/projects/ascend/en/v0.30.0/user_guide/feature_guide/quantization.html)在有 FP8 算子的 950PR/950DT 上重组为 MXFP8，其他支持代际则 load-time 解量化再走 BF16。当前主线 [`fp8_config.py`](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/quantization/configs/fp8_config.py)会先检查 FP8 matmul 能力：**A2/A3、Atlas 300I DUO 不再沿这条通用 checkpoint 路径静默展开，启动即拒绝**。改选 BF16 release 或目标设备支持的量化 checkpoint。不要把主线行为倒灌到旧版本。此快照的[上游验证 pin](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/.github/vllm-main-verified.commit)是 `9d86a6a`，与本节另外核对的 GPU 主线不是一对。
+- **沿固定平台核对通用 block-FP8 Linear。** [格式检查](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/configs/fp8_config.py#L45-L59)要求块尺度和动态激活，另查[跳过层与方法选择](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/configs/fp8_config.py#L81-L100)。[Linear 构造](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/fp8_block.py#L177-L182)只在 `is_950()` 创建 MXFP8 方法。[装载后处理](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/fp8_block.py#L199-L239)中，吸收入注意力的投影会提前返回，未启用 MXFP8 或分组维度不合适时保留模型 dtype。[实际调用](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/fp8_block.py#L250-L259)可走 `unquantized_gemm`。在 A2 上，checkpoint 名称含 FP8 不能证明原生 FP8 乘法。具体模型能否加载还受其他层和配置限制。
+- **后续主线对通用 FP8 的限制，单独阅读。** 当前主线 [`fp8_config.py`](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/quantization/configs/fp8_config.py)会先检查 FP8 matmul 能力：**A2/A3、Atlas 300I DUO 不再沿这条通用 checkpoint 路径静默展开，启动即拒绝**。改选 BF16 release 或目标设备支持的量化 checkpoint。该拒绝行为不能倒推到固定平台。此快照的[上游验证 pin](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/.github/vllm-main-verified.commit)是 `9d86a6a`，与本节另外核对的 GPU 主线不是一对。
 - **950PR/950DT 的两条执行方式。** [主线指南](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/user_guide/feature_guide/quantization.md)及 [`fp8_block.py`](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/quantization/methods/w8a8/fp8_block.py)：默认 `mxfp8` 把 FP8 checkpoint tile 解量化后重编为每 32 值一份 E8M0 scale；显式 `native` 保留 E4M3 与每 128×128 tile 的 FP32 scale，走 G-B matmul / grouped matmul。后者要求 TP shard 与 fused projection 内部边界满足 tile 约束，且不支持 dynamic EPLB 或 fused MC2/MegaMoE 专家路径；检查 [方案单测](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/tests/ut/quantization/methods/w8a8/test_fp8_block.py)，并留意 attention 吸收的 `kv_b_proj` 等单层例外。拒绝、重新量化和原样保留是三种行为。
 - **CANN 是另一个契约。** [CANN `WeightQuantBatchMatmulV2` 源码说明](https://gitcode.com/cann/ops-nn/blob/master/matmul/weight_quant_batch_matmul_v2/README.md)和 [CANN 9.1 fused weight-only 接口](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnWeightQuantMatmulAllReduceAddRmsNorm.md)列出 packing、transpose、group/scale 以及 A2 通信域等限制；后者 **是特定融合算子**，不能用它的 INT4 接口推导其他算子也接受同一种 layout，更不等于 FP4×FP4。先按目标型号与安装版本核对 operator API。
 
@@ -82,21 +98,21 @@
 
 **从上游到企业实现**
 
-| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+| [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
 | [量化配置](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/developer_guide/Design_Documents/quantization.md)可以逐层不同。[投影入口](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L71-L153)对普通输入现场量化，也能复用兼容输入和尺度。先看是否多了一次量化。 | [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend)用 FP8 分发、BF16 合并。[V4.1](https://github.com/vllm-project/vllm-ascend/pull/24148)集成 的可选路径能直接写 MXFP8 与尺度。通信格式、专家乘法和多卡验证是三个独立问题，CPU 检查不能覆盖后两者。 |
 
-**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+**重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
-| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+| 小问题与论文 | 已经验证到哪一步 | 结论边界与固定平台验证 |
 |---|---|---|
-| **W4/W3 是校准好还是装卡少？**<br>[GPTQ](#如何用少量校准样本降低权重误差) · [AWQ](#如何用少量校准样本降低权重误差) | GPTQ 校正二阶误差，OPT-175B B1 的 71 对 230 ms/token 同时从五张 A100 变为一张。AWQ 保护高影响通道，TinyChat W4 在 RTX 4090 对 HF FP16 最高 3.9×。 | 先在同一打包内核比较量化误差，再固定 checkpoint 比引擎。两篇的系统图无法直接给校准法排名。 |
-| **旋转把异常值摊平后还差什么？**<br>[QuaRot](#怎样旋转或分解通道来控制联合误差) · [SpinQuant](#怎样旋转或分解通道来控制联合误差) | QuaRot 在 RTX 3090、2048 输入的 Llama2-7B 单 block prefill 为 1.97–2.16×。SpinQuant 学习旋转，W4A4KV4 的 7B/13B/70B 八任务均分仍距浮点 2.9/1.4/1.7 个百分点。 | 分开记录能离线吸收入权重的变换与在线旋转。先查整模型误差，再查在线变换能否融合。 |
-| **激活离群值应旁路还是迁移？**<br>[GPT3.int8()](#离群激活该保留高精迁移还是拆分) · [SmoothQuant](#离群激活该保留高精迁移还是拆分) | GPT3.int8() 的混合路径在所测 OPT 至 175B 的四任务均值贴近 FP16。SmoothQuant 将难度移入权重，A100 FasterTransformer 上 OPT-13B/30B context 最高为同后端 FP16 的 1.56×。 | 旁路要看高精列比例，迁移要看校准分布漂移。prefill 的矩阵收益不能代替小批 decode。 |
-| **混合精度是为了快还是为了装得下？**<br>[MixLLM](#任意位宽如何转成硬件能执行的乘法) · [PagedWeight](#运行时如何把额外位宽分给重要权重) | MixLLM 的 Mixtral-7B W4.4A8 在 A100、B2、1000 入出下吞吐为 FP16 的 1.41×。PagedWeight 在 Qwen1.5-MoE-A2.7B 把 35.25 GB 降至 9.86 GB，长上下文三任务均分同为 17%。 | 固定总字节比较位分配，固定分配比较执行。相同均分还可能隐藏特定任务的退化。 |
-| **KV 位宽能线性预测速度吗？**<br>[Oaken](#kv-容量下降能否减少每步读取时间) · [BitDecoding-FP4](#kv-容量下降能否减少每步读取时间) | Oaken-LPDDR 的 ASIC 评估在 B256 平均吞吐为 A100 vLLM 的 1.79×。BitDecoding-FP4 的 Hy4-preview 770B、1M KV 从 90.46 降到 34.41 GiB，稀疏 MLA 每次只读 2048 token。 | 总驻留与每步访存增长不同。分别核算元数据、读取比例和转换成本，ASIC 估计也不能当 GPU 实测。 |
-| **循环状态能像静态权重一样逐步量化吗？**<br>[LeapQuant](#如何减少循环状态反复舍入) · [PACE](#如何减少循环状态反复舍入) | LeapQuant 的 Qwen3.5-9B 消融显示逐步舍入会累积，AIME 2026 从 FP32 的 87.9 降到 BF16 的 72.1。PACE 在 H100 PCIe、4B、512 上下文、B≥16 的周期 INT4 优于逐步 BF16，但仅加缓冲已贡献大部分差距。 | 保留 BF16 加缓冲这一对照，按生成长度画误差。先弄清少写几次的贡献，再判断低位收益。 |
-| **多版本差分与无损压缩能互换吗？**<br>[DeltaZip](#同一基座怎样同时服务多个全量微调版本) · [ZipServ](#无损解码吞吐能否跟上推理算子) | DeltaZip 共享基座压缩差分，13B 指定到达分布对 vLLM 为 2–12×。ZipServ 解压原权重，4090/L40S 三组端到端平均为 vLLM 的 1.22×，单算子并非总胜。 | 前者依赖版本分布和允许的误差，后者要验 bit pattern 与解压供给。单模型无版本复用时应另算。 |
+| **W4/W3 是校准好还是装卡少？**<br>[GPTQ](#如何用少量校准样本降低权重误差) · [AWQ](#如何用少量校准样本降低权重误差) | GPTQ 校正二阶误差，OPT-175B B1 的 71 对 230 ms/token 同时从五张 A100 变为一张。AWQ 保护高影响通道，TinyChat W4 在 RTX 4090 对 HF FP16 最高 3.9×。 | 先在同一打包内核比较量化误差，再固定 checkpoint 比引擎。两篇的系统图无法直接给校准法排名。<br>**额外条件** · 需要同模型、相同分组与打包方式的可加载权重及相同算子。若三位路径要先展开到高精，则只能比较部署成本，不能直接比较三位乘法。 |
+| **旋转把异常值摊平后还差什么？**<br>[QuaRot](#怎样旋转或分解通道来控制联合误差) · [SpinQuant](#怎样旋转或分解通道来控制联合误差) | QuaRot 在 RTX 3090、2048 输入的 Llama2-7B 单 block prefill 为 1.97–2.16×。SpinQuant 学习旋转，W4A4KV4 的 7B/13B/70B 八任务均分仍距浮点 2.9/1.4/1.7 个百分点。 | 分开记录能离线吸收入权重的变换与在线旋转。先查整模型误差，再查在线变换能否融合。<br>**额外条件** · 分别导出等价折叠、显式在线旋转的两份模型，先验浮点等价，再比较低位误差。记录新增算子和形状，避免将离线折叠也计入每步成本。 |
+| **激活离群值应旁路还是迁移？**<br>[GPT3.int8()](#离群激活该保留高精迁移还是拆分) · [SmoothQuant](#离群激活该保留高精迁移还是拆分) | GPT3.int8() 的混合路径在所测 OPT 至 175B 的四任务均值贴近 FP16。SmoothQuant 将难度移入权重，A100 FasterTransformer 上 OPT-13B/30B context 最高为同后端 FP16 的 1.56×。 | 旁路要看高精列比例，迁移要看校准分布漂移。prefill 的矩阵收益不能代替小批 decode。<br>**代理实验** · 对同一动态 W8A8 层，按输入类型抽样激活幅值与每 token 尺度，配对 BF16 输出误差。定位离群切片后仍需单独实现旁路或迁移。 |
+| **混合精度是为了快还是为了装得下？**<br>[MixLLM](#任意位宽如何转成硬件能执行的乘法) · [PagedWeight](#运行时如何把额外位宽分给重要权重) | MixLLM 的 Mixtral-7B W4.4A8 在 A100、B2、1000 入出下吞吐为 FP16 的 1.41×。PagedWeight 在 Qwen1.5-MoE-A2.7B 把 35.25 GB 降至 9.86 GB，长上下文三任务均分同为 17%。 | 固定总字节比较位分配，固定分配比较执行。相同均分还可能隐藏特定任务的退化。<br>**本版观测** · 对可加载的精度方案，分别记装载完成后的常驻字节与首轮峰值、可分配块数。在同一 batch 已无提速时，再报告等显存的容量收益。 |
+| **KV 位宽能线性预测速度吗？**<br>[Oaken](#kv-容量下降能否减少每步读取时间) · [BitDecoding-FP4](#kv-容量下降能否减少每步读取时间) | Oaken-LPDDR 的 ASIC 评估在 B256 平均吞吐为 A100 vLLM 的 1.79×。BitDecoding-FP4 的 Hy4-preview 770B、1M KV 从 90.46 降到 34.41 GiB，稀疏 MLA 每次只读 2048 token。 | 总驻留与每步访存增长不同。分别核算元数据、读取比例和转换成本，ASIC 估计也不能当 GPU 实测。<br>**代理实验** · 用实测页大小和每步访问页数估算整页读取的字节数，另外记录反量化和选页时间。若只看到总块数变化，仍缺带宽证据。 |
+| **循环状态能像静态权重一样逐步量化吗？**<br>[LeapQuant](#如何减少循环状态反复舍入) · [PACE](#如何减少循环状态反复舍入) | LeapQuant 的 Qwen3.5-9B 消融显示逐步舍入会累积，AIME 2026 从 FP32 的 87.9 降到 BF16 的 72.1。PACE 在 H100 PCIe、4B、512 上下文、B≥16 的周期 INT4 优于逐步 BF16，但仅加缓冲已贡献大部分差距。 | 保留 BF16 加缓冲这一对照，按生成长度画误差。先弄清少写几次的贡献，再判断低位收益。<br>**额外条件** · 需要可切换更新精度与写回周期。先在相同 token 序列上逐步比较状态，再开放生成，区分舍入累积和生成分叉。 |
+| **多版本差分与无损压缩能互换吗？**<br>[DeltaZip](#同一基座怎样同时服务多个全量微调版本) · [ZipServ](#无损解码吞吐能否跟上推理算子) | DeltaZip 共享基座压缩差分，13B 指定到达分布对 vLLM 为 2–12×。ZipServ 解压原权重，4090/L40S 三组端到端平均为 vLLM 的 1.22×，单算子并非总胜。 | 前者依赖版本分布和允许的误差，后者要验 bit pattern 与解压供给。单模型无版本复用时应另算。<br>**额外条件** · 需多版本到达轨迹、共享基座和可执行解码器。对无损方案先逐层验权重字节，对有损差分验任务质量，再量切换冷启动。 |
 
 ### 问题速查
 

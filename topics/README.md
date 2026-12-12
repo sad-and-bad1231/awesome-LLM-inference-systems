@@ -18,6 +18,37 @@ The research inventory contains **977 source-curated papers across 44 engineerin
 | [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 100 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
 | **Total** | **977** | **44** | |
 
+## 固定实验平台
+
+**[vLLM `v0.32.0`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) + [vLLM-Ascend `v0.32.0rc1`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef)**。八个专题的本地实验均以这组版本为平台。插件为发布候选版。两组使用同一套软件，只改变一个可识别的机制或配置。论文数字保留作者原环境，企业披露与各自的主线快照用于解释实现，不替代固定平台结果。
+
+[官方兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)列出 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2 和 Mooncake 0.3.14.rc1。后两项按实际路径记录。该表给出上游配套版本，实际安装包、镜像摘要、驱动与设备型号以实验记录为准。[发布说明](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/release_notes.md#L3-L12)列出的模型、精度和硬件组合也要逐项匹配。
+
+| 专题与固定版本入口 | 要验证的假设 |
+|---|---|
+| [算子与编译](kernels-compilers.md#固定平台实验) | 图档位相同，实际执行的 attention 分支相同吗？ |
+| [KV 与上下文](kv-cache-memory.md#固定平台实验) | 前缀命中后，哪个时刻才有可读的状态？ |
+| [解码加速](decoding-acceleration.md#固定平台实验) | 每轮多提交的 token 能否抵消验证成本？ |
+| [量化与压缩](quantization-compression.md#固定平台实验) | 换权重格式后，linear 里真正执行哪种乘法？ |
+| [MoE 与稀疏执行](moe-sparse-execution.md#固定平台实验) | 慢在专家分布，还是当前通信路径的开销？ |
+| [运行时与调度](runtime-scheduling.md#固定平台实验) | 调度 token 数相同，为什么设备时间仍不同？ |
+| [分布式与分离式服务](distributed-serving.md#固定平台实验) | 相同设备预算下，阶段隔离能否覆盖交接等待？ |
+| [评测与系统分析](benchmarking-analysis.md#固定平台实验) | 客户端排队改变了哪个达标指标？ |
+
+### 验证范围
+
+61 组重点对照的末栏都给出一个验证方法。标签说明**该方法能检验什么**，不表示已跑完实验，也不表示框架直接实现了论文。
+
+- **本版观测（20 组）**　模型、设备和配置支持时，用固定版的执行路径、日志或插桩回答一个局部问题。
+- **代理实验（18 组）**　改变输入、回放轨迹或计算一个界限，只检验论文成立所需的条件。
+- **额外条件（23 组）**　缺少指定权重、算子、硬件、遥测或外部系统就无法验证该主张。逐条说明还缺什么。
+
+### 一次对照要留下什么
+
+1. **实验条件**　写明两份提交、实际软件包及本地修改、模型和 tokenizer 修订、精度、设备拓扑、并行轴、图模式、runner、到达轨迹及缓存冷热。标出唯一计划变化的因素。
+2. **执行证据**　分别预热两组，交错重复。先取无采集稳态窗口，再用同条件 trace 定位。保留实际算子、通信、调度和回退路径。若另一个分支随之改变，报告组合效应。
+3. **判断依据**　按同一批请求给出质量、失败与未完成数、延迟分布、吞吐、逐请求联合达标吞吐以及多轮波动。区分每请求成本与多装入请求后的容量收益。跨机时先核对钟差，重叠区间只计一次。
+
 ## 按问题找论文
 
 从 **235 个小问题** 进入 977 篇原条目。上层保留 44 个方向和 154 个阅读组。每个问题先给一段同题辨析，再列 1–7 篇论文。**61 组重点对照**把容易混用的实验条件放在同一行，附上游入口与企业证据。要看完整证据，点论文简称回到小组，再看论文标题和证据栏的原始链接。

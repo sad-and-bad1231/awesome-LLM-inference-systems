@@ -2,7 +2,7 @@
 
 [← Topics](README.md) · [← Home](../README.md)
 
-[同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
+[固定平台实验](#固定平台实验) · [同题对照](#同题对照) · [问题速查](#问题速查) · [上游](#open-source-ecosystem) · [企业实践](#industry-practice--engineering-developments)
 
 ## Overview & principles
 
@@ -21,6 +21,20 @@ Consider one decoder layer: Q/K/V projection → attention → output projection
 Start with the actual prefill/decode/verify shape and state layout, then profile the bottleneck. Optimize the critical path rather than maximizing isolated TFLOPS. See [attention and fusion execution paths](attention-fusion-map.md) for the project and mechanism index.
 
 ## Open-source ecosystem
+
+### 固定平台实验
+
+[固定实验平台](README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
+
+**图档位相同，实际执行的 attention 分支相同吗？** 固定普通注意力层、head size、上下文、dtype、图模式和请求集合。先从[实际分派](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1286-L1306)读取 `query.shape[0]`，再核对[PA 条件](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/utils.py#L288-L306)。对于常规头维，在 `FULL_DECODE_ONLY` 下只改变同一 decode 形状是否进入 `pa_shape_list`，两次均重新预热并确认生效。记录物理行数、PA/FIA 实际分支、重放次数、attention 时间和整步时间。
+
+**判读**　仅适用于这里的 `AscendAttentionBackendImpl`。投机配置、滑窗、混合批或设备能力可能先排除 PA。[特殊头维](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/utils.py#L21-L25)为 512 时还有提前返回。[连续 KV 要求](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/utils.py#L309-L321)另受布局和填充约束，若物理布局一起改变，只能归因整个执行路径。
+
+**边界示例**　普通 128 维头、支持 PA、无投机且 `FULL_DECODE_ONLY` 时，设实际行数为 8。将[形状列表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/faqs.md#L320-L322)从 `[16]` 改为 `[8, 16]`，两侧都保留非空列表，只有后者匹配 8 行。若图把输入补到 16 行，两侧都会命中，这一轮不能拿来比较 PA 与 FIA。
+
+### 上游与跨平台资料
+
+以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
 
 Three source routes to start with: [Ascend SoC → TorchNPU → CANN operator](attention-fusion-map.md#ascend-from-torchnpu-name-to-the-installed-cann-binary) · [serving engine → effective dispatch](attention-fusion-map.md#serving-engines-from-modellayout-settings-to-the-executed-kernel) · [DeepSeek native library → next operator](attention-fusion-map.md#deepseek-follow-the-producer-consumer-contract-not-just-the-peak). Use these routes before reaching for a new kernel.
 
@@ -54,7 +68,7 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 
 **Three useful controls.** (1) Operator: compare both implementations on the **same** shape on either side of a dispatch cutoff, holding dtype, scale layout, strides, warm/cold state and tolerance fixed; two adjacent shapes are not a controlled comparison. (2) Chain: time from producer through the next consumer, including conversions, intermediate bytes and synchronization. (3) Serving: hold arrivals, topology, graph profile and model fixed; match calls × device time saved against step time, TPOT/TTFT and output throughput. A faster standalone op with a flat service metric is still useful evidence about where time goes.
 
-**Which Ascend path should the 910B2 baseline trace?** At the [v0.23-pair call site](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/attention/attention_v1.py#L1456-L1477), only decode-only, non-sliding-window attention can take paged attention here. The [shape gate](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/attention/utils.py#L104-L120) first excludes speculation and A5; it then admits the special large-head fallback, otherwise requiring a configured `FULL_DECODE_ONLY` PA shape. The other arm calls fused infer attention. For that arm, today's [TorchNPU V2 bridge](https://github.com/Ascend/op-plugin/blob/c5853e35fec78b5046d59a80f85da900be7d676c/op_plugin/ops/opapi/FusedInferAttentionScoreV2KernelNpuOpApi.cpp#L458-L470) and [CANN 9.1 V4](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnFusedInferAttentionScoreV4.md) / [V5](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnFusedInferAttentionScoreV5.md) matrices distinguish A2/A3 V4 from 950 V5. Record the installed wheel's actual op/ABI and graph bucket, not just the Python name. A new plugin's standalone main and core main are separate snapshots, not an installable pair.
+**沿固定平台跟到算子。** [PA 执行](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1140-L1159)在捕获时进入 `full_graph_pa`，普通执行调用 `torch_npu._npu_paged_attention` 并传入块表及序列长度。FIA 侧的底层调用应从实际 wheel 与 trace 核实。独立的上游资料包括 [TorchNPU V2 bridge](https://github.com/Ascend/op-plugin/blob/c5853e35fec78b5046d59a80f85da900be7d676c/op_plugin/ops/opapi/FusedInferAttentionScoreV2KernelNpuOpApi.cpp#L458-L470) and [CANN 9.1 V4](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnFusedInferAttentionScoreV4.md) / [V5](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnFusedInferAttentionScoreV5.md)，这些接口资料只说明各自版本的 ABI，不能据此认定实验平台调用了某个 CANN 入口。
 
 ## Industry practice & engineering developments
 
@@ -148,23 +162,23 @@ Architecture background and engineering artifacts above are reading references, 
 
 **从上游到企业实现**
 
-| [上游决策点](#open-source-ecosystem) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
+| [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
 | [后端选择](https://docs.vllm.ai/en/latest/design/attention_backends/)与 [融合改写](https://docs.vllm.ai/en/latest/design/fusions/)分属不同决策。先核对 head size、dtype 和实际选中的实现，再检查图里是否还剩独立转换。 | [DeepInfer](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/deepinfer/model_executor/models/v4_modules/attn.py#L88-L95)分支 对 dense packed-KV decode 排除该融合。[下一投影](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/deepinfer/model_executor/models/v4_modules/attn.py#L201-L219)接收融合产生的 FP8 与尺度。测量要跨过下一投影，防止把转换移出计时区就宣布节省。 |
 
-**重点问题** · 点击论文简称进入对应小组。数字来自原条目所引作者实验，跨行、跨论文不作速度排名。
+**重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
-| 小问题与论文 | 已经验证到哪一步 | 仍要排除的解释或补做的对照 |
+| 小问题与论文 | 已经验证到哪一步 | 结论边界与固定平台验证 |
 |---|---|---|
-| **短 query 为什么吃不满卡？**<br>[FlashDecoding++](#短-query-如何分摊-tile-并控制归并代价) · [LeanAttention](#短-query-如何分摊-tile-并控制归并代价) | FlashDecoding++ 减少分块同步并改写 GEMM，整套对优化引擎平均 1.37×。LeanAttention 改 CTA 分工，对 FlashDecoding 的 attention 在 A100/H100 平均 1.73/1.52×。 | 先看末波空闲，再看归并成本。短历史若没有足够分块，增加 split 可能适得其反。 |
-| **同批请求能共享什么？**<br>[Hydragen](#共享前缀树和私有后缀怎样分开算) · [POD-Attention](#不同阶段或长度的任务怎样填满同一批) | Hydragen 合并共同前缀的读，CodeLlama-13B、8×A100、B1024 长共享前缀时对 vLLM 最高 32×，小批优势收窄。POD 在 A100 将两阶段 attention 混跑，较分开执行平均快 28%。 | 前者要共同数据，后者要互补的计算和访存。分别扫共享长度与混批比例，不能乘两个倍率。 |
-| **稀疏以后，找块比读块还贵吗？**<br>[IndexCache](#能否少做打分或复用旧选择) · [LiteTopK](#找第-k-个阈值需要读完所有分数吗) | IndexCache 跨层复用选择结果，30B DSA、200K 留四分之一 indexer，prefill 19.5→10.7 秒。LiteTopK 优化筛选本身，8×B200、1M、GLM-5.2 完整 prefill 为原生的 1.17×。 | 固定候选集测筛选，再放开跨层复用测召回。MiniMax M4 把逻辑块与计算 tile 解耦，还需计入地址生成和回退。 |
-| **低位 attention 的收益能否外推？**<br>[SageAttention](#低位-attention-怎样兼顾尺度布局和累加误差) · [SageAttention2](#低位-attention-怎样兼顾尺度布局和累加误差) | SageAttention 对 FA2 的单算子约 2.1×。SageAttention2 在 RTX 4090 上将 CogVideoX 完整生成从 1040 秒降到 577 秒。 | 两个结果分别支持算术路径和视频应用。长文本 decode 还需核对每步读量、类型转换与长程误差。 |
-| **压缩权重后谁来解码？**<br>[MARLIN](#矩阵形状改变后怎样选量化-gemm-与流水) · [T-MAC](#非均匀码本能否绕开逐元素解码) | MARLIN 在 GPU 上把解包排入乘法流水，A6000、7B、64 入 64 出模拟服务 TPOT 对 FP16 vLLM 改善约 2.8×。T-MAC 在 M2 Ultra 单核用查表，7.34→8.97 tok/s 的快速聚合使 PPL 5.96→6.38。 | 分开记录打包布局、反量化、查表与近似累加。若必须守住 PPL，最快配置可能先出局。 |
-| **同一套 tile 抽象能跨芯片保持性能吗？**<br>[TileLang](#如何让-tile-程序适配不同设备) · [HipKittens](#如何让-tile-程序适配不同设备) | TileLang 在 H100 的 MLA 对 Triton 为 4.06–10.59×，对手调 FlashMLA 则接近。HipKittens 在 MI355X 的 BF16 GEMM 用专职搬运 wave 只达最佳约 80%。 | 先换成本机强基线，再重调驻留、搬运和跨芯粒复用。可编译只是第一步。 |
-| **融合应该在哪里停？**<br>[Event Tensor](#如何表达跨块依赖与软件流水) · [One Megakernel is Not Enough](#何时拆开大核让多个阶段重叠) | Event Tensor 在 B1 Qwen3-30B-A3B 对 vLLM 的 TPOT 加速 1.48×，dense 32B TP4 仅 0.99–1.06×。多段 megakernel 在 Qwen3-TTS、H100 NVL、B64 四段时反慢 3.2%。 | 画出可提前启动的依赖边。若节省的空隙短于同步和切段代价，保留 graph 对照。 |
-| **通信重叠是否改善整模型？**<br>[TileLink](#跨设备-tile-何时就绪并允许下游开算) · [ParallelKittens](#跨设备-tile-何时就绪并允许下游开算) | TileLink 在单机 8×H800、B4、8192 上八模型对 PyTorch 平均 1.32×。ParallelKittens 的 TP GEMM 组合对 Flux 为 0.97–2.33×。 | 计到最后一个消费者可读为止。拓扑、集合通信与 tile 形状改变时，局部收益可能消失。 |
-| **自动生成的快核能否替换现网？**<br>[God Does Not Play Dice](#访存数值与批不变性各需什么检查) · [CAKE](#怎样分配搜索预算并利用实测反馈) · [CANNBot-CAKE](#怎样分配搜索预算并利用实测反馈) | CAKE 在 B200 单项固定预算搜索中 IR 路线中位 1.144× tuned FlashML。CANNBot-CAKE 在 950PR 标准用例全过，隐藏用例逐算子全过仅 38/53。独立的批不变性研究发现 83 个适用产物中 19 个违规。 | 依次检查隐藏形状、换邻居后的数值、强基线时间和引擎回退。不同任务集不能串成一个成功率。 |
+| **短 query 为什么吃不满卡？**<br>[FlashDecoding++](#短-query-如何分摊-tile-并控制归并代价) · [LeanAttention](#短-query-如何分摊-tile-并控制归并代价) | FlashDecoding++ 减少分块同步并改写 GEMM，整套对优化引擎平均 1.37×。LeanAttention 改 CTA 分工，对 FlashDecoding 的 attention 在 A100/H100 平均 1.73/1.52×。 | 先看末波空闲，再看归并成本。短历史若没有足够分块，增加 split 可能适得其反。<br>**本版观测** · 在同一 decode 档位扫 KV 长度，分桶看 PA/FIA 时间与整步占比。若短历史更慢，先查实际行数和图回退，分块归并须另看算子内部。 |
+| **同批请求能共享什么？**<br>[Hydragen](#共享前缀树和私有后缀怎样分开算) · [POD-Attention](#不同阶段或长度的任务怎样填满同一批) | Hydragen 合并共同前缀的读，CodeLlama-13B、8×A100、B1024 长共享前缀时对 vLLM 最高 32×，小批优势收窄。POD 在 A100 将两阶段 attention 混跑，较分开执行平均快 28%。 | 前者要共同数据，后者要互补的计算和访存。分别扫共享长度与混批比例，不能乘两个倍率。<br>**代理实验** · 固定每个请求的上下文长度，先换前缀身份，再换混批比例。前缀命中只消除部分预填，不能证明同一轮 decode 共享了 KV 读取。 |
+| **稀疏以后，找块比读块还贵吗？**<br>[IndexCache](#能否少做打分或复用旧选择) · [LiteTopK](#找第-k-个阈值需要读完所有分数吗) | IndexCache 跨层复用选择结果，30B DSA、200K 留四分之一 indexer，prefill 19.5→10.7 秒。LiteTopK 优化筛选本身，8×B200、1M、GLM-5.2 完整 prefill 为原生的 1.17×。 | 固定候选集测筛选，再放开跨层复用测召回。MiniMax M4 把逻辑块与计算 tile 解耦，还需计入地址生成和回退。<br>**额外条件** · 需要能回放候选块及独立计时的选择器。保留同一批命中块，对照预先给定索引与在线选块，二者的差才包含选块开销。 |
+| **低位 attention 的收益能否外推？**<br>[SageAttention](#低位-attention-怎样兼顾尺度布局和累加误差) · [SageAttention2](#低位-attention-怎样兼顾尺度布局和累加误差) | SageAttention 对 FA2 的单算子约 2.1×。SageAttention2 在 RTX 4090 上将 CogVideoX 完整生成从 1040 秒降到 577 秒。 | 两个结果分别支持算术路径和视频应用。长文本 decode 还需核对每步读量、类型转换与长程误差。<br>**额外条件** · 需能独立切换 QK 或 PV 精度且其余算术一致的实现。只改变 W8A8 Linear 不会验证 attention 的低位累加误差。 |
+| **压缩权重后谁来解码？**<br>[MARLIN](#矩阵形状改变后怎样选量化-gemm-与流水) · [T-MAC](#非均匀码本能否绕开逐元素解码) | MARLIN 在 GPU 上把解包排入乘法流水，A6000、7B、64 入 64 出模拟服务 TPOT 对 FP16 vLLM 改善约 2.8×。T-MAC 在 M2 Ultra 单核用查表，7.34→8.97 tok/s 的快速聚合使 PPL 5.96→6.38。 | 分开记录打包布局、反量化、查表与近似累加。若必须守住 PPL，最快配置可能先出局。<br>**额外条件** · 须有对应打包与解码内核。先算权重、查表和尺度每步共读多少字节，再计解包到输出落地的时间。INT8 乘法不代表 W4 查表。 |
+| **同一套 tile 抽象能跨芯片保持性能吗？**<br>[TileLang](#如何让-tile-程序适配不同设备) · [HipKittens](#如何让-tile-程序适配不同设备) | TileLang 在 H100 的 MLA 对 Triton 为 4.06–10.59×，对手调 FlashMLA 则接近。HipKittens 在 MI355X 的 BF16 GEMM 用专职搬运 wave 只达最佳约 80%。 | 先换成本机强基线，再重调驻留、搬运和跨芯粒复用。可编译只是第一步。<br>**额外条件** · 固定版本可留下一套真实形状和数值参考。跨芯片结论还需另一目标设备、本机调优库和相等搜索预算，分别报告编译失败与稳态时间。 |
+| **融合应该在哪里停？**<br>[Event Tensor](#如何表达跨块依赖与软件流水) · [One Megakernel is Not Enough](#何时拆开大核让多个阶段重叠) | Event Tensor 在 B1 Qwen3-30B-A3B 对 vLLM 的 TPOT 加速 1.48×，dense 32B TP4 仅 0.99–1.06×。多段 megakernel 在 Qwen3-TTS、H100 NVL、B64 四段时反慢 3.2%。 | 画出可提前启动的依赖边。若节省的空隙短于同步和切段代价，保留 graph 对照。<br>**代理实验** · 先从重放时间线上找两个相邻算子间的空隙与中间张量写回。若二者都不在关键路径，不能把整段历时当成融合可省时间。 |
+| **通信重叠是否改善整模型？**<br>[TileLink](#跨设备-tile-何时就绪并允许下游开算) · [ParallelKittens](#跨设备-tile-何时就绪并允许下游开算) | TileLink 在单机 8×H800、B4、8192 上八模型对 PyTorch 平均 1.32×。ParallelKittens 的 TP GEMM 组合对 Flux 为 0.97–2.33×。 | 计到最后一个消费者可读为止。拓扑、集合通信与 tile 形状改变时，局部收益可能消失。<br>**本版观测** · 锁定 TP、消息大小与拓扑，比较同一 collective 的结束时刻与下游计算开始时刻。若最慢的 rank 仍在等其他输入，缩短通信未必缩短整步。 |
+| **自动生成的快核能否替换现网？**<br>[God Does Not Play Dice](#访存数值与批不变性各需什么检查) · [CAKE](#怎样分配搜索预算并利用实测反馈) · [CANNBot-CAKE](#怎样分配搜索预算并利用实测反馈) | CAKE 在 B200 单项固定预算搜索中 IR 路线中位 1.144× tuned FlashML。CANNBot-CAKE 在 950PR 标准用例全过，隐藏用例逐算子全过仅 38/53。独立的批不变性研究发现 83 个适用产物中 19 个违规。 | 依次检查隐藏形状、换邻居后的数值、强基线时间和引擎回退。不同任务集不能串成一个成功率。<br>**代理实验** · 用未参与调参的真实 shape 及填充边界做回放，隔离同请求换邻居的输出差异。只有替换后命中真实 dispatch 的样本才计入覆盖。 |
 
 ### 问题速查
 

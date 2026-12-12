@@ -7,7 +7,7 @@ from urllib.parse import urljoin
 
 import mistune
 
-from check_catalog import TOPICS, ROW, GROUP, PENDING, anchors, check
+from check_catalog import EXPERIMENT, GROUP, PENDING, ROW, SCOPES, TOPICS, anchors, check, release_pins
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://github.com/sad-and-bad1231/awesome-LLM-inference-systems/blob/main/'
@@ -16,6 +16,7 @@ FIELDS = ['problem', 'gap', 'approach', 'evidence', 'takeaway']
 
 
 def render(value, path):
+    value = re.sub(r'^<a name="[^"]+"></a>$', '', value, flags=re.M)
     html = MD(value.replace('<br>', '\n\n'))
     # The downloaded file has no local Markdown siblings.
     def href(m):
@@ -45,6 +46,13 @@ def paper(line, path, group, number):
 def catalog():
     topics, groups, papers, resources = [], [], [], []
     index = (ROOT / 'topics/README.md').read_text()
+    platform = index.split('## 固定实验平台\n')[1].split('\n## ')[0]
+    baseline = dict(
+        pair=' + '.join(f'{label} {tag}' for label, tag, _, _ in release_pins(index)),
+        scopes=SCOPES,
+        summary=render(platform.split('| 专题与固定版本入口')[0], 'topics/README.md'),
+        guide=render(platform.split('### 验证范围\n')[1], 'topics/README.md'),
+    )
     names = dict((m[2], m[1]) for m in re.finditer(
         r'^\| \[(.+?)\]\(([-a-z]+)\.md#问题速查\)', index, re.M))
     for i, name in enumerate(TOPICS):
@@ -52,10 +60,14 @@ def catalog():
         text = (ROOT / path).read_text()
         front, body = text.split('## Papers (', 1)
         intro, compare = front.split('## 同题对照\n', 1)
+        experiment = intro.split('### 固定平台实验\n')[1].split('### 上游与跨平台资料\n')[0]
+        # The panel supplies a common version line above its topic-specific details.
+        experiment = experiment.strip().split('\n\n', 1)[1]
         lead, compare = compare.split('**从上游到企业实现**')
         bridge, compare = compare.split('**重点问题**')
         compare, menu = compare.split('### 问题速查')
-        topic = dict(slug=name, name=names[name], lead=render(lead, path), bridge=render(
+        topic = dict(slug=name, name=names[name], experiment=render(experiment, path),
+                     lead=render(lead, path), bridge=render(
             re.sub(r'\[([^\]]+)\]\(#[^)]+\)', r'\1', bridge), path), cases=[])
         topics.append(topic)
         lookup = {}
@@ -88,6 +100,9 @@ def catalog():
             if not line.startswith('| **'):
                 continue
             label, evidence, gap = line[2:-2].split(' | ')
+            scope = EXPERIMENT.search(gap)
+            if not scope:
+                raise ValueError(f'Missing verification scope: {label}')
             question, links = label.split('<br>')
             targets = [(title, lookup[key]) for title, key in
                        re.findall(r'\[([^\]]+)\]\(#([^)]+)\)', links)]
@@ -102,7 +117,8 @@ def catalog():
             if not targets:
                 raise ValueError(label)
             topic['cases'].append(dict(name=question.strip('*'), evidence=evidence,
-                                       gap=gap, targets=resolved))
+                                       gap=gap[:scope.start()], scope=scope[1],
+                                       plan=scope[2], targets=resolved))
         for part in intro.split('\n## ')[1:]:
             heading, section = part.split('\n', 1)
             resources.append(dict(name=names[name]+' · '+heading, kind='专题', topic=i,
@@ -127,7 +143,8 @@ def catalog():
             resources.append(dict(name=text.splitlines()[0].strip('# '), path=file.relative_to(ROOT).as_posix(),
                                   kind='上游' if folder == 'communities' else '企业',
                                   topic=-1, html=render(text, file.relative_to(ROOT).as_posix())))
-    return dict(topics=topics, groups=groups, papers=papers, resources=resources)
+    return dict(topics=topics, groups=groups, papers=papers, resources=resources,
+                baseline=baseline)
 
 
 if __name__ == '__main__':

@@ -17,6 +17,8 @@ A curated, engineering-first map of LLM inference systems: principles, research 
 
 ## Technical Topics
 
+**[固定实验平台](topics/README.md#固定实验平台)** · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`。在同一版本组合内隔离机制变化，论文结果保留原实验条件。
+
 [按 235 个小问题找论文 · 61 组同题对照](topics/README.md#按问题找论文) · [八组企业与上游实践](topics/README.md#同一问题企业和上游分别改了哪一层) · [跨专题诊断](topics/README.md#跨专题的六个判断) · [离线比较器](CURATION.md#离线同题比较)
 
 | Topic | Focus |
