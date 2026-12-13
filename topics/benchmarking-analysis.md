@@ -309,11 +309,11 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 怎样追踪跨工具调用的完整等待？
 
-**同题辨析** · ProMCP 将 Host、Client 与 Server 切成阶段。并发工具调用取依赖链上的最长等待，串行重试则需逐次累加。
+**同题辨析** · ProMCP 的定制客户端只测串行工具调用，适合拆初始化、规划、传输与结果注入；黑盒客户端只能从对话日志重建。要诊断并行工具等待，需另采父子 span 与汇合时刻，不能把各阶段耗时直接相加。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [ProMCP: Profiling Token Flows and Latency Costs in Model Context Protocol–Based LLM Agents](https://aclanthology.org/2026.findings-acl.1967/) | ACL Findings 2026 (NOT ACL Main) | **[problem]** MCP Agent 的网络、工具结果、大 schema 和规划都可能成为端到端时延主导，模型 TPS 不能定位这些开销。<br>**[gap]** 只看模型耗时和 prompt 平均值不能解释客户端、拓扑和工具链路的改变。<br>**[approach]** 按六个管线阶段拆 Host/Client/Server token、latency 与质量，在可控任务和部署组合里报告。<br>**[evidence]** [全文](https://aclanthology.org/2026.findings-acl.1967.pdf) Table 2 的同一 L-Cust/Mistral 客户端在 MCP-Bench 与 MCP-Universe 上的总延迟分别是 1.28 s 和 73.53 s；论文的另一组客户端对比显示，直接注入含 headers/metadata 的原始 JSON 会使后续上下文膨胀。<br>**[takeaway]** 归因先固定任务、模型和返回内容，再改客户端筛选/序列化策略；规划轮数、工具等待和输入膨胀不能合并解释为 MCP 协议或推理 GPU 的固定开销。 |
+| 2026 | [ProMCP: Profiling Token Flows and Latency Costs in Model Context Protocol–Based LLM Agents](https://aclanthology.org/2026.findings-acl.1967/) | ACL Findings 2026 (NOT ACL Main) | **[problem]** MCP Agent 的网络、工具结果、大 schema 和规划都可能成为端到端时延主导，模型 TPS 不能定位这些开销。<br>**[gap]** 只看模型耗时和 prompt 平均值不能解释客户端、拓扑和工具链路的改变。<br>**[approach]** 按六个管线阶段拆 Host/Client/Server token、latency 与质量，在可控任务和部署组合里报告。<br>**[evidence]** [全文](https://aclanthology.org/2026.findings-acl.1967.pdf) Table 2 的同一 L-Cust/Mistral 客户端在 MCP-Bench 与 MCP-Universe 上的总延迟分别是 1.28 s 和 73.53 s；论文的另一组客户端对比显示，直接注入含 headers/metadata 的原始 JSON 会使后续上下文膨胀。<br>**[takeaway]** [附录 Table 3](https://aclanthology.org/2026.findings-acl.1967.pdf#page=11) 的定制客户端采用有界串行执行；要隔离 MCP 开销，固定任务、模型及工具返回，不能用两套任务的时长差或黑盒客户端的重建时延估计 GPU 开销。 |
 
 ### Models & Simulators (17)
 
