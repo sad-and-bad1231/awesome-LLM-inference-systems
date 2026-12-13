@@ -100,7 +100,7 @@
 
 | [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
-| [量化配置](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/developer_guide/Design_Documents/quantization.md)可以逐层不同。[投影入口](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L71-L153)对普通输入现场量化，也能复用兼容输入和尺度。先看是否多了一次量化。 | [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend)用 FP8 分发、BF16 合并。[V4.1](https://github.com/vllm-project/vllm-ascend/pull/24148)集成 的可选路径能直接写 MXFP8 与尺度。通信格式、专家乘法和多卡验证是三个独立问题，CPU 检查不能覆盖后两者。 |
+| [量化配置](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/developer_guide/Design_Documents/quantization.md)可以逐层不同。[投影入口](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L71-L153)对普通输入现场量化，也能复用兼容输入和尺度。先看是否多了一次量化。 | [DeepSeek 路径与设备边界](#industry-practice--engineering-developments)：同一 FFN 层比较直接写对称 buffer 与标准量化后复制，分别记录 activation/scale 的写入次数和专家乘法类型；通信 dtype 不回答这两个问题。 |
 
 **重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
