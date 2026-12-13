@@ -106,11 +106,11 @@ Fusion can remove materialization, redundant reductions, launch/synchronization 
 
 ## 4. Recent PRs as mechanism probes (Nov 18–24)
 
-Selected discussions checked against their upstream PR bodies and merge state on 2026-11-24. A merged PR is source integration, not necessarily an available package release or a universal performance gain.
+This set began with the 2026-11-24 source review; newer status is linked where it changes the implementation to read. A merged PR is source integration, not necessarily an available package release or a universal performance gain.
 
 | Upstream source | Mechanism and scope |
 |---|---|
-| [vLLM #69538](https://github.com/vllm-project/vllm/pull/69538) · open | Move sliding-window masking into V loads in Triton unified attention, reducing duplicate tile pressure at large head dimensions; A100 head-256 case, not a general FA optimization. |
+| [vLLM #69538](https://github.com/vllm-project/vllm/pull/69538) · merged after the fixed release | [v0.32.0](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/ops/triton_unified_attention.py#L569-L583) masks V after loading; the [merged path](https://github.com/vllm-project/vllm/blob/211a61485c7db7d7463f498d87e467feb79ad530/vllm/v1/attention/ops/triton_unified_attention.py#L435-L445) can mask during the load for plain causal sliding windows, padded head size ≥256 and no TD or per-sequence causal mode. In the author’s A100 test the head-256 kernel improved 1.11× geomean, but Gemma batch 1–8 decode steps were unchanged; do not count the kernel gain as serving throughput. |
 | [vLLM #69218](https://github.com/vllm-project/vllm/pull/69218) · closed unmerged; superseded by [FlashAttention #219](https://github.com/vllm-project/flash-attention/commit/cb32b88131573a3d10784b851e583f3d8d47d406) | The abandoned engine-side logical-page split is not the shipped implementation. The merged Hopper H512/V512 library path reuses softmax probabilities across warpgroups and overlaps K/V loads; it handles 16-bit I/O, not FP8 KV. Profile the selected library path and any separate split-KV combine. |
 | [vLLM #61428](https://github.com/vllm-project/vllm/pull/61428) · merged | AITER ROCm decode-only GDN: conv1d + delta rule + gated RMSNorm into one launch, with required library API version and unfused fallback. |
 | [vLLM #69006](https://github.com/vllm-project/vllm/pull/69006) · open | Proposed FlashInfer DCP A2A + LSE reduction for MLA; depends on FlashInfer release and NCCL symmetric-memory workspace. |
