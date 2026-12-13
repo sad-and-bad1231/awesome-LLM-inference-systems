@@ -163,6 +163,8 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ## Papers (166)
 
+<a name="batching-queues--slos-46"></a>
+
 ### Batching, Queues & SLOs (49)
 
 **Inside one engine.** Start with Orca for iteration boundaries, Sarathi-Serve for prefill/decode interference, and JITServe or TIE for unknown request size. Separate queue waiting, actual batch execution and output streaming; a better average step does not prove better tail latency.
@@ -467,6 +469,8 @@ Choose the resource envelope, model placement, scale time or fleet policy. Keep 
 | 2026 | [Analytical Power-Aware Provisioning for Prefill-Decode Disaggregated AI Inference](https://arxiv.org/abs/2609.24639) | arXiv 2026 | **[problem]** 电力受限时，固定 P:D 比例可能既浪费功率又达不到容量。<br>**[gap]** 只从单个阶段推算功耗会漏掉 decode KV 容量与 prefill 速率的耦合。<br>**[approach]** 由排队与 KV 驻留推导联合容量，分别拟合两阶段负载功耗，再计算容量–功率 Pareto 前沿。<br>**[evidence]** §5 固定长度校准与生产 trace 导出的负载分开验证，一组报告容量模型平均绝对百分比误差 1.2%。<br>**[takeaway]** 容量预测依赖校准，不能当成功耗控制策略的实测节电。 [全文](https://arxiv.org/pdf/2609.24639) |
 | 2026 | [Analytical Provisioning for Attention-FFN Disaggregated LLM Serving under Stochastic Workloads](https://arxiv.org/abs/2601.21351) | arXiv 2026 | **[problem]** A/F 拆分中，多 attention worker 共用 FFN 会被最慢 worker 的 barrier 拖住。<br>**[gap]** 均值配比无法描述随机上下文长度及等待尾部。<br>**[approach]** 用 renewal-reward 建模稳态 token 负载，并以 barrier-aware 修正估算配比。<br>**[evidence]** §5 用 DeepSeek-V3/Ascend 910C 的执行 trace 校准模拟；B=256 时解析最优比约 9.3，朴素均值在大比例处误差可至约 15%。<br>**[takeaway]** 9.3 是给定 B=256、输入均长 100、decode 均长 500 且通信被流水遮蔽时的 Attention/FFN 资源比；换短流、低带宽或不足的 microbatch，需重估瓶颈，而非把该配比当作 910C 集群上的最佳实测。 [全文](https://arxiv.org/pdf/2601.21351) |
 
+<a name="preemption--multi-tenancy-32"></a>
+
 ### Preemption & Multi-Tenancy (29)
 
 **Under resource pressure.** Separate [admission fairness](#如何把截止期或服务率化为队列优先级) from victim selection (BidKV), stream slack (TokenFlow) and adapter residency (S-LoRA). Admission slowdown, pause with state retained, eviction and live migration incur different recovery costs.
@@ -531,6 +535,8 @@ Share, migrate, prewarm, merge or deduplicate model and adapter state. Quality-c
 
 Control overlap across kernels, CPU and GPU, tuning and inference, or mobile foreground tasks. Device-specific mechanisms are part of the workload contract.
 
+<a name="怎样限制低优先级任务对设备的占用"></a>
+
 ##### 后台工作在哪个边界让出设备才能保住前台时限？
 
 **同题辨析** · Berth 限制后台提交，LithOS 拆 kernel；在 Sereno 和 LEGO（全文待核）中，推理本身才是后台任务。比较前台最坏阻塞时，也要看推理为让出设备牺牲了多少生成速度或质量。
@@ -542,6 +548,8 @@ Control overlap across kernels, CPU and GPU, tuning and inference, or mobile for
 | 2025 | [LithOS: An Operating System for Efficient Machine Learning on GPUs](https://doi.org/10.1145/3731569.3764818) | SOSP 2025 | **[problem]** 共驻的 ML workloads 被 GPU 长 kernel 和非最优空间占用干扰。<br>**[gap]** MPS 的粗粒度共享不能满足细粒度优先级，静态切分又搁置资源。<br>**[approach]** LithOS 在软件调度层将 kernel 拆成可调度 tiles，动态控制空间配额与执行顺序。<br>**[evidence]** §7 将 inference stacking 和推理＋训练分开：前者 tail latency 对 MPS 最多 13×，对最强已测方案是 3× 且聚合吞吐 1.6×；这是共享 GPU 的多模型延迟，不是单 LLM 的 token 生成变快 13×。<br>**[takeaway]** GPU 作业层改进不自动等于 LLM 请求 SLO，要将 kernel 干扰映射到上层。 [全文](https://arxiv.org/pdf/2504.15465) |
 | 2026 | [Inference in the Shadows: Taming Memory Bandwidth Contention in Mobile LLM Inference with Sereno](https://www.usenix.org/conference/osdi26/presentation/xin) | OSDI 2026 | **[problem]** 手机在后台生成文本时，NPU 读取权重与前台渲染争用内存带宽，界面出现卡顿。<br>**[gap]** 平均降频不一定赶得上带宽突发，只追求生成速度的投机解码也可能抢占前台带宽。<br>**[approach]** Sereno 按前台压力调节 draft 与 verify 的节奏，给渲染留出带宽。<br>**[evidence]** 图 5，OnePlus 13 上各类应用平均相对 PowerServe 卡顿率降 58.5%、吞吐高 26.4%；但在 Social 场景对比吞吐优先的投机解码，卡顿率从 15.38% 降至 8.14%，生成也从 19.84 降至 16.00 tok/s。<br>**[takeaway]** 同一设备上，保护前台可能要牺牲后台速度；没有后台推理时 Social 卡顿率为 6.18%。 [全文](https://www.usenix.org/system/files/osdi26-xin.pdf) |
 | 2026 | [LEGO: Supporting LLM-enhanced Games with One Gaming GPU](https://2026.hpca-conf.org/details/hpca-2026-main-conference/6/LEGO-Supporting-LLM-enhanced-Games-with-One-Gaming-GPU) | HPCA 2026 (Main Conference) | **全文待重核。**<br>**[problem]** 一块游戏 GPU 同时做实时渲染和角色 LLM 推理时，每帧留给推理的空档并不固定。<br>**[gap]** 整段推理可能错过帧截止时间，固定跳层压缩计算量则可能损伤角色模型质量。<br>**[approach]** LEGO 用按资源配置训练的 adapter 蒸馏被跳过层的信息，再由调度器拆分推理以填充渲染空档。<br>**[evidence]** [IEEE 出版摘要](https://ieeexplore.ieee.org/abstract/document/11408477)报告 RTX 4090 上渲染空档利用率最多提高 28.6%，相对既有跳层方法的准确率损失最多减少 86.3%；[作者制品 §A.5](https://github.com/sjtu-epcc/LEGO/blob/7f990390654372013e233a2c874b71d745639af5/README.md)将三款游戏的 UE4 调度回放与 adapter 的任务质量评估分开。<br>**[takeaway]** 准确率损失的相对减少不等于准确率增加 86.3 个百分点，也不能用 FPS 代替 token 延迟；会议议程的摘要口径不同，正式全文待核。<br>**待核问题** 同帧时限下，游戏掉帧、推理停顿与任务准确率能否同时达标？相对损失降幅需对应原始分数。 |
+
+<a name="训练游戏和推理共驻时怎样利用空档"></a>
 
 ##### 推理每步还能容纳多少训练工作？
 

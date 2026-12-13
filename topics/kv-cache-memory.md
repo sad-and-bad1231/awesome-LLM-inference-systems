@@ -187,6 +187,8 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 - **Distributed KV Sharing & Transfer** · [跨副本如何定位状态并避免重复生产？](#跨副本如何定位状态并避免重复生产)（3） · [权重不同的模型凭什么共享历史？](#权重不同的模型凭什么共享历史)（3） · [链路上压多少才抵消编解码？](#链路上压多少才抵消编解码)（4） · [远端容量如何参与本次推理？](#远端容量如何参与本次推理)（5） · [首批数据该按块、热度还是层先发？](#首批数据该按块热度还是层先发)（3）
 - **Paging & Cache Allocation** · [怎样隔离异构页、地址映射与动态增长？](#怎样隔离异构页地址映射与动态增长)（4） · [权重与 KV 争用 HBM 时，哪些页值得让出？](#权重与-kv-争用-hbm-时哪些页值得让出)（2）
 
+<a name="papers-180"></a>
+
 ## Papers (179)
 
 ### Prefix & Session Reuse (45)
@@ -722,6 +724,8 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 | 2026 | [SmartGen: Seamless Disaggregated LLM Inference with Selective KV Cache Transfer](https://arxiv.org/abs/2607.28150) | arXiv 2026 (preprint) | **[problem]** 带稀疏 attention 的 prefill-to-decode 切换会被整段 KV 传输卡住，用户表现为等第二个 token。<br>**[gap]** 只传少量历史会在后续生成被重新选中时缺块，不能等击中再无策略补救。<br>**[approach]** 先送选中的热块，decode 的按需补取与已有数据加载并行；利用剩余带宽逐步把余下块也送至 decode 端，不是永久只传那一小组 KV。<br>**[evidence]** §5.2 Fig. 10 中 GovReport 的 TTST 相对完整传 KV 最多改善 4.3×；Fig. 13 单看“只传部分”这一消融，Qwen3-14B/MultiFieldQA 的 L20 实例 TTST 改善 3.0×，代价是后续 TBT 增至 1.5×。<br>**[takeaway]** §5.3 Fig. 14 的 Qwen3-14B/MultiFieldQA：投机传输比例设为 20% 时约 5 轮转完，但早期 TBT 最多上升 1.4×；5% 约需 20 轮，TTST 与后续等待要分列。 [全文](https://arxiv.org/pdf/2607.28150) |
 | 2026 | [ReKV: Overlapping Quantized KV Transfer and Suffix Recomputation](https://arxiv.org/abs/2611.08770) | arXiv 2026 | **[problem]** 跨 P/D 交接完整 prompt 的各层 KV 时，传整栈受网速限制，重新执行整栈又浪费算力；应在哪一层切开？<br>**[gap]** 只做低 bit 减少线上字节，或者只重算后缀，都把没有利用的资源留在关键路径外。<br>**[approach]** 按**模型层**而不是 token 切分：先发全 prompt 的 BF16 边界 hidden state，接收端据此重算上层，同时接收、解量化下层 KV，两支均完成才可用完整缓存。<br>**[evidence]** §2–4 的双 H100、Qwen2.5-7B、8K 合成权重与状态台架：完整 BF16 传 448 MiB；15 个下层 Q8 加边界为 179.75 MiB，交接中位数从 227.09 降至 96.11 ms。<br>**[takeaway]** 此处不是真实请求端到端；另测真实权重的 BF16 只返回首个 greedy token，没有用已收到的下层 KV 继续生成，且 Q4 在 7B/8K 的独立质量试验未过门槛。 [全文](https://arxiv.org/pdf/2611.08770) |
 
+<a name="paging--cache-allocation-7"></a>
+
 ### Paging & Cache Allocation (6)
 
 #### A1 Map physical pages without blocking growth
@@ -739,9 +743,13 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 | 2025 | [Jenga: Effective Memory Management for Serving LLM with Heterogeneity](https://doi.org/10.1145/3731569.3764823) | SOSP 2025 | **[problem]** 不同层、头与模型需要保留的 token 数量不均时，齐整 block 组仍可浪费大量 HBM。<br>**[gap]** 仅统一缩小 block 无法适应不同层增长速度，固定分配也浪费可重用的映射。<br>**[approach]** 用分组和可重配置内存映射使块大小适配异质依赖，并保留常用 decode 路径。<br>**[evidence]** §7 Figs. 13–16：对所测 vLLM，H100 吞吐平均/最高为 1.80×/4.92×，L4 为 1.69×/3.29×；在混合滑窗的 Ministral traces 上，过期窗口 KV 等浪费从 38.2% 降到 0.04%。<br>**[takeaway]** 普通 Llama 吞吐与基线接近；Llama Vision 高负载时容纳更大 batch 虽可降 TTFT，却让 TPOT 更高。要判断是不是分配器改善，先锁相同步内并发再比。 [全文](https://arxiv.org/pdf/2503.18292) |
 | 2026 | [ConServe: Contiguity-Preserving Memory Management for Multi-Turn LLM Serving](https://doi.org/10.1109/ISCA66397.2026.00075) | ISCA 2026 | [full-text pending] [IEEE 摘要](https://ieeexplore.ieee.org/document/11617719/)和[作者列表](https://libingyao.github.io/publications/)可核对 ISCA 的 ConServe（不是同名的 ICML 在线/离线共服论文）：每会话保留连续虚拟地址，按需映射物理页，延迟重映射扩容；不要求物理页连续。正式方法、图表与负载对照仍待核，不引倍率。<br>**待核问题** 虚拟地址连续后扩容仍需多少重映射与页表同步？固定请求增长轨迹，同分页基线比较 p99 停顿。 |
 
+<a name="a2-fit-other-data-and-stage-device-reads"></a>
+
 #### A2 Share HBM between model parameters and active KV
 
 这里改变的是可分给 KV 的显存。若页数没变，只是内核提前把下一块搬到 L2，见[算子专题的 decode 访存](kernels-compilers.md#短-query-如何分摊-tile-并控制归并代价)。
+
+<a name="kv-之外的数据如何与设备读缓冲共用容量"></a>
 
 ##### 权重与 KV 争用 HBM 时，哪些页值得让出？
 
