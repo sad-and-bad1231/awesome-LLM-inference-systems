@@ -43,7 +43,7 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 **判读**　A2 常规 EP2 应先分析 ALLGATHER。保持专家权重、top-k、有效 token 数和拓扑固定，以均匀与热点路由回放比较各 rank 工作量、填充、分组 GEMM 与最晚完成时间。LoRA 与 EP 的优先分支、A3 的融合分支需另列。没有实测跨路径对照时，不能宣称另一种通信更快。
 
-**边界示例**　设有效 EP 规模 16、384 个专家、容量 256。普通 A2 选择器在 256 token 选 MC2，257 时选 ALLGATHER。保持 256 token 但改为 400 个专家，每卡整数商为 25，也会改变选择。上述数值只用于核对分支。另查[MRv2 专家负载均衡限制](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L236-L249)，尤其是权重卸载互斥。
+**边界示例**　固定 EP16、384 个专家、容量 256。MRv1 [先按执行模式对齐](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v1/model_runner.py#L3697-L3723)，[正常跨 DP 同步](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v1/model_runner.py#L876-L892)取最大值，不是求和或只看本地有效 token。DP2 的两个 rank 同步前输入从 `[192,256]` 变为 `[192,264]`，即使首个 rank 的输入没变，A2 也从 MC2 切到 ALLGATHER；若仍为 256 但有 400 个专家，每卡 25 个也不走 MC2。满足[跳过同步条件](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/utils.py#L1332-L1389)的 KV 消费端不套用此例。另查[MRv2 专家负载均衡限制](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L236-L249)，尤其是权重卸载互斥。
 
 ### 上游与跨平台资料
 
