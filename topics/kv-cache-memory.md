@@ -658,7 +658,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 #### D1 Reuse state across replicas and model variants
 
-先问谁生成这份 KV：同权重副本要核 prefix、位置和布局；DroidSpeak 对既有微调模型做有损的分层修复；ICaRus/PrefillShare 则在训练时约束谁可以写入共享状态。即使同一地址能读，三者也不是同一语义。
+目录只能告诉接收方去哪里读。换副本时核对前缀、位置与布局；换权重时还要问，谁写的 KV，接收方是否学过如何读它？
 
 ##### 跨副本如何定位状态并避免重复生产？
 
@@ -672,13 +672,13 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 ##### 权重不同的模型凭什么共享历史？
 
-**同题辨析** · DroidSpeak 修补已有微调模型之间的差异，ICaRus 和 PrefillShare 在训练时建立共享接口。后两者的可复用性有共同训练前提。
+**同题辨析** · 模型 A 生成一段新文本后切到 B。DroidSpeak 要补算敏感层；ICaRus 每步都由共同 encoder 写 KV，切换时可直接读；PrefillShare 要让共享 prefill 节点补算新增文本。按 PrefillShare 表 13 的同 rank 128 LoRA 对照，单 A100、Llama-3.1-8B、1024 入/128 出、B16，后两者 TPOT 为 22.9/20.7 ms，未计下次切换。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [DroidSpeak: KV Cache Sharing Across Fine-tuned Model Variants](https://www.usenix.org/conference/nsdi26/presentation/liu-yuhan) | NSDI 2026 | **[problem]** 在不同微调模型间交接同一上下文时，token 相同并不能使用同一份 KV。<br>**[gap]** 全重算重复 prefill，但直接复用源模型状态会明显伤目标模型质量。<br>**[approach]** 离线为模型对和层组选择重算配置，运行时复用敏感性较低的层并修复切换处。<br>**[evidence]** NSDI §5.2 Fig. 10：八对微调模型、三种数据集，相对接收方完整 prefill 为 1.7–3.1×；Fig. 11 另以 HotpotQA、四个展示的模型对、准确度下降不超 1% 的配置，测得在排队拐点对应的 SLO 下支持 2–4× 请求率。<br>**[takeaway]** 这是有条件的部分复用而非相同状态；模型对、微调谱系和质量门限一起决定能否采用。 [全文](https://www.usenix.org/system/files/nsdi26-liu-yuhan.pdf) |
 | 2026 | [ICaRus: Identical Cache Reuse for Efficient Multi-Model Inference](https://iclr.cc/virtual/2026/poster/10007206) | ICLR 2026 | **[problem]** 多 agent 用同系列专业模型连续阅读同一历史，专业模型 KV 不兼容导致反复 prefill。<br>**[gap]** 只对既有 checkpoint 复用相近层不能保证模型间完整 KV 相同。<br>**[approach]** 冻结逻辑 encoder，使各任务模型共用它计算的 KV，仅训练读取这些 KV 的任务 decoder；相同前缀只保存一份，生成时 encoder 仍须为新 token 产生 KV。<br>**[evidence]** ICLR §4.3 Fig. 4 的 Llama-3.1-8B、ReAct、8 个 LoRA：在 baseline 峰值吞吐所处 QPS 测得 P95 低 11.1×；3.8× 是两条曲线各自的峰值吞吐，并非同一个负载点。<br>**[takeaway]** 相同的是共同 encoder 在同一前缀上生成的状态，不是业务输出；Table 4 中三个 Llama 变体的汇总准确度接近（46.9 对 47.0），GSM-Plus 却为 45.8 对 48.5。 [全文](https://arxiv.org/pdf/2603.13281) |
-| 2026 | [PrefillShare: A Shared Prefill Module for KV Reuse in Multi-LLM Disaggregated Serving](https://arxiv.org/abs/2602.12029) | arXiv 2026 (preprint) | **[problem]** 多模型 PD 服务在请求切换专家模型时，会在 prefill 侧反复算相同前缀。<br>**[gap]** 在独立模型上强行共享缓存会破坏权重绑定，统一模型又可能失去任务专长。<br>**[approach]** 冻结共享 prefill 模块，用其 prompt KV 训练各任务 decoder；生成时 decoder 自行追加新 KV，不像 ICaRus 那样还需 encoder 随每个新 token 前进。<br>**[evidence]** §4.3 Fig. 4 在 Reflexion 高负载下报告 P95 最多改善 4.5×、吞吐最多 2.0×；Table 4 则在仅 0.2% 跨角色前缀可复用时，0.026 session/s 仍见 P95 降 62%、吞吐升 79%。<br>**[takeaway]** 后一个对照主要来自多个角色共用 prefill worker，不能计作“命中共享 KV”的收益；Table 3 的 70B 四节点测试在 decode 饱和后，TTFT 比值也从峰值 2.17× 收窄到 1.29×。 [全文](https://arxiv.org/pdf/2602.12029) |
+| 2026 | [PrefillShare: A Shared Prefill Module for KV Reuse in Multi-LLM Disaggregated Serving](https://arxiv.org/abs/2602.12029) | arXiv 2026 (preprint) | **[problem]** 多模型 PD 服务在请求切换专家模型时，会在 prefill 侧反复算相同前缀。<br>**[gap]** 在独立模型上强行共享缓存会破坏权重绑定，统一模型又可能失去任务专长。<br>**[approach]** 冻结共享 prefill 模块，用其 prompt KV 训练各任务 decoder；生成时 decoder 自行追加新 KV，不像 ICaRus 那样还需 encoder 随每个新 token 前进。<br>**[evidence]** 表 6，Qwen3-14B、4P+4D、64 个会话、0.5 会话/s：分模型部署、共享 P 池但禁跨模型复用、再开跨模型复用，吞吐依次为 28.68k、52.71k、63.13k tok/s。<br>**[takeaway]** 共享池已经带来 84% 增益，跨模型复用在此基础上再增 20%；表 4 在仅 0.2% 前缀可共享时仍能提速，表 3 的 70B 四节点测试则在 decode 饱和后 TTFT 比值由 2.17× 收窄到 1.29×。 [全文](https://arxiv.org/pdf/2602.12029v2) |
 
 #### D2 Place and move state for an active request
 
