@@ -14,11 +14,11 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 [固定实验平台](README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
 
-**客户端排队改变了哪个达标指标？** 固定同一请求序列、计划到达间隔、随机种子、缓存状态与服务配置，对比不同客户端并发上限。[客户端等待起止](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L969-L985)记录的 `client_queue_time` 包含等待并发名额和任务调度的开销。[结果汇总](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1318-L1327)只在设置并发上限时汇总成功请求的队列延迟，额外的含等待 E2EL 还要求有限请求率。将失败、超时及未如期发出的请求单列。
+**客户端排队改变了哪个达标指标？** 固定同一请求序列、计划到达间隔、随机种子、缓存状态与服务配置，对比不同客户端并发上限。[客户端等待](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L969-L985) `client_queue_time` 从创建任务前计到请求函数打点，含调度和等待并发名额，不含任务创建前的迟到。[结果汇总](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1318-L1327)只在设置并发上限时汇总成功请求的队列延迟，额外的含等待 E2EL 还要求有限请求率。将失败、超时及未如期发出的请求单列。
 
-**判读**　[内置 goodput](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L624-L663)在配置目标后对实发后成功请求逐条联合判断，统计输出不超过一个 token 时 TPOT 按 0 参与达标判断，却不进入 TPOT 均值。另算按计划到达计的首字和 E2E 达标吞吐，TPOT 仍从首字后计算。不要把两个不同分布的 p99 相加。
+**判读**　[内置 goodput](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L624-L663)按请求函数起点逐条判断成功请求是否同时达标，不含客户端等待。输出计数 ≤1 时，TPOT 按 0 参与判断，却不进入均值。另按计划到达重算 TTFT 和 E2E，TPOT 仍从首个输出后计算。不同分布的 p99 不能相加。
 
-**边界示例**　假设计划在 0 ms 到达，[创建任务前](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1070-L1081)已是 15 ms，实际发出在 40 ms，首字在 80 ms。默认 TTFT 为 40 ms，加客户端等待后为 65 ms，从计划到达算是 80 ms。若门槛为 70 ms，结论会翻转。
+**边界示例**　计划 0 ms 到达，[创建任务前](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1070-L1081)已是 15 ms，[completions 在调用 `session.post` 前](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/lib/endpoint_request_func.py#L228-L270)打点为 40 ms，首个非空 `choices` 列表在 80 ms 到达。内置 TTFT 为 40 ms，加客户端等待后为 65 ms，从计划到达算是 80 ms，按 70 ms 门槛就会翻转。40 ms 不是网卡发包时刻，80 ms 也未必已有可见文字。
 
 ### 上游与跨平台资料
 
@@ -26,7 +26,7 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ### 从压测的到达过程读起
 
-- **固定平台的客户端到达。** [到达生成器](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L471-L508)在有限固定速率、无 ramp 且累计间隔非零时将时间轴缩放到请求数除以目标速率。即便 `burstiness=1` 生成指数间隔，也要核对最终时间轴。读取[逐请求结果与含队列汇总](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1290-L1327)，同时保留计划到达、实发、完成及失败。[默认联合 goodput](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L640-L663)不自动计入限流前等待。
+- **固定平台的客户端到达。** [到达生成器](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L454-L516)在不使用 trace 时间戳、有限固定速率、无 ramp 且累计间隔非零时，将末次计划到达缩放至请求数除以目标速率。`burstiness=1` 的原始间隔服从指数分布，仍要另存缩放后的计划时刻。[保存逐请求明细](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2380-L2397)用 `--save-result --save-detailed`；[`start_times - queue_times`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1290-L1298)逐项只能还原创建任务前的时刻。
 - **SGLang：文件里叫会话，压测是否真的等待回复？** [生成器选择](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/serving.py#L1569-L1591)中 native `sglang` + Mooncake 读取毫秒时间戳并忽略 `--request-rate`；[`--mooncake-num-rounds` 的实现](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/datasets/mooncake.py#L63-L124)按原始记录的开始时间到达，却将该记录的各轮连续发出，用占位的 `story` 补历史，而不等待前一轮真实回复。它适合构造共享前缀的 burst，不是闭环工具会话。普通 [rate 模式](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/benchmark/serving.py#L1091-L1131)才按有限 rate 采样指数间隔；并发上限可以让实际 HTTP 发送落后。
 - **MLPerf：区分 scenario、合规指标和目标部署。** [LoadGen](https://github.com/mlcommons/inference/blob/master/loadgen/README.md)的 Offline/Server 是不同的到达和指标设定；[规则](https://github.com/mlcommons/inference_policies/blob/master/inference_rules.adoc)还约束准确率和有效运行。比较官方结果要固定版本、模型/质量档、division、scenario 和系统规模；Server 的随机到达不能代替你的 trace 或用户会话模型。
 
@@ -102,7 +102,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | [上游决策点（独立快照）](#上游与跨平台资料) | [企业公开证据与适用边界](#industry-practice--engineering-developments) |
 |---|---|
-| [vLLM](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/serve.py#L1070-L1086)并发信号量 位于 HTTP 计时之前，[默认联合达标](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/benchmarks/serve.py#L675-L716)采用实发后的时间。客户端积压要从计划到达另算。 | [DeepInfer](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/examples/benchmark.py#L392-L419)离线计数器 按步频和配置槽位折算，[采集说明](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/examples/README.md#L77-L89)还记录了 trace 扰动。与线上已提交 token 对齐前，先恢复真实接受量和无采集窗口。 |
+| [vLLM 的秒桶](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L685-L724)按覆盖该秒的成功请求数计并发，按首个输出与后续 ITL 事件数计峰值。两个请求分别占 0–250、400–650 ms，`max_concurrent_requests` 为 2，实际从未重叠。若 [completions](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/lib/endpoint_request_func.py#L255-L275) 每个请求只有两次非空 `choices` 事件，另报 4 个输出 token，`max_output_tokens_per_s` 为 4，而[输出总量](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L744-L752)为 8。 | [DeepInfer](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/examples/benchmark.py#L392-L419)离线计数器按步频和配置槽位折算，[采集说明](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/examples/README.md#L77-L89)还记录了 trace 扰动。与线上已提交 token 对齐前，先恢复真实接受量和无采集窗口。 |
 
 **重点问题** · 点击论文简称进入对应小组。中栏数字沿用作者实验，右栏的[验证范围](README.md#验证范围)针对[固定平台](#固定平台实验)，均为实验建议。
 
