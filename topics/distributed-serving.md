@@ -172,7 +172,11 @@ Engineering directions organize the research literature by primary mechanism; re
 - **Fleet Scaling & Reliability** · [怎样让权重与执行图尽快进入可服务状态？](#怎样让权重与执行图尽快进入可服务状态)（7） · [集群怎样按成本、功耗和资源可用性放置请求？](#集群怎样按成本功耗和资源可用性放置请求)（7） · [如何保存和迁移已提交的请求状态？](#如何保存和迁移已提交的请求状态)（5） · [如何缩短进程恢复与备用实例接管时间？](#如何缩短进程恢复与备用实例接管时间)（4） · [部分 rank 故障后怎样修复通信和并行组？](#部分-rank-故障后怎样修复通信和并行组)（4） · [外部环境状态和策略权重怎样在集群中流动？](#外部环境状态和策略权重怎样在集群中流动)（3）
 - **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（7） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（4） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（3）
 
+<a name="papers-146"></a>
+
 ## Papers (144)
+
+<a name="parallelism--scale-up-29"></a>
 
 ### Parallelism & Scale-Up (26)
 
@@ -248,6 +252,9 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 #### Pipeline streaming video across devices
 
+<a name="transfer-engineering-lessons-from-deployments-and-composed-workloads"></a>
+<a name="真实部署和组合工作负载改变了哪些并行假设"></a>
+
 ##### 视频流水提高帧率时，首帧也会更早吗？
 
 **同题辨析** · StreamDiffusionV2 先等输入帧攒满一块，FlashRT 要等首块可用音频。首帧看上游输入何时就绪，稳态看最慢阶段多久能交付下一块；固定输入节奏、分辨率和去噪步数再比。
@@ -256,6 +263,8 @@ Separate tensor representation and synchronization changes from hardware-specifi
 |---|---|---|---|
 | 2026 | [StreamDiffusionV2: A Streaming System for Dynamic and Interactive Video Generation](https://proceedings.mlsys.org/paper_files/paper/2026/hash/698cfaf72a208aef2e78bcac55b74328-Abstract-Conference.html) | MLSys 2026 | **[problem]** 实时视频扩散先要在截止前出首帧，还要持续输出而不抖动。<br>**[gap]** 离线批量优化无法直接平衡逐帧 deadline 与多卡出帧率。<br>**[approach]** 流式队列混合按 denoise 步及 layer 划分的流水，配合滚动 KV 和逐帧去噪。<br>**[evidence]** [正式稿图 9–10](https://proceedings.mlsys.org/paper_files/paper/2026/file/698cfaf72a208aef2e78bcac55b74328-Paper-Conference.pdf#page=8) 在 4×H100、14B、512×512、BF16 下，去噪 1 步和 4 步分别为 58.28 和 31.62 FPS；首帧另测 2 步，输入 16 FPS 时为 0.47 s。<br>**[takeaway]** 首帧包含攒帧和处理时间，不能将 0.47 s 和 58.28 FPS 拼成同一配置。 |
 | 2026 | [FlashRT: Agent Harness for Guiding Agents to Deploy Real-Time Multimodal Applications](https://arxiv.org/abs/2607.18171) | arXiv 2026 (preprint; CMU InfiniAI Lab; [code](https://github.com/Infini-AI-Lab/FlashRT)) | **[problem]** 多组件实时会话先要输出首帧，串行按整段音频转视频会把首帧卡在完整生成后。<br>**[gap]** 只换底层 kernel 或不拆数据依赖无法让首帧在中间结果就绪时开始。<br>**[approach]** FlashRT 引导 agent 根据数据流构建流式多卡部署，跨 denoise 步组成流水。<br>**[evidence]** [表 1–2](https://arxiv.org/html/2607.18171v2#S5.SS2) 的 LiveAvatar 从 2 张 B200 流式执行改为 6 张卡分摊去噪步骤，理论可持续帧率从 30.92 升到 133.48 FPS，首输出却从 1.69 变为 1.72 s。<br>**[takeaway]** 约 70× 的首输出改善来自单卡整段生成改为双卡流式；4.3× 是后续扩卡的生成能力之比，不是实际播放帧率。 |
+
+<a name="disaggregated-compute-stages-33"></a>
 
 ### Disaggregated Compute Stages (34)
 
