@@ -65,7 +65,7 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 - **有空闲 HBM ≠ 能预留 ≠ 传输完成。** SGLang [`_admit_preallocation`](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L699-L745) 看分池预算、可回收页和所需状态槽；[`process_decode_queue`](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L4702-L4744) 有待恢复的 retracted 请求时暂缓新预分配，但已占页的 transfer 仍会轮询，完成后才移入 waiting queue。[预分配循环](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L1823-L1874)遇到本次暂不可排的 LoRA 请求会 `continue`；但[分池 reservation 不满足](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L1955-L1970)会 `break`。可验证队首阻塞：保持同优先级、无在途复制和相同可用页，比较“大请求在前、小请求在后”与相反次序；仅前者的小请求若未提交第一笔传输，不能归咎带宽。另记持页传输中、完成后等待调度两段。
 - **源端释放与目标端可运行是两个时刻。** Ascend [Mooncake D2RH 设计](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/developer_guide/Design_Documents/disaggregated_prefill.md#L173-L203)及[分组 staged copy 实现](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_d2rh_connector.py#L1356-L1436)：P HBM→D DRAM 完成就允许 P 释放；D 还要分配 HBM、等 H2D 完成。D 主存已有前缀只省第一跳，命中本地 HBM 才可能再省第二跳。这个 connector 不能与“P 逐层写 D HBM”或“D 每步访问远端 KV”互换。
 
-**一个能区分控制面和数据面的 PR。** [vLLM-Ascend #23060（已合入）](https://github.com/vllm-project/vllm-ascend/pull/23060) 把 layerwise AscendStore MemCache 的去重地址查询和 read lease 提前到 scheduler，worker 复用地址并处理余项；它没有给链路提速。开启此项需要 `mp`。作者在两机 16×A5、PP2/PCP8/TP1、128K 输入/1 输出、并发 24 的 DRAM 对 DRAM 试验中，平均 TTFT 从 8.688 s 降为 8.231 s。那是恢复前缀后做 prefill，不是 910B2 的 Mooncake P/D decode；比较 HBM 时前缀分布也不同。
+**控制面优化不等于链路提速。** [AscendStore scheduler lookup](#kv-transfer--communication-27) 将地址准备前置；下文只用同为 DRAM 命中的两组恢复前缀试验比较。
 
 ## Industry practice & engineering developments
 
@@ -377,7 +377,7 @@ Whole-engine reports, planner studies and video pipelines are useful references,
 
 先问要搬什么、谁等这次搬运、搬完何时可消费。远端 KV 命中可能比重算慢；collective microbench 的降幅也不等于请求快了同样多。
 
-**AscendStore 主线变更（另于上方源码快照）：** [vLLM-Ascend #23060](https://github.com/vllm-project/vllm-ascend/pull/23060) 在 [60995df](https://github.com/vllm-project/vllm-ascend/commit/60995dfd3bdb40f0ddf9d479a0bdf448afefd908) 合入 layerwise MemCache 可选 scheduler lookup：同一步合批查询 public key 并获取 read lease，worker 复用地址、补查其他 key，所有 worker 完成后才释放 lease。默认仍为 worker lookup，需 `mp`、兼容 SDK 与同步时钟；五分钟过期只告警，不是完成信号。PR 作者的 A5/CANN 9.3.0 nightly、GLM-5.3 128K C24 Prefill 中，两个同为 24/24 DRAM 命中的配置给出平均 TTFT 8.688→8.231 s；HBM 对照共享同一前缀，不是匹配比较，也不是 910B2 或已发布版本的证据。
+**AscendStore 主线变更（另于上方源码快照）：** [vLLM-Ascend #23060](https://github.com/vllm-project/vllm-ascend/pull/23060) 在 [60995df](https://github.com/vllm-project/vllm-ascend/commit/60995dfd3bdb40f0ddf9d479a0bdf448afefd908) 合入 layerwise MemCache 可选 scheduler lookup：同一步合批查询 public key 并获取 read lease，worker 复用地址、补查其他 key，所有 worker 完成后才释放 lease。默认仍为 worker lookup，需 `mp`、兼容 SDK 与同步时钟；五分钟租约过期只告警，worker 仍会提交复制；过期地址不能当成有效数据或完成信号。PR 作者的 A5/CANN 9.3.0 nightly、双机 16×A5、PP2/PCP8/TP1 的 GLM-5.3 128K 输入、1 token 输出、C24 Prefill 中，两个同为 24/24 DRAM 命中的配置给出平均 TTFT 8.688→8.231 s；HBM 对照共享同一前缀，不是匹配比较，也不是 910B2 或已发布版本的证据。
 
 #### P/D 交接、前缀恢复与迁移
 
