@@ -319,12 +319,12 @@
 
 ##### 哪些通道或时间点应保留更高精度？
 
-**同题辨析** · STEPQuant 保留少数高精锚点，DAMP 依据误差衰减分配精度。误差大但迅速遗忘的通道不一定值得优先保护。
+**同题辨析** · 约 6 bit 时，挑对高精通道就够了吗？[STEPQuant 附录 G](https://arxiv.org/pdf/2609.38169v2#page=31) 复现 DAMP，在 Qwen3.8-27B 上保留 FP16 通道与 Hadamard 变换，仅把其余通道从 INT8 改为 INT4，平均位宽 9.88→6.38，七项均分 80.88→33.93。33.93 属于作者改造的低位变体，不能套到 DAMP 原方案上。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [STEPQuant: When and Where Errors Matter in Delta-Rule Recurrent State Quantization](https://arxiv.org/abs/2609.38169) | arXiv 2026 (preprint) | **[problem]** delta-rule 状态被连续使用时，舍入误差的后续影响随生成位置及状态结构变化。<br>**[gap]** 统一位宽和只看瞬时误差都无法反映哪些误差在长生成中继续传播。<br>**[approach]** 按误差幅度和记忆寿命分配精度、留少量 FP16 pivots，再用 key 行对输出的影响联合拟合行/列 scale；长期保存状态与每步读出误差分开处理。<br>**[evidence]** [全文 Table 1](https://arxiv.org/pdf/2609.38169v2)：Qwen3.8-27B / Kimi-Linear-48B-A3B 的七项长生成均分，nominal 6-bit 为 80.59 / 61.47（实际平均 6.36 / 6.30 bits），uniform INT6 为 45.04 / 45.70，FP32 为 80.60 / 61.52。<br>**[takeaway]** 真实 delta-state 误差需用长解码验证，短 PPL 或单步重建误差不足以筛方案。 |
-| 2026 | [DAMP: Decay-Aware Mixed-Precision Recurrent-State Quantization](https://arxiv.org/abs/2608.27513) | arXiv 2026 (preprint) | **[problem]** 有些 GDN/KDA key channel 的量化误差被快速忘掉，有些会穿过更多次递推。<br>**[gap]** 只按瞬时幅度挑高精通道忽略了不同通道的衰减，等预算下可能保错位置。<br>**[approach]** 用校准估计误差大小和 decay 后的保留程度，静态将少数关键 key channel 存为较高精度。<br>**[evidence]** [全文](https://arxiv.org/html/2608.27513) Table 3：Kimi-K3、256 个四轮 WildChat 对话、固定 state+KV 显存预算时，相较 FP32 平均 TTFT 低 20.7%，相较 BF16 低 14.5%，且 prefix 命中率上升。<br>**[takeaway]** 多轮 TTFT 包含缓存复用；另看 Fig. 4 的 SGLang 单轮 decode：Kimi-K3、TP8、batch 256、输入/输出 256/64 时，整模 TPOT 较 FP32 低 7.3%，不能套用 TTFT 的 20.7%。 |
+| 2026 | [STEPQuant: When and Where Errors Matter in Delta-Rule Recurrent State Quantization](https://arxiv.org/abs/2609.38169) | arXiv 2026 (preprint) | **[problem]** delta-rule 状态被连续使用时，舍入误差的后续影响随生成位置及状态结构变化。<br>**[gap]** 统一位宽和只看瞬时误差都无法反映哪些误差在长生成中继续传播。<br>**[approach]** 按误差幅度和记忆寿命分配精度、留少量 FP16 pivots，再用 key 行对输出的影响联合拟合行/列 scale；长期保存状态与每步读出误差分开处理。<br>**[evidence]** [表 1](https://arxiv.org/pdf/2609.38169v2#page=7)：Qwen3.8-27B / Kimi-Linear-48B-A3B 的七项长生成均分，nominal 6-bit 为 80.59 / 61.47（实际平均 6.36 / 6.30 bits），uniform INT6 为 45.04 / 45.70，FP32 为 80.60 / 61.52。<br>**[takeaway]** [附录 F.2、表 F14](https://arxiv.org/pdf/2609.38169v2#page=29) 中，4×A800、TP4、BF16 权重、128 入 1024 出，Qwen 的 6-bit 方案对 FP32 状态的 decode 吞吐增益从 B32 的 4.32% 到 B512 的 20.53%；只保留运行态，不计 prefill 和最终交付。 |
+| 2026 | [DAMP: Decay-Aware Mixed-Precision Recurrent-State Quantization](https://arxiv.org/abs/2608.27513) | arXiv 2026 (preprint) | **[problem]** 有些 GDN/KDA key channel 的量化误差被快速忘掉，有些会穿过更多次递推。<br>**[gap]** 只按瞬时幅度挑高精通道忽略了不同通道的衰减，等预算下可能保错位置。<br>**[approach]** 结合误差与衰减，每头选 16 个 key 通道存 FP16，其余 INT8 加随机舍入，含 scale 约 9.9 bit/值。<br>**[evidence]** [表 3](https://arxiv.org/pdf/2608.27513v2#page=9) 在 Kimi-K3、256 个四轮 WildChat 对话、固定 state + KV 显存预算下，相较 FP32，前缀 token 命中率 47.20%→65.29%，平均 TTFT 降 20.7%（较 BF16 降 14.5%）。<br>**[takeaway]** 多轮 TTFT 包含缓存复用；[图 4](https://arxiv.org/pdf/2608.27513v2#page=8) 另测 SGLang 单轮 decode，Kimi-K3、TP8、B256、256 入 64 出，整模 TPOT 较 FP32 降 7.3%。 |
 
 ### Lossless & Delta Compression (6)
 
