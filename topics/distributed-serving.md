@@ -129,11 +129,11 @@ Engineering directions organize the research literature by primary mechanism; re
 | Direction | Papers | What to work on |
 |---|---:|---|
 | [Parallelism & Scale-Up](#parallelism--scale-up-29) | 29 | TP/PP/EP/CP、超节点/机架拓扑与扩展效率。 |
-| [Disaggregated Compute Stages](#disaggregated-compute-stages-33) | 33 | P/D、Attention–FFN 与多阶段资源解耦。 |
+| [Disaggregated Compute Stages](#disaggregated-compute-stages-32) | 32 | P/D、Attention–FFN 与多阶段资源解耦。 |
 | [KV Transfer & Communication](#kv-transfer--communication-27) | 27 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
 | [Fleet Scaling & Reliability](#fleet-scaling--reliability-30) | 30 | 实例编排、弹性扩容、故障恢复及 Live Migration。 |
 | [Heterogeneous & Edge Serving](#heterogeneous--edge-serving-27) | 27 | 多种 GPU/NPU、CPU-GPU、边缘及跨设备推理。 |
-| **Total** | **146** | |
+| **Total** | **145** | |
 
 ## 同题对照
 
@@ -165,12 +165,12 @@ Engineering directions organize the research literature by primary mechanism; re
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
 - **Parallelism & Scale-Up** · [如何沿序列切分长上下文并动态调节分片？](#如何沿序列切分长上下文并动态调节分片)（7） · [流水线微批如何减少阶段空泡？](#流水线微批如何减少阶段空泡)（4） · [怎样在线切换并行布局而不做完整重启？](#怎样在线切换并行布局而不做完整重启)（7） · [如何减少张量并行通信或匹配互连？](#如何减少张量并行通信或匹配互连)（6） · [真实部署和组合工作负载改变了哪些并行假设？](#真实部署和组合工作负载改变了哪些并行假设)（5）
-- **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（4） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（5） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（3） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（5） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
+- **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（4） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（5） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（3） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（4） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
 - **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（7） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（5） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（5） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（5） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
 - **Fleet Scaling & Reliability** · [怎样让权重与执行图尽快进入可服务状态？](#怎样让权重与执行图尽快进入可服务状态)（7） · [集群怎样按成本、功耗和资源可用性放置请求？](#集群怎样按成本功耗和资源可用性放置请求)（7） · [如何保存和迁移已提交的请求状态？](#如何保存和迁移已提交的请求状态)（5） · [如何缩短进程恢复与备用实例接管时间？](#如何缩短进程恢复与备用实例接管时间)（4） · [部分 rank 故障后怎样修复通信和并行组？](#部分-rank-故障后怎样修复通信和并行组)（4） · [外部环境状态和策略权重怎样在集群中流动？](#外部环境状态和策略权重怎样在集群中流动)（3）
 - **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（7） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（4） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（3）
 
-## Papers (146)
+## Papers (145)
 
 ### Parallelism & Scale-Up (29)
 
@@ -260,7 +260,7 @@ Whole-engine reports, planner studies and video pipelines are useful references,
 | 2026 | [StreamDiffusionV2: A Streaming System for Dynamic and Interactive Video Generation](https://proceedings.mlsys.org/paper_files/paper/2026/hash/698cfaf72a208aef2e78bcac55b74328-Abstract-Conference.html) | MLSys 2026 | **[problem]** 实时视频扩散先要在截止前出首帧，还要持续输出而不抖动。<br>**[gap]** 离线批量优化无法直接平衡逐帧 deadline 与多卡出帧率。<br>**[approach]** 流式队列混合按 denoise 步及 layer 划分的流水，配合滚动 KV 和逐帧去噪。<br>**[evidence]** [作者稿](https://arxiv.org/html/2511.07399) 的 4×H100、无 TensorRT/量化，14B 设定到 58.28 FPS，增加去噪步后为 31.62 FPS。<br>**[takeaway]** 这是帧率和画质的配置取舍，不是文本 token 吞吐或等质量提速。 |
 | 2026 | [FlashRT: Agent Harness for Guiding Agents to Deploy Real-Time Multimodal Applications](https://arxiv.org/abs/2607.18171) | arXiv 2026 (preprint; CMU InfiniAI Lab; [code](https://github.com/Infini-AI-Lab/FlashRT)) | **[problem]** 多组件实时会话先要输出首帧，串行按整段音频转视频会把首帧卡在完整生成后。<br>**[gap]** 只换底层 kernel 或不拆数据依赖无法让首帧在中间结果就绪时开始。<br>**[approach]** FlashRT 引导 agent 根据数据流构建流式多卡部署，跨 denoise 步组成流水。<br>**[evidence]** [Table 1](https://arxiv.org/html/2607.18171) 的 LiveAvatar，从两 GPU 增至六 GPU 后帧率改善 4.3×；约 70× 首帧改善来自两 GPU 相对串行一 GPU。<br>**[takeaway]** 应分开看流水改写和增加卡数的收益，不当成同设备优化。 |
 
-### Disaggregated Compute Stages (33)
+### Disaggregated Compute Stages (32)
 
 先认清切开的是哪条边：P/D 通常交接已算前缀的 KV，一次交接后可连续生成；attention/expert 分离在每个 MoE 层、每个 decode step 交换激活；音频或图像链可能交接 embedding、token 或 latent。前者要问“搬一次能换多少步”，后两者更怕每步小消息、阶段速率不匹配。多轮对话又改变边界：D 已有历史时，比较“在 D 上算新增后缀，对现有流的干扰”和“送去 P 所增加的排队与状态交接”，不要只比两张卡的峰值算力。
 
@@ -341,15 +341,14 @@ Whole-engine reports, planner studies and video pipelines are useful references,
 
 ##### 编码和生成分别需要多少副本与并发？
 
-**同题辨析** · Cornserve 按组件配副本，ElasticMM 动态分资源，TriInfer 枚举阶段组合。输入图像数或输出音频比例变化会移动瓶颈，至少保留两种混合流量。
+**同题辨析** · Cornserve 按组件配副本，ElasticMM 动态分资源，TriInfer 用历史请求回放比较三种阶段组合。输入图像数或输出音频比例变化会移动瓶颈，至少保留两种混合流量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2025 | [Cornserve: Efficiently Serving Any-to-Any Multimodal Models](https://arxiv.org/abs/2512.14098v1) | arXiv 2025 (preprint) | **[problem]** Any-to-Any 请求按模态走不同算子，整体复制时慢组件限制全部实例的吞吐。<br>**[gap]** HF Transformers 整模型实例不能为低速音频生成器单独扩副本。<br>**[approach]** Cornserve 将可共享的任务映射到独立执行器，按组件吞吐配副本并由 Sidecar 传中间状态。<br>**[evidence]** [正式稿 §4/Fig. 5a](https://arxiv.org/html/2603.12118) 的 16×A100-80GB、ServeGen 20% 音频输出、Qwen2.5-Omni 7B 测得吞吐为 HF 整体部署 3.81×；早期 arXiv 条目新版已改为 Cornfigurator。<br>**[takeaway]** 按输入/输出模态组合比较，不套用后续 Cornfigurator 的 planner 数字。 |
 | 2025 | [ElasticMM: Efficient Multimodal LLMs Serving with Elastic Multimodal Parallelism](https://openreview.net/forum?id=Zd6VyjmN1S) | NeurIPS 2025 | **[problem]** 部分请求要跑高成本视觉编码，静态的纯文本与多模态实例分配会随流量变化失衡。<br>**[gap]** 固定 DistServe 切分不能把多余的设备转给某个短缺阶段。<br>**[approach]** ElasticMM 按模态分队列动态调资源，再独立调节编码、Prefill 与 Decode 的并行度，配合非阻塞编码和多模态 prefix cache。<br>**[evidence]** [§4.2/Fig. 6](https://arxiv.org/html/2507.10069) 的单机 8×A800-80GB、ShareGPT-4o 对 vLLM，Qwen2.5-VL、Llama3.2-Vision 达 SLO 的最大吞吐最高 4.5×、3.2×。<br>**[takeaway]** 实验只覆盖单机，收益并非阶段解耦的单项消融，也没有验证跨节点迁移。 |
-| 2025 | [HydraInfer: Hybrid Disaggregated Scheduling for Multimodal Large Language Model Serving](https://arxiv.org/abs/2505.12658) | arXiv 2025 (preprint) | **[problem]** 图像编码和文本生成混合时，长度与图像负载变化会让固定 E/P/D 比例造成阶段拥塞。<br>**[gap]** 纯 E+P+D 等比例划分无法匹配不同数据的阶段需求。<br>**[approach]** HydraInfer 用双 CUDA stream 和阶段级批处理，并按 trace 选择混合 E/P/D 划分。<br>**[evidence]** [§5.2/Fig. 9](https://arxiv.org/html/2505.12658) 的 4×8 H20 集群上，LLaVA-NeXT-7B 达 90% SLO 的请求率为 vLLM 1.2–2.1×；不是 8×H800。<br>**[takeaway]** 和 TriInfer 正式稿先按版本核对，不把同源结果叠作两份独立实证。 |
 | 2026 | [Symbiotic MLLM Serving: Dynamically Balancing Parallelism Across GPUs and Resources Within GPUs](https://doi.org/10.1109/ISCA66397.2026.00173) | ISCA 2026 | **[problem]** 混合高低分辨率请求时，编码器计算随图像尺寸变化而 Decode 更看显存与带宽。<br>**[gap]** 预先固定编码器 TP/DP 或 GPU 划分会错过同卡互补及跨卡扩展机会。<br>**[approach]** Resonator 用 Performance Atlas 按批选择编码器并行度，并在卡内切换 SM 分区或流共享。<br>**[evidence]** [§VI/Fig. 15](https://eprints.whiterose.ac.uk/id/eprint/247428/1/isca2026_resonator.pdf) 的 4×A100 Resonator 对 6×A100 EPD-Serve，Kimi-VL-16B 平均 TTFT 改善最高 2.31×；Fig. 13 另在 8×A100 比较动态与固定策略。<br>**[takeaway]** 不同卡数的 EPD 对照反映资源效率而非等预算机制消融；要看策略贡献优先读同平台图。 |
-| 2026 | [TriInfer: Hybrid EPD Disaggregation for Efficient Multimodal Large Language Model Inference](https://openreview.net/forum?id=nNovi8fvGN) | MLSys 2026 | **[problem]** Encode、Prefill 与 Decode 对算力和 KV 的需求不同，逐阶段固定划分在动态模态负载下易失衡。<br>**[gap]** 一律共置或按 E+P+D 平分无法适配图像比重和长输出变化。<br>**[approach]** TriInfer 枚举兼容的 E/P/D/EP/ED 角色，用 profile 和流量配比决定每类实例数，再按阶段合批。<br>**[evidence]** [MLSys 正式稿 §5.2/Fig. 9](https://proceedings.mlsys.org/paper_files/paper/2026/file/f068c65585985c25c17f221390774ec7-Paper-Conference.pdf) 的 H20 集群上，LLaVA-NeXT-7B 的 90% SLO 请求率为 vLLM 1.2–2.1×。<br>**[takeaway]** 该图的结果与同作者 HydraInfer 预印本重叠，保留版本入口但不重复计作独立验证。 |
+| 2026 | [TriInfer: Hybrid EPD Disaggregation for Efficient Multimodal Large Language Model Inference](https://openreview.net/forum?id=nNovi8fvGN) | [MLSys 2026](https://proceedings.mlsys.org/paper_files/paper/2026/hash/f068c65585985c25c17f221390774ec7-Abstract-Conference.html) · [HydraInfer 预印本（2025，arXiv:2505.12658v2）](https://arxiv.org/html/2505.12658v2) | **[problem]** 图像分辨率、输入与输出长度变化时，瓶颈会在编码、预填充和解码之间转移。<br>**[gap]** 三阶段共置会相互干扰，平分实例又会让一段排队、另一段闲置。<br>**[approach]** TriInfer 用历史请求和阶段吞吐估算实例配比，回放比较 EP+D、ED+P、E+P+D，实例内按阶段合批并用双 CUDA 流重叠视觉与语言计算。<br>**[evidence]** [正式稿图 9–10](https://proceedings.mlsys.org/paper_files/paper/2026/file/f068c65585985c25c17f221390774ec7-Paper-Conference.pdf#page=9) 在 4×8 H20、LLaVA-NeXT-7B 上，90% SLO 达标时的每卡请求率为 vLLM 0.11.0（eager）的 1.2–2.1×；在 TextCaps 上改为三阶段均分、再关闭阶段调度，goodput 依次为 3.9→2.6→2.2 req/s。<br>**[takeaway]** 两稿共享这组结果；第一步没固定实例配比，不能单独归因于阶段组合，第二步只测了均分下的调度收益。 |
 
 ##### 如何表达多模态阶段图并传递中间结果？
 
