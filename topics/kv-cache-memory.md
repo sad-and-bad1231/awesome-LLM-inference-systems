@@ -144,8 +144,8 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 | [Sparse KV Retrieval](#sparse-kv-retrieval-20) | 20 | [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
 | [Offloading & Tiered Storage](#offloading--tiered-storage-30) | 30 | [O1](#o1-restore-reusable-state-on-the-first-token-path) · [O2](#o2-feed-live-decode-history-or-move-attention-near-storage) · [O3](#o3-retain-idle-state-without-stalls-or-wear) |
 | [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-18) | 18 | [D1](#d1-reuse-state-across-replicas-and-model-variants) · [D2](#d2-place-and-move-state-for-an-active-request) |
-| [Paging & Cache Allocation](#paging--cache-allocation-7) | 7 | [A1](#a1-map-physical-pages-without-blocking-growth) · [A2](#a2-fit-other-data-and-stage-device-reads) |
-| **Total** | **180** | |
+| [Paging & Cache Allocation](#paging--cache-allocation-6) | 6 | [A1](#a1-map-physical-pages-without-blocking-growth) · [A2](#a2-share-hbm-between-model-parameters-and-active-kv) |
+| **Total** | **179** | |
 
 ## 同题对照
 
@@ -180,9 +180,9 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 - **Sparse KV Retrieval** · [如何以近似索引缩小检索范围？](#如何以近似索引缩小检索范围)（5） · [如何按几何界、页和语义段限制候选？](#如何按几何界页和语义段限制候选)（4） · [如何提前发现并调度下一步要读的历史？](#如何提前发现并调度下一步要读的历史)（3） · [稀疏检索与分层存储如何共享接口？](#稀疏检索与分层存储如何共享接口)（4） · [如何把零碎召回变成连续传输并隐藏等待？](#如何把零碎召回变成连续传输并隐藏等待)（3） · [只做稀疏预填充能省多少工作？](#只做稀疏预填充能省多少工作)（1）
 - **Offloading & Tiered Storage** · [读压缩表示、恢复中间态还是直接重算？](#读压缩表示恢复中间态还是直接重算)（5） · [如何调度 SSD 和多层读回以赶上首 token？](#如何调度-ssd-和多层读回以赶上首-token)（6） · [哪些页应先取以及猜错怎么办？](#哪些页应先取以及猜错怎么办)（5） · [能否把部分 attention 移到数据旁？](#能否把部分-attention-移到数据旁)（3） · [如何组织设备直读、复用和流水缓冲？](#如何组织设备直读复用和流水缓冲)（4） · [超压时如何限制活跃集合与批量？](#超压时如何限制活跃集合与批量)（3） · [等待工具期间何时逐出或预取？](#等待工具期间何时逐出或预取)（2） · [如何分开管理完整历史与循环检查点？](#如何分开管理完整历史与循环检查点)（2）
 - **Distributed KV Sharing & Transfer** · [跨副本如何定位状态并避免重复生产？](#跨副本如何定位状态并避免重复生产)（3） · [权重不同的模型凭什么共享历史？](#权重不同的模型凭什么共享历史)（3） · [链路上压多少才抵消编解码？](#链路上压多少才抵消编解码)（4） · [远端容量如何参与本次推理？](#远端容量如何参与本次推理)（5） · [首批数据该按块、热度还是层先发？](#首批数据该按块热度还是层先发)（3）
-- **Paging & Cache Allocation** · [怎样隔离异构页、地址映射与动态增长？](#怎样隔离异构页地址映射与动态增长)（5） · [KV 之外的数据如何与设备读缓冲共用容量？](#kv-之外的数据如何与设备读缓冲共用容量)（2）
+- **Paging & Cache Allocation** · [怎样隔离异构页、地址映射与动态增长？](#怎样隔离异构页地址映射与动态增长)（4） · [权重与 KV 争用 HBM 时，哪些页值得让出？](#权重与-kv-争用-hbm-时哪些页值得让出)（2）
 
-## Papers (180)
+## Papers (179)
 
 ### Prefix & Session Reuse (45)
 
@@ -717,7 +717,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 | 2026 | [SmartGen: Seamless Disaggregated LLM Inference with Selective KV Cache Transfer](https://arxiv.org/abs/2607.28150) | arXiv 2026 (preprint) | **[problem]** 带稀疏 attention 的 prefill-to-decode 切换会被整段 KV 传输卡住，用户表现为等第二个 token。<br>**[gap]** 只传少量历史会在后续生成被重新选中时缺块，不能等击中再无策略补救。<br>**[approach]** 先送选中的热块，decode 的按需补取与已有数据加载并行；利用剩余带宽逐步把余下块也送至 decode 端，不是永久只传那一小组 KV。<br>**[evidence]** §5.2 Fig. 10 中 GovReport 的 TTST 相对完整传 KV 最多改善 4.3×；Fig. 13 单看“只传部分”这一消融，Qwen3-14B/MultiFieldQA 的 L20 实例 TTST 改善 3.0×，代价是后续 TBT 增至 1.5×。<br>**[takeaway]** §5.3 Fig. 14 的 Qwen3-14B/MultiFieldQA：投机传输比例设为 20% 时约 5 轮转完，但早期 TBT 最多上升 1.4×；5% 约需 20 轮，TTST 与后续等待要分列。 [全文](https://arxiv.org/pdf/2607.28150) |
 | 2026 | [ReKV: Overlapping Quantized KV Transfer and Suffix Recomputation](https://arxiv.org/abs/2611.08770) | arXiv 2026 | **[problem]** 跨 P/D 交接完整 prompt 的各层 KV 时，传整栈受网速限制，重新执行整栈又浪费算力；应在哪一层切开？<br>**[gap]** 只做低 bit 减少线上字节，或者只重算后缀，都把没有利用的资源留在关键路径外。<br>**[approach]** 按**模型层**而不是 token 切分：先发全 prompt 的 BF16 边界 hidden state，接收端据此重算上层，同时接收、解量化下层 KV，两支均完成才可用完整缓存。<br>**[evidence]** §2–4 的双 H100、Qwen2.5-7B、8K 合成权重与状态台架：完整 BF16 传 448 MiB；15 个下层 Q8 加边界为 179.75 MiB，交接中位数从 227.09 降至 96.11 ms。<br>**[takeaway]** 此处不是真实请求端到端；另测真实权重的 BF16 只返回首个 greedy token，没有用已收到的下层 KV 继续生成，且 Q4 在 7B/8K 的独立质量试验未过门槛。 [全文](https://arxiv.org/pdf/2611.08770) |
 
-### Paging & Cache Allocation (7)
+### Paging & Cache Allocation (6)
 
 #### A1 Map physical pages without blocking growth
 
@@ -725,7 +725,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 ##### 怎样隔离异构页、地址映射与动态增长？
 
-**同题辨析** · vTensor 保持虚拟连续，DiffKV 对变化后的数据压实，Jenga 处理异质页，ELORA 协调适配器。区分空闲总量、可分配块和转换时停顿。
+**同题辨析** · vTensor 和 ConServe 关心地址连续与扩容，DiffKV 压实变长条目，Jenga 适配异质页。分开看空闲总量、可分配块和重映射停顿。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -733,20 +733,19 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 | 2025 | [DiffKV: Differentiated Memory Management for Large Language Models with Parallel KV Compaction](https://doi.org/10.1145/3731569.3764810) | SOSP 2025 | **[problem]** 跨 token、头和层的重要性不同，统一缓存格式浪费精度或内存。<br>**[gap]** 可变 bit/token 若没有紧凑的管理，会因碎片、分配与重排吃掉收益。<br>**[approach]** 多粒度裁剪/量化后用 GPU 并行 compaction 把活跃条目紧密组织，配套 attention 读取。<br>**[evidence]** Fig. 17 用 1,000 个 MATH 请求、QwQ-32B 输出上限 16K，吞吐相对 vLLM 为 5.4×，KIVI 为 3.4×；Table 3 另测 MATH 分数，DiffKV 与 FP16 同为 90.6，缓存用量为 FP16 的 26.8%。<br>**[takeaway]** 5.4× 包括准入更大 batch；Fig. 14 的逐步开销才隔离 allocator：所测 GPU compaction 在 prompt 阶段占总步时不足 0.2%、生成不足 0.9%，两者不是同一个分母。 [全文](https://arxiv.org/pdf/2412.03131) |
 | 2025 | [Jenga: Effective Memory Management for Serving LLM with Heterogeneity](https://doi.org/10.1145/3731569.3764823) | SOSP 2025 | **[problem]** 不同层、头与模型需要保留的 token 数量不均时，齐整 block 组仍可浪费大量 HBM。<br>**[gap]** 仅统一缩小 block 无法适应不同层增长速度，固定分配也浪费可重用的映射。<br>**[approach]** 用分组和可重配置内存映射使块大小适配异质依赖，并保留常用 decode 路径。<br>**[evidence]** §7 Figs. 13–16：对所测 vLLM，H100 吞吐平均/最高为 1.80×/4.92×，L4 为 1.69×/3.29×；在混合滑窗的 Ministral traces 上，过期窗口 KV 等浪费从 38.2% 降到 0.04%。<br>**[takeaway]** 普通 Llama 吞吐与基线接近；Llama Vision 高负载时容纳更大 batch 虽可降 TTFT，却让 TPOT 更高。要判断是不是分配器改善，先锁相同步内并发再比。 [全文](https://arxiv.org/pdf/2503.18292) |
 | 2026 | [ConServe: Contiguity-Preserving Memory Management for Multi-Turn LLM Serving](https://doi.org/10.1109/ISCA66397.2026.00075) | ISCA 2026 | [full-text pending] [IEEE 摘要](https://ieeexplore.ieee.org/document/11617719/)和[作者列表](https://libingyao.github.io/publications/)可核对 ISCA 的 ConServe（不是同名的 ICML 在线/离线共服论文）：每会话保留连续虚拟地址，按需映射物理页，延迟重映射扩容；不要求物理页连续。正式方法、图表与负载对照仍待核，不引倍率。<br>**待核问题** 虚拟地址连续后扩容仍需多少重映射与页表同步？固定请求增长轨迹，同分页基线比较 p99 停顿。 |
-| 2026 | [ELORA: Efficient LoRA and KV Cache Management for Multi-LoRA LLM Serving](https://2026.hpca-conf.org/details/hpca-2026-main-conference/13/ELORA-Efficient-LoRA-and-KV-Cache-Management-for-Multi-LoRA-LLM-Serving) | HPCA 2026 | **[problem]** 多 LoRA 服务中 adapter 与历史 KV 争相驻留，频繁 swap 影响首响应和生成。<br>**[gap]** 分开的固定池要么闲置要么逐出高价值内容，错误的 adapter 绑定也会使旧缓存无效。<br>**[approach]** 联合规划 LoRA 和 KV 的空间、迁移与复用，使调度能看到两类真实驻留成本。<br>**[evidence]** §VIII Fig. 11 在 1/4/8×H800、20/50/100 个 LoRA 的多类负载中，相对 vLLM 平均 TTFT/TPOT 降 45.7%/37.8%、峰值负载升 78.9%；相对 S-LoRA 则分别是 43.3%/31.4% 和 49.9%。<br>**[takeaway]** §VIII 将 TPOT 的一部分改善归于较少的前缀重算不再堵住其他请求的 decode；不是算子变快，也不是任意 adapter 可以读相同前缀的 KV。 [全文](https://www.cse.ust.hk/~weiwa/papers/elora-hpca26.pdf) |
 
-#### A2 Fit other data and stage device reads
+#### A2 Share HBM between model parameters and active KV
 
-共享空间的参数、租户与活跃 KV 竞争 HBM；设备内 HBM→L2 预取则是访问路径优化。
+这里改变的是可分给 KV 的显存。若页数没变，只是内核提前把下一块搬到 L2，见[算子专题的 decode 访存](kernels-compilers.md#短-query-如何分摊-tile-并控制归并代价)。
 
-##### KV 之外的数据如何与设备读缓冲共用容量？
+##### 权重与 KV 争用 HBM 时，哪些页值得让出？
 
-**同题辨析** · Oneiros 用只读权重页换容量，需要补回参数。L2 预取利用计算空隙，要求下一块地址已知。二者都要量提前搬运挤掉的有效数据。
+**同题辨析** · Oneiros 可借出稍后才用的权重页，前提是能赶在该层执行前补回。ELORA 则要保住依赖链：即使命中了历史 KV，对应 LoRA 不在也得等。固定 HBM 预算，比较少做的 prefill 与权重回迁造成的停顿。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2025 | [Oneiros: KV Cache Optimization through Parameter Remapping for Multi-tenant LLM Serving](https://doi.org/10.1145/3772052.3772215) | SoCC 2025 | **[problem]** 多租户时热模型 KV 缺 HBM，而不活跃模型的参数仍占设备空间。<br>**[gap]** CPU KV swap 又读又写且插入同步，增长的历史会加重双向搬运。<br>**[approach]** 回收只读权重页作 KV，待模型需要时从主存单向补回，并重叠参数传输与执行。<br>**[evidence]** §7.2 Fig. 8 以分时共享的两种模型组合重放 Alpaca/ShareGPT，相对 vLLM 的 P99 TBT 平均分别降 54.4%/44.8%，吞吐升 39.9%/45.3%；82.5% 的尾延迟下降属于 Fig. 9 的不均匀到达率实验。<br>**[takeaway]** 回收的是可从主存恢复的只读权重，不是其他租户有效的历史 KV；复测要允许租户重新变热，并区分时间复用与同时运行的空间隔离。 [全文](https://arxiv.org/pdf/2507.11507) |
-| 2026 | [Accelerating LLM Inference Throughput via Asynchronous KV Cache Prefetching](https://doi.org/10.1609/aaai.v40i25.39224) | AAAI 2026 (full paper) | **[problem]** 某些 decode attention 形状的 HBM 读取暴露等待，已有 kernel 优化也不能隐藏全部。<br>**[gap]** 朴素提前读会争同一带宽，GQA 头共享已减少一部分可重叠空间。<br>**[approach]** 以异步 L2 预取将下一块 K/V 放到本轮计算空隙，并调度分块与聚合。<br>**[evidence]** Fig. 3 在 H20、vLLM 0.7.1、固定生成 2048 tokens、batch 16–128：Qwen2.5-7B 对 XFormers 最高提升 41%，同一模型对 FA3 却慢 2–5%；Llama2-7B、Llama3-8B、Qwen2.5-14B 对 FA3 的峰值分别升 110%、15%、7%。<br>**[takeaway]** L2 命中不是跨层 offload 命中，先按头比与 batch 判断是否值得预取。 [全文](https://arxiv.org/pdf/2504.06319) |
+| 2025 | [Oneiros: KV Cache Optimization through Parameter Remapping for Multi-tenant LLM Serving](https://doi.org/10.1145/3772052.3772215) | SoCC 2025 | **[problem]** 多租户推理遇到 KV 峰值时，稍后才会用到的权重仍占着显存。<br>**[gap]** 把活跃 KV 换到 CPU 再读回需要双向传输，丢弃则要重算。<br>**[approach]** Oneiros 把部分只读参数页改作 KV，按每层传输和可重叠计算时间限制借出层数，执行前从主存单向补回。<br>**[evidence]** GH200、vLLM 0.7.3，图 8 分时共享两组模型，Alpaca/ShareGPT 上对 vLLM 的 P99 TBT 平均降 54.4%/44.8%，吞吐增 39.9%/45.3%；82.5% 属于图 9 的不均匀到达实验。<br>**[takeaway]** 图 17 的 OPT-13B、Alpaca、1 req/s 下激进借页降低尾延迟却抬高均值，移植要重测主机到设备带宽。 [全文](https://arxiv.org/pdf/2507.11507v2) |
+| 2026 | [ELORA: Efficient LoRA and KV Cache Management for Multi-LoRA LLM Serving](https://2026.hpca-conf.org/details/hpca-2026-main-conference/13/ELORA-Efficient-LoRA-and-KV-Cache-Management-for-Multi-LoRA-LLM-Serving) | HPCA 2026 | **[problem]** 多 LoRA 服务中，显存若只留下历史 KV 却换走了对应适配器，请求仍要等权重。<br>**[gap]** 固定分池不能互借容量；论文中的 S-LoRA 虽有统一池，却不复用历史 KV。<br>**[approach]** ELORA 把 LoRA 和依赖它的前缀块组织成树，按收益选对象，从叶子换出、从根换入。<br>**[evidence]** §VIII 图 11，1/4/8×H800、20/50/100 个 LoRA，相对 vLLM 和 S-LoRA，TTFT 平均降 45.7%/43.3%，TPOT 降 37.8%/31.4%，平均 TTFT 低于 500 ms 时的最大 QPS 增 78.9%/49.9%。<br>**[takeaway]** 减少前缀重算也能缓解同批 decode 被阻塞，TPOT 下降不等于 attention 内核加速。 [全文](https://www.cse.ust.hk/~weiwa/papers/elora-hpca26.pdf) |
 
 **Adjacent visual state:** [VLMCache](../reviews/KV_RUNTIME_EVIDENCE_FOLLOWUP_20261209.md#publication-and-scope) describes composite visual embeddings and LLM background KV in the paper. The checked public Qwen path confirms visual-embedding reuse, not the paper’s full prefix injection; this is distinct from text APC.
 

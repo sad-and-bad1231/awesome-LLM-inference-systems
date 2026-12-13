@@ -8,8 +8,8 @@ The research inventory contains **976 source-curated papers across 44 engineerin
 
 | Mechanism | Canonical entries | Sub-groups | Start with this question |
 |---|---:|---:|---|
-| [Kernels & Compilers](kernels-compilers.md) | 137 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
-| [KV Cache & Context Memory](kv-cache-memory.md) | 180 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
+| [Kernels & Compilers](kernels-compilers.md) | 138 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
+| [KV Cache & Context Memory](kv-cache-memory.md) | 179 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
 | [Decoding Acceleration](decoding-acceleration.md) | 104 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
 | [Quantization & Compression](quantization-compression.md) | 53 | 6 | Does a smaller format reduce bytes, or also change arithmetic? [Diagnose the execution path](quantization-compression.md#quantization-diagnosis). |
 | [MoE & Sparse Execution](moe-sparse-execution.md) | 91 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Diagnose a slow MoE layer](moe-sparse-execution.md#diagnose-a-slow-moe-layer). |

@@ -127,13 +127,13 @@ Six directions organize the full bibliography; use the short reading routes belo
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Attention & Sparse Kernels](#attention--sparse-kernels-36) | 36 | Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。 |
+| [Attention & Sparse Kernels](#attention--sparse-kernels-37) | 37 | Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。 |
 | [GEMM & Low-Bit Kernels](#gemm--low-bit-kernels-12) | 12 | 矩阵计算、量化 GEMM 和硬件原生低比特执行。 |
 | [Kernel DSL & Compilers](#kernel-dsl--compilers-20) | 20 | Triton/TileLang 等编程模型、IR、Layout 与代码生成。 |
 | [Fusion, Pipelines & Megakernels](#fusion-pipelines--megakernels-24) | 24 | 减少 Launch/中间物化，优化跨算子流水与动态执行。 |
 | [Communication, Memory & I/O](#communication-memory--io-19) | 19 | 数据搬运、跨卡通信、设备内存层级和异构执行。 |
 | [Kernel Automation & Tools](#kernel-automation--tools-26) | 26 | 自动搜索/调优、Profiling、Correctness 和诊断。 |
-| **Total** | **137** | |
+| **Total** | **138** | |
 
 ## Research literature — core reading routes
 
@@ -141,8 +141,8 @@ The most useful papers explain an execution principle or offer an inspectable im
 
 | Route | Read in order | What to learn |
 |---|---|---|
-| **Exact attention** | [Foundations](#foundations): FlashAttention → FA2 → FA3 → [FA4 and LeanAttention](#attention--sparse-kernels-36) → FlashInfer | I/O-aware tiling and online softmax; sequence/work partition, async execution and hardware asymmetry; serving-specific decode and metadata. |
-| **Attention variants** | [Foundations](#foundations): MQA/GQA → [Attention & Sparse Kernels](#attention--sparse-kernels-36): FlashDecoding++, Hydragen, FlexAttention, IndexCache, POD-Attention | Sharing, split/reduction, prefix reuse, programmable masking and mixed P/D overlap. Architecture background: [DeepSeek-V2 MLA](https://arxiv.org/abs/2405.04434), [GDN](https://arxiv.org/abs/2412.06464), [Kimi Linear / KDA](https://arxiv.org/abs/2510.26692); see [recurrent implementations](attention-fusion-map.md#shared-libraries-and-programming-models). |
+| **Exact attention** | [Foundations](#foundations): FlashAttention → FA2 → FA3 → [FA4 and LeanAttention](#attention--sparse-kernels-37) → FlashInfer | I/O-aware tiling and online softmax; sequence/work partition, async execution and hardware asymmetry; serving-specific decode and metadata. |
+| **Attention variants** | [Foundations](#foundations): MQA/GQA → [Attention & Sparse Kernels](#attention--sparse-kernels-37): FlashDecoding++, Hydragen, FlexAttention, IndexCache, POD-Attention | Sharing, split/reduction, prefix reuse, programmable masking and mixed P/D overlap. Architecture background: [DeepSeek-V2 MLA](https://arxiv.org/abs/2405.04434), [GDN](https://arxiv.org/abs/2412.06464), [Kimi Linear / KDA](https://arxiv.org/abs/2510.26692); see [recurrent implementations](attention-fusion-map.md#shared-libraries-and-programming-models). |
 | **GEMM / low precision** | [MARLIN, LiquidGEMM, CodeGEMM](#gemm--low-bit-kernels-12) → DeepGEMM / CATLASS source | Small-M memory traffic, weight packing, dequantization and matrix-unit utilization; distinguish peak arithmetic from achieved layer latency. |
 | **DSL / compiler** | [TVM → Ansor → TensorIR → ThunderKittens → TileLang](#kernel-dsl--compilers-20) | Tensorization, scheduling/search, tile abstractions and compiler-managed layout/pipelines. Implement one GEMM/attention kernel from the examples before comparing frameworks. |
 | **Fusion / megakernels** | [Foundations](#foundations): NanoFlow → [LightSeq, MPK, XY-Serve, FlashFuser, MegaOps, SubGPU](#fusion-pipelines--megakernels-24) | Operation-level overlap, persistent execution, dynamic-shape handling and finer dependency scheduling. Not every method needs one launch or one persistent kernel. |
@@ -181,18 +181,18 @@ Architecture background and engineering artifacts above are reading references, 
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Attention & Sparse Kernels** · [短 query 如何分摊 tile 并控制归并代价？](#短-query-如何分摊-tile-并控制归并代价)（4） · [共享前缀、树和私有后缀怎样分开算？](#共享前缀树和私有后缀怎样分开算)（4） · [不同阶段或长度的任务怎样填满同一批？](#不同阶段或长度的任务怎样填满同一批)（2） · [如何组织索引和稀疏块以减少不规则访问？](#如何组织索引和稀疏块以减少不规则访问)（5） · [能否少做打分或复用旧选择？](#能否少做打分或复用旧选择)（5） · [找第 K 个阈值需要读完所有分数吗？](#找第-k-个阈值需要读完所有分数吗)（3） · [如何把不同 mask 和稀疏结构降成高效内核？](#如何把不同-mask-和稀疏结构降成高效内核)（6） · [低位 attention 怎样兼顾尺度、布局和累加误差？](#低位-attention-怎样兼顾尺度布局和累加误差)（7）
+- **Attention & Sparse Kernels** · [短 query 如何分摊 tile 并控制归并代价？](#短-query-如何分摊-tile-并控制归并代价)（5） · [共享前缀、树和私有后缀怎样分开算？](#共享前缀树和私有后缀怎样分开算)（4） · [不同阶段或长度的任务怎样填满同一批？](#不同阶段或长度的任务怎样填满同一批)（2） · [如何组织索引和稀疏块以减少不规则访问？](#如何组织索引和稀疏块以减少不规则访问)（5） · [能否少做打分或复用旧选择？](#能否少做打分或复用旧选择)（5） · [找第 K 个阈值需要读完所有分数吗？](#找第-k-个阈值需要读完所有分数吗)（3） · [如何把不同 mask 和稀疏结构降成高效内核？](#如何把不同-mask-和稀疏结构降成高效内核)（6） · [低位 attention 怎样兼顾尺度、布局和累加误差？](#低位-attention-怎样兼顾尺度布局和累加误差)（7）
 - **GEMM & Low-Bit Kernels** · [矩阵形状改变后怎样选量化 GEMM 与流水？](#矩阵形状改变后怎样选量化-gemm-与流水)（5） · [非均匀码本能否绕开逐元素解码？](#非均匀码本能否绕开逐元素解码)（5） · [整数和稀疏权重路径分别受什么执行限制？](#整数和稀疏权重路径分别受什么执行限制)（2）
 - **Kernel DSL & Compilers** · [编译器该搜索调度、布局还是等价计算图？](#编译器该搜索调度布局还是等价计算图)（7） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
 - **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（5） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（3） · [动态图、形状变化与共驻任务怎样避免反复启动？](#动态图形状变化与共驻任务怎样避免反复启动)（5）
 - **Communication, Memory & I/O** · [跨设备 tile 何时就绪并允许下游开算？](#跨设备-tile-何时就绪并允许下游开算)（7） · [如何减少访存、页映射与 I/O 控制开销？](#如何减少访存页映射与-io-控制开销)（5） · [如何在受限设备间划分计算和数据？](#如何在受限设备间划分计算和数据)（4） · [循环状态何时写回、缓存或重放？](#循环状态何时写回缓存或重放)（3）
 - **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存、数值与批不变性各需什么检查？](#访存数值与批不变性各需什么检查)（4） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（5） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（5） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（4）
 
-## Papers (137)
+## Papers (138)
 
 Performance and quality figures below are author-reported unless a linked review explicitly documents an independent reproduction. The 21 reading groups organize unchanged canonical entries by the physical cost or engineering constraint they address. Five-line entries follow the [seven-question full-text review](../CURATION.md#seven-question-full-text-review); the remaining one-line entries are catalog summaries, not completed cards. Admission provenance remains in the [review records](../reviews/README.md).
 
-### Attention & Sparse Kernels (36)
+### Attention & Sparse Kernels (37)
 
 Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
@@ -200,12 +200,13 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 短 query 如何分摊 tile 并控制归并代价？
 
-**同题辨析** · FlashDecoding++ 缩短同步等待，LeanAttention 处理末波不均，FA4 的 B200 前向实验还改变了硬件流水。先分清空闲发生在块之间还是块内部。
+**同题辨析** · FlashDecoding++ 减少归并同步，LeanAttention 减少末波空闲，异步 KV 预取则试图隐藏块内等待读数的时间。先看空闲 SM 和访存停顿，再选拆分或预取；FA4 的 B200 前向结果另看。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2024 | [FlashDecoding++: Faster Large Language Model Inference with Asynchronization, Flat GEMM Optimization, and Heuristics](https://proceedings.mlsys.org/paper_files/paper/2024/hash/5321b1dabcd2be188d796c21b733e8c7-Abstract-Conference.html) | MLSys 2024 | **[problem]** 短 query 的 decode 同时受 split attention 同步、细长 GEMM 和静态执行路径限制。<br>**[gap]** 只优化 attention 仍可能被 FFN/GEMM 与不同 GPU 的 shape 转折抵消。<br>**[approach]** 共用缩放值让 partial softmax 各自推进，不必每块更新全局最大值；一旦超出安全区间，相关行用同步路径重算，flat GEMM 则单独做双缓冲和形状分流。<br>**[evidence]** flat GEMM 单项最高提升 52%；整套实现相对当时 Hugging Face 的 NVIDIA/AMD 最高 4.86×/4.35×，对论文另列的优化引擎平均 1.37×，不是单项内核给出的收益。<br>**[takeaway]** 旧基线倍数不能代替在当前图执行和模型 shape 上的重测。 [全文](https://proceedings.mlsys.org/paper_files/paper/2024/file/5321b1dabcd2be188d796c21b733e8c7-Paper-Conference.pdf) |
 | 2025 | [LeanAttention: Hardware-Aware Scalable Attention Mechanism for the Decode-Phase of Transformers](https://proceedings.mlsys.org/paper_files/paper/2025/hash/16ec6494e9b5a4138de7238761d715b4-Abstract-Conference.html) | MLSys 2025 | **[problem]** decode 查询短且历史长，按传统块映射给每个 request 的工作不足。<br>**[gap]** FlashDecoding 增加 split，但独立处理长短行仍可能浪费 SM。<br>**[approach]** LeanAttention 将精确 softmax 的分块做跨 SM 执行和归并，并按工作量分配 CTA。<br>**[evidence]** 对 FlashDecoding，A100 上 attention 平均 1.73×，峰值 2.18× 在 56 heads、B=2、256K；H100 平均 1.52×，峰值 2.53× 却在 48 heads、B=6、64K。<br>**[takeaway]** 看最后一波 CTA 剩多少空闲 SM，再决定是否拆 head；短上下文无够多 tile 时，多拆只会增加 partial reduction。 [全文](https://proceedings.mlsys.org/paper_files/paper/2025/file/16ec6494e9b5a4138de7238761d715b4-Paper-Conference.pdf) |
+| 2026 | [Accelerating LLM Inference Throughput via Asynchronous KV Cache Prefetching](https://doi.org/10.1609/aaai.v40i25.39224) | AAAI 2026 (full paper) | **[problem]** 短 query 的分页 decode 中，warp 即使分到足够多的块，也可能卡在下一块 K/V 的 HBM 读取。<br>**[gap]** GQA 已让多个查询头共享 KV，和旧后端相比的预取收益未必能超过 FA3。<br>**[approach]** 算法 1 沿页表找到该 warp 的下一块，在计算当前块时发出 [PTX 异步 L2 预取提示](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#data-movement-and-conversion-instructions-cp-async-bulk-prefetch)，不改变 KV 分配。<br>**[evidence]** 作者稿表 3，单 H20、vLLM 0.7.1、Qwen2.5-7B，B64、4K 输出的内核对 XFormers 为 232.03→107.71 μs；图 3 换成 2048 输出、B16–128，端到端吞吐对 XFormers 最高增 41%、对 FA3 反降 2–5%，而 Llama2-7B、Llama3-8B、Qwen2.5-14B 对 FA3 分别最高增 110%、15%、7%。<br>**[takeaway]** 换基线可能反转结论；另勿套用作者稿按 H100 60 MB 推算的驻留上限，[NVIDIA 标明 H100 为 50 MB](https://docs.nvidia.com/cuda/hopper-tuning-guide/index.html#increased-l2-capacity)，实验卡是 H20。 [全文](https://arxiv.org/pdf/2504.06319v2) |
 | 2026 | [FlashAttention-4: Algorithm and Kernel Pipelining Co-Design for Asymmetric Hardware Scaling](https://proceedings.mlsys.org/paper_files/paper/2026/hash/ae8b0b5838ba510daff1198474e7b984-Abstract-Conference.html) | MLSys 2026 | **[problem]** Blackwell 矩阵算力提升快于共享存储和指数单元，attention 的瓶颈会从 MMA 移到 softmax 和片上搬运。<br>**[gap]** 照搬 Hopper 的流水不仅不平衡，旧 MMA 路径也不能直接覆盖 B200。<br>**[approach]** FA4 利用全异步 MMA 与 TMEM 分阶段传递，降低重复 softmax rescale，并用软件指数与独立校正分工填平流水。<br>**[evidence]** B200 上 head 128 的 FP16/BF16 attention 前向，作者报告相对 cuDNN 9.13.0 快 1.1–1.3×、相对 Triton 快 2.1–2.7×（[正文图 4](https://proceedings.mlsys.org/paper_files/paper/2026/file/ae8b0b5838ba510daff1198474e7b984-Paper-Conference.pdf#page=10)）。<br>**[takeaway]** 这是 Blackwell 的前向算子扫描，不是分页 decode 或另一套 Hopper H512 实现；移植先测算力、指数与搬运的相对速率。 |
 | 2026 | [Reorienting the Vector Axis: Restructuring FlashAttention for Long-Vector Processors](https://arxiv.org/abs/2610.29489) | arXiv 2026 (preprint; Oct 22 announcement) | **[problem]** 长向量处理器沿用 GPU 式 FlashAttention tile 时，head dimension 与向量长度错配。<br>**[gap]** 单纯放大 tile 增加寄存器压力和 spill。<br>**[approach]** 重排向量轴和操作数布局，将目标放在高列利用率与避免 spill。<br>**[evidence]** 文中在 RVV 芯片/FPGA 分别测 cycles，并用 QEMU 分析指令；芯片 tuned tile 的 PV region 相对 fused 方案为 2.01×。<br>**[takeaway]** 这是指定 RVV 长向量映射证据，不是通用 GPU benchmark。 [全文](https://arxiv.org/pdf/2610.29489) |
 

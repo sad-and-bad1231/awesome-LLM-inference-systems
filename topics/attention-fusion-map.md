@@ -75,7 +75,7 @@ These names point into existing canonical sections; they do not create new bibli
 | Composable attention programming | FlexAttention, Flashlight, SAS |
 | Adjacent sparse matrix kernels (not token-selective attention) | GeneralSparse, SpInfer |
 
-[Full paper records and sources](kernels-compilers.md#attention--sparse-kernels-36). Start with foundational FA/FA2/FA3 and FlashInfer in the [Kernel foundations](kernels-compilers.md#foundations). GeneralSparse and SpInfer concern SpMM/weight or matrix sparsity; their current placement is an adjacency issue, not evidence of a new attention algorithm. Defer canonical migration until the broader kernel catalog is reviewed.
+[Full paper records and sources](kernels-compilers.md#attention--sparse-kernels-37). Start with foundational FA/FA2/FA3 and FlashInfer in the [Kernel foundations](kernels-compilers.md#foundations). GeneralSparse and SpInfer concern SpMM/weight or matrix sparsity; their current placement is an adjacency issue, not evidence of a new attention algorithm. Defer canonical migration until the broader kernel catalog is reviewed.
 
 ### Fusion and execution-boundary reading paths
 
