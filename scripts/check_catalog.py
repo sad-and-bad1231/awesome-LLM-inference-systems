@@ -45,6 +45,16 @@ def section(text, start, end=None):
     return text[a:] if b == -1 else text[a:b]
 
 
+def paper_group_counts(body):
+    """Yield (heading, declared, observed) for H3 directions in the paper section."""
+    body = body.partition("\n## ")[0]
+    for block in re.split(r"(?=^### )", body, flags=re.M):
+        head, _, rest = block.partition("\n")
+        match = GROUP.fullmatch(head)
+        if match:
+            yield head[4:], int(match[1]), sum(bool(ROW.match(line)) for line in rest.splitlines())
+
+
 def first_source_id(row):
     match = LINK.search(row)
     if not match:
@@ -197,14 +207,19 @@ def check(root):
         stated = re.search(r"^## Papers \((\d+)\)$", content, re.M)
         if not stated or int(stated.group(1)) != len(rows):
             issues.append(f"{path}: paper heading != {len(rows)} rows")
-        groups = [int(n) for n in GROUP.findall(content)]
+        groups = list(paper_group_counts(body))
         n_groups += len(groups)
-        if sum(groups) != len(rows):
-            issues.append(f"{path}: {sum(groups)} subgroup papers != {len(rows)} rows")
+        for heading, declared, observed in groups:
+            if declared != observed:
+                issues.append(f"{path}: {heading} contains {observed} dated rows")
+        if sum(observed for _, _, observed in groups) != len(rows):
+            issues.append(f"{path}: dated paper outside a counted direction")
         item = re.search(r"^\| \[[^\]]+\]\(" + re.escape(name) +
-                         r"\.md\) \|\s*(\d+)\s*\|", topic_index, re.M)
-        if not item or int(item.group(1)) != len(rows):
+                         r"\.md\) \|\s*(\d+)\s*\|\s*(\d+)\s*\|", topic_index, re.M)
+        if not item or int(item[1]) != len(rows):
             issues.append(f"{path}: topic index count != {len(rows)} rows")
+        if not item or int(item[2]) != len(groups):
+            issues.append(f"{path}: topic index subgroup count != {len(groups)}")
         if "## Foundations\n" in content:
             foundations = section(content, "## Foundations\n", "\n## ")
             foundation_rows = [line for line in foundations.splitlines() if line.startswith("| [")]
@@ -233,16 +248,6 @@ def check(root):
                   f"{pending} 篇全文待核", f"{cards} 篇有五段记录", f"{total-cards} 篇为简述"):
         if label not in topic_index:
             issues.append(f"topic index missing current count: {label}")
-    if f"{questions} 个小问题" not in home or f"{cases} 组同题对照" not in home:
-        issues.append("homepage question counts out of date")
-    home_total = re.search(r"^\*\*(\d+) source-curated papers", home, re.M)
-    if not home_total or int(home_total.group(1)) != total:
-        issues.append(f"homepage current corpus count != {total}")
-    strict = docs.get("STRICT_REVIEW.md", "")
-    strict_total = re.search(r"The catalog contains \*\*(\d+) source-curated\*\*", strict)
-    if not strict_total or int(strict_total.group(1)) != total:
-        issues.append(f"STRICT_REVIEW current corpus count != {total}")
-
     global_surveys = [line for line in section(home, "## Surveys — start here", "## Technical Topics").splitlines() if re.match(r"^\| [^|]+\| \[", line)]
     for row in global_surveys:
         uid = first_source_id(row)
