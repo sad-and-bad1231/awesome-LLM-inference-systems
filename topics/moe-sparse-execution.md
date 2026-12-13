@@ -372,9 +372,7 @@ For the same miss, some systems ship weights, some ship activations to the CPU, 
 
 ### Sparse Attention & Conditional Compute (27)
 
-Attention sparsity changes which history participates in QK/AV; FFN sparsity changes which channels or experts execute; token or layer skipping changes how far a token runs through the model. These can change output quality independently of the original MoE router. For the same prompts and precision, report **selection time → work actually eliminated → task quality**, and distinguish fixed-output throughput from natural request completion. An implementation can be exact for a selected set without being equivalent to dense attention.
-
-**怎样区分 27 篇工作。** 前 18 篇围绕 attention 的选块、近似或取页；其余 9 篇的主要对象是 FFN、模型深度或进入上层的 token（Attribution-based Sparse Activation 还可屏蔽整头），不是同一分母的“稀疏率”。优先问：原本会执行的哪项操作不再执行？为此增加了哪些打分、取页或重排？质量约束是什么？
+**先看实际省了什么。** 选历史页、剪 FFN 通道、跳层和删 token 的“稀疏率”分母不同；Attribution-based Sparse Activation 还可屏蔽整头。扣除打分、取页与重排成本后，等长回放看执行效率，自然停止看任务质量与完成时间。选中集合上的计算正确，不代表等价于 dense attention。
 
 | 读者的问题 | 判断标准 | 去哪里 |
 |---|---|---|
@@ -490,27 +488,23 @@ PuzzleMoE 合并权重并让内核直接读取打包后的表示；它不是同�
 
 #### Skip layers while maintaining serving state
 
-vSkipper 把 token 的层计算和 KV 更新拆开；固定形状的执行路径与 projection-only 成本决定 FLOPs 能省成多少时间。
-
 ##### 跳过层以后如何维护服务状态？
 
-**同题辨析** · vSkipper 跳过层内部分工作仍保留 KV 投影。比较真实跳过的计算量、分组填充和后续长程引用的质量。
+**同题辨析** · [vSkipper 算法 1](https://arxiv.org/html/2609.37062#S3.SS1) 的 Project-Only 行不读本层历史，仍写自己的 K/V 供后续 token 使用，并用轻量投影替代 MLP。与下节 TokenGate 不同，省掉一次读并不释放一个缓存位置。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [vSkipper: Translating Dynamic Layer Skipping into LLM Serving Gains](https://arxiv.org/abs/2609.37062) | arXiv 2026-09 (preprint) | **[problem]** token 按层跳过减少 FLOPs，却会把连续批打散，令小 GEMM 和动态 CUDA Graph 开销抵消收益。<br>**[gap]** 原始 FlexiDepth 没给 serving runtime 稳定的形状，轻载时即使跳层也可能仍要流过同样的权重。<br>**[approach]** 用 token 分组、固定形状图和保留 KV 的 projection-only 路径接入 SGLang，按可节约的工作量决定是否启用。<br>**[evidence]** [§4.2 Table 2](https://arxiv.org/pdf/2609.37062) 的单 A100、GSM8K、到达率 0.95×Q*，按对照自然长度逐请求重放生成 token，六组配对 mean E2E 低 36.8%，但同一注入窗的整批 makespan 仅低 1.4%；CoQA 饱和吞吐没有确定改善。<br>**[takeaway]** 需要已训练的跳层 checkpoint，且最大延迟收益含排队；应同时报告负载、生成长度、质量和实际执行路径。 |
+| 2026 | [vSkipper: Translating Dynamic Layer Skipping into LLM Serving Gains](https://arxiv.org/abs/2609.37062) | arXiv 2026-09 (preprint) | **[problem]** token 按层跳过减少 FLOPs，却会把连续批打散，令小 GEMM 和动态 CUDA Graph 开销抵消收益。<br>**[gap]** 原始 FlexiDepth 没给 serving runtime 稳定的形状，轻载时即使跳层也可能仍要流过同样的权重。<br>**[approach]** 用 token 分组、固定形状图和保留 KV 的 projection-only 路径接入 SGLang，按可节约的工作量决定是否启用。<br>**[evidence]** [表 2、4](https://arxiv.org/html/2609.37062#S4.T2) 在单 A100、GSM8K、0.95×Q* 下用 `ignore_eos` 逐请求固定输出长度而非内容，六组配对的平均 E2E 低 36.8%，整批完工时间仅短 1.4%；CoQA 的饱和吞吐无明确改善。<br>**[takeaway]** [附录 G 表 11](https://arxiv.org/html/2609.37062#A7.T11) 同负载改为自然停止，基座 + SGLang 换成 FlexiDepth + vSkipper 后，平均输出 116→330 token，平均 E2E 22.4→38.2 s；这是单次整栈对照，不能归因于运行时退化。 |
 
 #### Prune tokens before the upper layers
 
-二者都缩短后续序列，但 TokenGate 在文本模型中途裁剪，SieveServe 在视觉 token 进入 LLM 之前决定是否裁剪；检查两者实际减少的 KV 层和输入信息。
-
 ##### 哪些 token 不再需要进入高层？
 
-**同题辨析** · TokenGate 在中间层学习门控，SieveServe 在进入模型前裁剪视觉输入。前者已付低层代价，后者更早丢信息，比较时需给分层 token 数。
+**同题辨析** · [TokenGate 实验](https://arxiv.org/html/2610.26754#A3) 关闭了事后裁剪低层 KV 的选项，只有门控之后的层缩短序列；SieveServe 在 ViT 之后、LLM prefill 之前裁剪，各 LLM 层共享同一长度。比较缓存占用要逐层数 KV 项，不能直接比删减率。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [TokenGate: Adapting LLMs for Fast and Memory-Efficient Prefill with Learned Token Pruning](https://arxiv.org/abs/2610.26754) | arXiv 2026 (preprint) | **[problem]** 长上下文中部分输入 token 在高层继续消耗 Attention、FFN 和 KV，即使对任务贡献有限。<br>**[gap]** 推理时用固定阈值或训练无关的重要性筛选，可能在不同任务和模型中误删关键输入。<br>**[approach]** 训练带 LoRA 的中间层门控，并用 token-gated attention 让重要性得到梯度；推理在上层停止被删 token 的计算和 KV 建立。<br>**[evidence]** Qwen3-1.7B 在 16K 的 NIAH 上相对任务微调的全上下文对照，表 3 的 TTFT 提速 11.3×；其 32K–128K 外推是独立实验（[§5 与附录表 3](https://arxiv.org/html/2610.26754)）。<br>**[takeaway]** 是训练过的 token-level 剪枝，不是给已有 checkpoint 换内核；单请求和 NIAH 不能证明在线批处理或复杂长文同收益。 |
-| 2026 | [SieveServe: Adaptive Visual Token Pruning for Reliable and Efficient Multimodal LLM Inference](https://aclanthology.org/2026.emnlp-main.648/) | EMNLP 2026 Main (ACL Anthology, October) | **[problem]** 高分辨率视觉请求抬高 ViT/Prefill 成本并堵塞在线队列。<br>**[gap]** LLM 中途删 token 会让层间 block table 不一致，只在 Decode 删 KV 又不减 Prefill。<br>**[approach]** 在进入 LLM 之前用 query 复杂度及图像信息密度控制裁剪，密集输入有否决路径，层间共享同一序列布局。<br>**[evidence]** [§5/Fig. 6](https://aclanthology.org/2026.emnlp-main.648.pdf) 的 WildVision/ShareGPT-4o 在 1.0× 基线 TTFT SLO 相对原 vLLM 吞吐 2.7×/2.2×，另报告八项任务相对准确率至少 95%。<br>**[takeaway]** [Figs. 6–7](https://aclanthology.org/2026.emnlp-main.648.pdf) 中 QPS 从 6 到 16，端到端相对加速由 1.3× 放大到 4.6×，因为少处理视觉 token 也减轻队列；不能将高负载的 TTFT 加速当成单请求 kernel 加速。 |
+| 2026 | [TokenGate: Adapting LLMs for Fast and Memory-Efficient Prefill with Learned Token Pruning](https://arxiv.org/abs/2610.26754) | arXiv 2026 (preprint) | **[problem]** 长上下文中部分输入 token 在高层继续消耗 Attention、FFN 和 KV，即使对任务贡献有限。<br>**[gap]** 推理时用固定阈值或训练无关的重要性筛选，可能在不同任务和模型中误删关键输入。<br>**[approach]** 训练带 LoRA 的中间层门控，并用 token-gated attention 让重要性得到梯度；推理在上层停止被删 token 的计算和 KV 建立。<br>**[evidence]** [附录 D.3 表 3](https://arxiv.org/html/2610.26754#A4.SS3) 中，单 A100、B=1、Qwen3-1.7B 在 16K NIAH 上较任务微调的全上下文对照 TTFT 加速 11.3×，另测 32K–128K 外推。<br>**[takeaway]** 这是训练过的剪枝，不是给已有 checkpoint 换内核；单请求 NIAH 不能证明在线批处理或复杂长文同样受益。 |
+| 2026 | [SieveServe: Adaptive Visual Token Pruning for Reliable and Efficient Multimodal LLM Inference](https://aclanthology.org/2026.emnlp-main.648/) | EMNLP 2026 Main (ACL Anthology, October) | **[problem]** 高分辨率视觉请求抬高 ViT/Prefill 成本并堵塞在线队列。<br>**[gap]** LLM 中途删 token 会让层间 block table 不一致，只在 Decode 删 KV 又不减 Prefill。<br>**[approach]** 综合 query 难度与图像信息密度控制裁剪；[图 8](https://aclanthology.org/2026.emnlp-main.648.pdf#page=8) 中，消除固定 HoloV 在 WildVision 2 QPS 下 62 次 OOM 回退的是 4K 上限，DIG 另管误删风险。<br>**[evidence]** [§4.3 图 6](https://aclanthology.org/2026.emnlp-main.648.pdf#page=6) 以基线 TTFT 的 1.0× 为 SLO，4×A100、DP4 下 WildVision / ShareGPT-4o 的最大可持续吞吐为原 vLLM 的 2.7× / 2.2×；[表 2](https://aclanthology.org/2026.emnlp-main.648.pdf#page=5) 另验两种模型、八项任务的准确率保留 ≥95%。<br>**[takeaway]** [图 7](https://aclanthology.org/2026.emnlp-main.648.pdf#page=8) 中 WildVision 从 6 升至 16 QPS，E2E 加速从 1.3× 增至 4.6×，含排队缓解，不是单请求 kernel 收益。 |
 
 *Full-text pending entries are not used to support comparative speed claims.*
