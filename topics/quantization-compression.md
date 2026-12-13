@@ -345,13 +345,13 @@
 
 ##### 无损解码吞吐能否跟上推理算子？
 
-**同题辨析** · 熵编码、指数位图与 dtANS 的并行度不同。先逐位验证恢复，再用同一矩阵形状测解码吞吐以及能否避免完整中间张量。
+**同题辨析** · 同样逐位恢复，ZipServ 有批量 fused GEMM，MINE 只实现 B1 融合 GEMV；两者在 prefill 都有物化路径。先固定形状和输入 checkpoint，再分别验首次物化字节、逐步吞吐及扩大 batch 后的容量，三者不能互相代替。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Approaching Shannon Bound with Lossless LLM Weight Compression](https://doi.org/10.1109/ISCA66397.2026.00024) | ISCA 2026 | **[problem]** 浮点权重分布存在可压缩冗余，但 GPU 热路径先完全解压又写读一次 HBM。<br>**[gap]** 通用熵码不适合 GPU 按 tile 并行；独立解码会吃掉传输收益。<br>**[approach]** 分 tile 熵编码，利用流水把并行解码融合进 GEMM，不物化全权重。<br>**[evidence]** [全文](https://arxiv.org/html/2606.15789) Table II：4×A100/SGLang EP、Mixtral-176B、1024 上下文，最大 batch 20→95、吞吐 241→391 tok/s。<br>**[takeaway]** 这是同显存支持更大 batch 的收益，不是等 batch 每 token 计算快 1.6×。 |
 | 2026 | [ZipServ: Fast and Memory-Efficient LLM Inference with Hardware-Aware Lossless Compression](https://doi.org/10.1145/3779212.3790250) | ASPLOS 2026 | **[problem]** BF16 权重在 GPU decode 中占带宽，但未对齐的压缩流会把省下的流量换成分支与随机访存。<br>**[gap]** 通用压缩块不适配 Tensor Core 操作数和 decode 合并访存。<br>**[approach]** 把常见指数编码为按 tile 排列的 bitmap：decode 把权重直接重建到 Tensor Core 片段并做 GEMM；prefill 则先解压到显存再走高吞吐 GEMM，并非全程融合。<br>**[evidence]** [全文](https://arxiv.org/html/2603.17435) Fig. 16 的 RTX 4090/L40S、batch 8/32 三组端到端配置平均吞吐为 vLLM 的 1.22×；Fig. 18 的 A100/H800 算子不总胜 cuBLAS。<br>**[takeaway]** 无损不保证更快，取决于带宽与解码开销的比值。 |
-| 2026 | [MINE: Entropy-coded Memory-efficient Inference for Large Language Models](https://arxiv.org/abs/2611.09424) | arXiv 2026 (preprint, Nov 6) | **[problem]** 量化权重分布仍可能偏斜，名义位宽低不等于接近熵界，也不保证小批性能。<br>**[gap]** 单一 codec 在不同 GPU 或 checkpoint 上难兼顾解码、压缩率和已有 kernel。<br>**[approach]** 将 dtANS-LLM 集成到 vLLM，按 GPU、checkpoint、显存预算选 codec/kernel，不划算时回退。<br>**[evidence]** [全文](https://arxiv.org/html/2611.09424) Fig. 3：Llama 3.1 8B EntQuant 2.1-bit、单流，4060 Ti/5090 稳态吞吐为该 checkpoint 最快基线的 2.52×/1.48×；5090 prefill 另有开销。<br>**[takeaway]** 无损指重建输入的已量化 checkpoint，不是恢复其原始 BF16，也不是线上多请求结论。 |
+| 2026 | [MINE: Entropy-coded Memory-efficient Inference for Large Language Models](https://arxiv.org/abs/2611.09424) | arXiv 2026 (preprint, Nov 6) | **[problem]** 量化权重分布仍可能偏斜，名义位宽低不等于接近熵界，也不保证小批性能。<br>**[gap]** 单一 codec 在不同 GPU 或 checkpoint 上难兼顾解码、压缩率和已有 kernel。<br>**[approach]** 将 dtANS-LLM 集成到 vLLM，按 GPU、checkpoint、显存预算选 codec/kernel，不划算时回退。<br>**[evidence]** [全文](https://arxiv.org/html/2611.09424) 图 3 的 Llama 3.1 8B EntQuant 2.1-bit、B1，4060 Ti/5090 的稳态 decode 为同 checkpoint 最快基线的 2.52×/1.48×（有效位宽 2.24/3.43）；另一组 5090、4096-token prefill 是 12,860 对 vLLM 的 13,650 tok/s。<br>**[takeaway]** 融合仅支持 B1，更大形状先解压再 GEMM；无损指重建原 checkpoint，不代表服务多流或原始 BF16。 |
 
 #### 隐藏权重搬运或解压开销，而非改变数学精度
 
