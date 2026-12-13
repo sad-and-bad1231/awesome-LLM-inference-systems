@@ -98,7 +98,7 @@ Fusion can remove materialization, redundant reductions, launch/synchronization 
 | Sparse token selection, quality and conditional compute | [Sparse Attention & Conditional Compute](moe-sparse-execution.md#sparse-attention--conditional-compute-27), e.g. MInference, Kascade, LServe |
 | State residency, prefix reuse, sparse KV retrieval | [KV Cache & Context Memory](kv-cache-memory.md), e.g. Marconi, HYPIC and Sparse KV Retrieval |
 | KV/recurrent-state precision and error | [Quantization & Compression](quantization-compression.md), KV Cache Quantization and Recurrent State Quantization |
-| Attention parallelism and collective coordination | [Distributed Serving](distributed-serving.md#parallelism--scale-up-29), e.g. RingAttention, Context Parallelism, TPLA, SPLASH |
+| Attention parallelism and collective coordination | [Distributed Serving](distributed-serving.md#parallelism--scale-up-27), e.g. RingAttention, Context Parallelism, TPLA, SPLASH |
 | Multi-token verification and recurrent-state semantics | [Decoding Acceleration](decoding-acceleration.md), Tree & Parallel Verification and Adaptive Speculation |
 | Mixed prefill/decode scheduling | [Runtime & Scheduling](runtime-scheduling.md), with POD-Attention and XY-Serve as execution-layer links |
 
