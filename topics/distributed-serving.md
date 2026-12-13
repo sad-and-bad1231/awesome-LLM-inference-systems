@@ -116,6 +116,8 @@ Use [DeepSeek’s Ascend stack](../organizations/DeepSeek.md#ascend-full-stack-r
 | [DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving](https://www.usenix.org/conference/osdi24/presentation/zhong-yinmin) | OSDI 2024 | Peking University · UC San Diego · StepFun | **[problem]** 混排的长 prefill 推高 decode token 间隔，两个阶段还需要不同并行与配比。<br>**[gap]** 统一 GPU 后端只能用同一资源编排折衷 TTFT/TPOT，很难兼顾双方 SLO。<br>**[approach]** 拆分 P/D 角色和并行策略，依据可达 goodput 与互连选择部署和 KV 传输。<br>**[evidence]** [OSDI §6.2 图 8–9](https://www.usenix.org/system/files/osdi24-zhong-yinmin.pdf#page=11) 以 90% 请求达标为目标：ShareGPT 对 DeepSpeed-MII 的每卡请求率最高 7.4×；LongBench 摘要（OPT-66B）对 vLLM 固定请求率，同步收紧 TTFT/TPOT 门槛可达 12.6×。<br>**[takeaway]** P/D 的收益来自消除干扰与独立配比，不能跳过 KV handoff 成本。 |
 | [Splitwise: Efficient Generative LLM Inference Using Phase Splitting](https://www.microsoft.com/en-us/research/publication/splitwise-efficient-generative-llm-inference-using-phase-splitting/) | ISCA 2024 | Microsoft Research · University of Washington | **[problem]** prompt 计算和生成 token 对算力、带宽和功率的需求不同，而同卡部署绑定设备类型。<br>**[gap]** 单纯换新卡或统一功率限制，可能在不受益的 phase 上浪费成本。<br>**[approach]** 用测得的阶段特征按相同或不同 GPU 型号分池，通过 KV 交接匹配各阶段需求。<br>**[evidence]** 配置设计实验分别报告 1.4× 吞吐且成本低 20%，或同成本与功率约束下 2.35× 吞吐，并非同一结果。<br>**[takeaway]** 在目标工作负载、设备报价和互连下重算最优点，不能将低成本代表低 ITL。 [全文](https://arxiv.org/pdf/2311.18677) |
 
+| [RingAttention with Blockwise Transformers for Near-Infinite Context](https://proceedings.iclr.cc/paper_files/paper/2024/hash/1119587863e78451f080da2a768c4935-Abstract-Conference.html) | ICLR 2024 | UC Berkeley | **[problem]** 训练超长序列时，把完整激活放在单设备上会先触及容量上限。<br>**[gap]** 仅块化单机 Attention 不会扩大可用的总内存。<br>**[approach]** 按 token 分片并沿环传 K/V 块，做在线归一化与计算通信重叠，保留全局 Attention 语义。<br>**[evidence]** [§5.1/Table 3](https://arxiv.org/html/2310.01889#S5.SS1) 的 7B FSDP 训练，32×A100 支持过百万 token，长度约为旧基线 32×。<br>**[takeaway]** 推理的计算通信约束见附录 C，但训练长度上限不是服务吞吐；对照 [推理 CP 的 Pass-Q/Pass-KV](#如何沿序列切分长上下文并动态调节分片)。 |
+
 ## Surveys
 
 | Lens | Survey | Publication | Scope |
@@ -128,7 +130,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Parallelism & Scale-Up](#parallelism--scale-up-27) | 27 | TP/PP/EP/CP、超节点/机架拓扑与扩展效率。 |
+| [Parallelism & Scale-Up](#parallelism--scale-up-26) | 26 | TP/PP/EP/CP、超节点/机架拓扑与扩展效率。 |
 | [Disaggregated Compute Stages](#disaggregated-compute-stages-34) | 34 | P/D、Attention–FFN 与多阶段资源解耦。 |
 | [KV Transfer & Communication](#kv-transfer--communication-27) | 27 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
 | [Fleet Scaling & Reliability](#fleet-scaling--reliability-30) | 30 | 实例编排、弹性扩容、故障恢复及 Live Migration。 |
@@ -151,7 +153,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | 小问题与论文 | 已经验证到哪一步 | 结论边界与固定平台验证 |
 |---|---|---|
-| **长上下文能放下后，吞吐就会上升吗？**<br>[LoongServe](#如何沿序列切分长上下文并动态调节分片) · [RingAttention](#如何沿序列切分长上下文并动态调节分片) | RingAttention 的百万 token 来自 32×A100、7B FSDP 训练。LoongServe 在 8×A800 的 LWM-1M-Text 服务负载对 MII / LightLLM SplitFuse 最高 3.85× 吞吐。 | 前者验证序列可扩展，后者还要调度不同长度。固定总卡数，核算扩缩序列分片对其他请求的挤占。<br>**本版观测** · 在模型支持的并行配置内固定总卡数和请求轨迹。分别测最长可容纳输入、相同输入下每卡交付量与跨卡暴露等待，记录并行轴的连带变化。 |
+| **长上下文能放下后，吞吐就会上升吗？**<br>[LoongServe](#如何沿序列切分长上下文并动态调节分片) · [Scalable Million-Token Inference](#如何沿序列切分长上下文并动态调节分片) | 推理 CP 在相同总长 128K 下把新增后缀从 3.2K 拉长到 12.8K，TTFT 更低的传输方式从 Pass-Q 变成 Pass-KV。LoongServe 在 8×A800 的 LWM-1M-Text 服务负载对 MII / LightLLM SplitFuse 最高 3.85× 吞吐。 | 总长度、后缀长度和整体服务吞吐不是同一件事。固定总卡数，核算扩缩序列分片对其他请求的挤占。<br>**本版观测** · 在模型支持的并行配置内固定总卡数和请求轨迹。分别测最长可容纳输入、相同输入下每卡交付量与跨卡暴露等待，记录并行轴的连带变化。 |
 | **拆开 P/D 后交接是否划算？**<br>[Inference without Interference](#跨池路由怎样平衡隔离和-kv-交接) · [P/D-Serve](#跨池路由怎样平衡隔离和-kv-交接) | TetriInfer 在四张 V100、OPT-13B、128 条混合请求对 vLLM 平均 TTFT/JCT 低 85%/50%，部分连接由映射模拟。P/D-Serve 在昇腾上整段传输比逐块 D2D 平均时间低 46%。 | 把隔离收益和传输优化分开。D 端预分配、等待、重排和首次 decode 都要跟踪，尤其注意首字由哪端发出。<br>**本版观测** · 给同一请求标记预填完成、接收就绪与首次解码，统计有多少交接被排队掩盖。对照共置时把路由和所有空闲预留卡计入预算。 |
 | **应该按阶段还是按组件分设备？**<br>[MegaScale-Infer](#attention-与专家分开后如何聚合和流水) · [Efficient Multi-round LLM Inference over Disaggregated Serving](#多轮请求该跟随原状态还是搬迁) | MegaScale-Infer 用 H20/L40S 分置 MoE 组件，按购置价归一的 decode 吞吐/成本最高为 H20 TensorRT-LLM 的 1.86×。多轮路由研究则把 13.9%–31.7% 的 prefill 改到 D。 | 前者每层都要交换，后者为复用已有会话而改变阶段归属。分别检查微批聚合等待与留在本地节约的传输。<br>**额外条件** · 按层拆 Attention/FFN 需要额外执行与传输路径。按每层往返次数、微批聚合和未覆盖延迟计费，单次 KV 交接不能代表它。 |
 | **多模态拆分的增益落在何处？**<br>[Cornserve](#编码和生成分别需要多少副本与并发) · [vLLM-Omni](#如何表达多模态阶段图并传递中间结果) | Cornserve 在 16×A100、20% 音频输出的 Omni 负载上，吞吐为 HF 整体部署 3.81×。vLLM-Omni 在 BAGEL 1024² 下 T2I JCT 23.12→9.64 秒，I2I 41.39→11.12 秒。 | 固定模态占比再看编码、生成和回传队列。首个可播放片段与整图完成要用不同终点。<br>**额外条件** · 需要相同模态编解码器及可分离的执行阶段。固定输入媒体、分辨率与质量，分别记录编码完成、首个可消费片段和最后一帧。 |
@@ -164,15 +166,15 @@ Engineering directions organize the research literature by primary mechanism; re
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Parallelism & Scale-Up** · [如何沿序列切分长上下文并动态调节分片？](#如何沿序列切分长上下文并动态调节分片)（7） · [流水线微批如何减少阶段空泡？](#流水线微批如何减少阶段空泡)（4） · [怎样在线切换并行布局而不做完整重启？](#怎样在线切换并行布局而不做完整重启)（7） · [如何减少张量并行通信或匹配互连？](#如何减少张量并行通信或匹配互连)（7） · [视频流水提高帧率时，首帧也会更早吗？](#视频流水提高帧率时首帧也会更早吗)（2）
+- **Parallelism & Scale-Up** · [如何沿序列切分长上下文并动态调节分片？](#如何沿序列切分长上下文并动态调节分片)（6） · [流水线微批如何减少阶段空泡？](#流水线微批如何减少阶段空泡)（4） · [怎样在线切换并行布局而不做完整重启？](#怎样在线切换并行布局而不做完整重启)（7） · [如何减少张量并行通信或匹配互连？](#如何减少张量并行通信或匹配互连)（7） · [视频流水提高帧率时，首帧也会更早吗？](#视频流水提高帧率时首帧也会更早吗)（2）
 - **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（5） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（6） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（3） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（4） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
 - **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（7） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（5） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（5） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（5） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
 - **Fleet Scaling & Reliability** · [怎样让权重与执行图尽快进入可服务状态？](#怎样让权重与执行图尽快进入可服务状态)（7） · [集群怎样按成本、功耗和资源可用性放置请求？](#集群怎样按成本功耗和资源可用性放置请求)（7） · [如何保存和迁移已提交的请求状态？](#如何保存和迁移已提交的请求状态)（5） · [如何缩短进程恢复与备用实例接管时间？](#如何缩短进程恢复与备用实例接管时间)（4） · [部分 rank 故障后怎样修复通信和并行组？](#部分-rank-故障后怎样修复通信和并行组)（4） · [外部环境状态和策略权重怎样在集群中流动？](#外部环境状态和策略权重怎样在集群中流动)（3）
 - **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（7） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（4） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（3）
 
-## Papers (145)
+## Papers (144)
 
-### Parallelism & Scale-Up (27)
+### Parallelism & Scale-Up (26)
 
 TP/PP/EP/CP、超节点/机架拓扑与扩展效率。
 
@@ -182,12 +184,11 @@ Separate exact sharding from methods that change attention semantics or work on 
 
 ##### 如何沿序列切分长上下文并动态调节分片？
 
-**同题辨析** · RingAttention 沿序列分块传递历史，LoongServe 可随阶段调整分片。最大可容纳长度、精确性和多租户吞吐分别需要证据，近似注意力还应报告质量。
+**同题辨析** · [基础方法 RingAttention](#foundations) 沿序列分块传递历史，LoongServe 可随阶段调整分片。最大可容纳长度、精确性和多租户吞吐分别需要证据，近似注意力还应报告质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2024 | [LoongServe: Efficiently Serving Long-Context Large Language Models with Elastic Sequence Parallelism](https://doi.org/10.1145/3694715.3695948) | SOSP 2024 | **[problem]** 长短上下文混跑时，固定 SP 划分会把空闲 KV 切成互不可用的份额。<br>**[gap]** 固定阶段资源比例不能给少数超长 Prefill 借出全机算力。<br>**[approach]** LoongServe 按迭代调整 SP 度数，压低 KV 迁移量并做多主 Decode。<br>**[evidence]** [§7/Fig. 10](https://arxiv.org/html/2404.09526) 单机 8×A800-80GB、LWM-1M-Text 多条真实长度 workload 上，较 DeepSpeed MII / LightLLM SplitFuse最高 3.85× 总吞吐；DistServe 4P4D 是独立对照。<br>**[takeaway]** 收益依赖资源可借与状态搬移成本，不是任意 SP 或 vLLM 新版的普遍倍率。 |
-| 2024 | [RingAttention with Blockwise Transformers for Near-Infinite Context](https://proceedings.iclr.cc/paper_files/paper/2024/hash/1119587863e78451f080da2a768c4935-Abstract-Conference.html) | ICLR 2024 | **[problem]** 训练超长序列时，把完整激活放在单设备上会先触及容量上限。<br>**[gap]** 仅块化单机 Attention 不会扩大可用的总内存。<br>**[approach]** 按 token 分片并沿环传 K/V 块，做在线归一化与计算通信重叠，保留全局 Attention 语义。<br>**[evidence]** [§4/Table 3](https://arxiv.org/html/2310.01889) 的 7B FSDP 训练，32×A100 支持过百万 token，长度约为旧基线 32×。<br>**[takeaway]** 这是训练长度上限，不是线上推理吞吐；推理还需读 CP 的 Pass-Q/Pass-KV 适配。 |
 | 2025 | [Context Parallelism for Scalable Million-Token Inference](https://proceedings.mlsys.org/paper_files/paper/2025/hash/78834433edc3291f4c6cbbd2759324db-Abstract-Conference.html) | MLSys 2025 | **[problem]** 多轮长上下文的 partial prefill 中，只有后缀产生新 Q，旧 KV 却分布在各节点。<br>**[gap]** 固定传 KV 会在短后缀时暴露环通信，但改传 Q 后还要归并各 rank 的局部注意力结果。<br>**[approach]** 保留精确注意力，在 ring pass-KV 和 pass-Q 加结果交换间选择，并将发送与局部计算重叠。<br>**[evidence]** [Tables 4–5](https://arxiv.org/html/2411.01783v3#S4.SS2.SSS4) 固定 Llama3-405B、四节点 CP4（节点内 TP8/H100）和总长 128000；新增 3200 token 时 pass-Q/KV 的 TTFT 为 1046/1110 ms，新增 12800 时反为 2205/2081 ms。<br>**[takeaway]** 后缀长到足以盖住 KV 通信时，pass-Q 末尾的 All-to-All 变成额外开销；该拓扑在约 5% miss 处近乎打平，不是跨硬件阈值。 |
 | 2025 | [Medha: Efficient LLM Inference on Multi-Million Context Lengths Without Approximation](https://www.microsoft.com/en-us/research/publication/medha-efficient-llm-inference-on-multi-million-context-lengths-without-approximation/) | arXiv 2025 (preprint) | **[problem]** 多百万上下文的 Prefill 主要缺算力，随后的 Decode 受注意力读带宽约束。<br>**[gap]** 仅扩 SPP 在 Decode 无法均摊 KV 访问时仍有尾部。<br>**[approach]** 以 SPP+TP 做 Prefill，再加 KVP 维度做 Decode，使计算按 KV 局部展开并精确归并。<br>**[evidence]** [作者稿 Fig. 9/11](https://haoran-qiu.com/pdf/medha-preprint.pdf) 上到 128×H100 时 Prefill SPP 扩展效率超过 80%；Llama-3 8B 10M decode-only 中 KVP=2 将 TPOT 降近 40%。<br>**[takeaway]** 算力规模与 10M Decode 点是两组证据，不能把理论可容纳的长度当满服务实测。 |
 | 2025 | [Star Attention: Efficient LLM Inference over Long Sequences](https://proceedings.mlr.press/v267/acharya25a.html) | ICML 2025 | **[problem]** 长序列全局 Attention 的 ring 通信量会随上下文增长。<br>**[gap]** 精确 Ring Attention 为每个分片保留全部历史交互，代价较高。<br>**[approach]** 先用 anchor block 加局部上下文近似建立 KV，再让查询阶段访问所有已生成分片。<br>**[evidence]** [§4/Table 1](https://arxiv.org/html/2411.17116) 的 A100 BF16、Llama-3.1-70B、RULER 64K 对 Ring Attention 得 4.7×，各测试点一般与全局 Attention 差 0–3%。<br>**[takeaway]** 这不是数值等价的通信替换；对使用场景要复测质量。 |
