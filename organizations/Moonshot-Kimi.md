@@ -32,7 +32,7 @@
 | **Kimi K3.1 Pro** | October service model with [November 4 public weights](https://huggingface.co/moonshotai/Kimi-K3.1-Pro); 24 MLA layers add DSA sparse indexers while KDA layers remain. Upstream vLLM documents sparse MLA and recurrent-state execution. | [Model card](https://huggingface.co/moonshotai/Kimi-K3.1-Pro) · [vLLM Nov 4 analysis](https://vllm.ai/blog/2026-11-04-kimi-k31-pro) |
 | **Kimi-VL / Kimi-Audio / Kimina-Prover** | Specialized vision-language, audio conversation and verifiable mathematical reasoning research, separate from API deployment tiers. | [VL](https://github.com/MoonshotAI/Kimi-VL) · [Audio](https://github.com/MoonshotAI/Kimi-Audio) · [Prover](https://github.com/MoonshotAI/Kimina-Prover-Preview) |
 
-**Live API ID crosswalk (2026-11-09):** [official Kimi Code models](https://www.kimi.com/code/docs/en/kimi-code/models) listed **six service IDs**: `k3.1-pro`, `k3.1-pro-highspeed`, `k3`, `k3-256k`, `kimi-for-coding` (K2.8 Preview), and `kimi-for-coding-highspeed` (K2.7 Code Highspeed). These do **not** represent six unrelated architectures: context limits, high-speed tiers and routing aliases must be distinguished from model versions. Read the provider catalog again when exact IDs matter.
+**API ID snapshot (2026-11-09):** [official Kimi Code models](https://www.kimi.com/code/docs/en/kimi-code/models) listed **six service IDs**: `k3.1-pro`, `k3.1-pro-highspeed`, `k3`, `k3-256k`, `kimi-for-coding` (K2.8 Preview), and `kimi-for-coding-highspeed` (K2.7 Code Highspeed). These do **not** represent six unrelated architectures: context limits, high-speed tiers and routing aliases must be distinguished from model versions. Read the provider catalog again when exact IDs matter.
 
 ## 3. Research directions beyond the flagship
 
@@ -51,6 +51,14 @@
 | **[Kimi Vendor Verifier](https://github.com/MoonshotAI/Kimi-Vendor-Verifier)** · [moonpalace](https://github.com/MoonshotAI/moonpalace) | Model API numerical correctness monitoring and service debugging. | Reliability/verification tooling—not an inference speed result. |
 
 **K3.1 deployment nuance:** the [vLLM technical post](https://vllm.ai/blog/2026-11-04-kimi-k31-pro) describes handling *packed MLA latent states, sparse index keys and KDA recurrent states* alongside specialized sparse-decode kernels. Its reported 1.69× TTFT comparison at 340K context was on **8× GB300**, not a matched Ascend result. Do not infer general GPU/Ascend compatibility or attribute upstream engine innovations solely to Moonshot.
+
+### What has to survive a KDA chunk boundary?
+
+The [FlashKDA forward contract](https://github.com/MoonshotAI/FlashKDA/blob/b8a96a6db49e785ba0ee103e9d87d2588ffcc4f2/README.md#L92-L109) accepts packed queries with batch dimension one, but `cu_seqlens` describing N sequences still requires **N independent states** if state is carried. Each head stores a 128 × 128 matrix in V-before-K order: 32 KiB in BF16 or 64 KiB in FP32, per sequence per layer, excluding convolution state. That cost grows with active sequences, unlike the sparse MLA pages that grow with history.
+
+The [CUDA binding](https://github.com/MoonshotAI/FlashKDA/blob/b8a96a6db49e785ba0ee103e9d87d2588ffcc4f2/csrc/flash_kda.cpp#L56-L79) requires matching input/output state dtypes; [TMA descriptors](https://github.com/MoonshotAI/FlashKDA/blob/b8a96a6db49e785ba0ee103e9d87d2588ffcc4f2/csrc/smxx/fwd_launch.cu#L118-L140) select the corresponding storage path. To isolate a state-handoff bug, compare one-shot prefill with a split at a non-aligned position, carrying each sequence's final state into its own next chunk. Compare the state as well as the output. This is a kernel-level check, not a claim about every hosted Kimi backend.
+
+**A different check for API parity.** The [Kimi Vendor Verifier](https://github.com/MoonshotAI/Kimi-Vendor-Verifier/blob/28399351e21dfb5ed94d509c7fb1874b1fea7d20/README.md#L7-L17) reports task quality separately. Its [streaming prompt-count fixture](https://github.com/MoonshotAI/Kimi-Vendor-Verifier/blob/28399351e21dfb5ed94d509c7fb1874b1fea7d20/tests/prompt_tokens/test_prompt_tokens.py#L1-L9) accepts [expected through expected + 3](https://github.com/MoonshotAI/Kimi-Vendor-Verifier/blob/28399351e21dfb5ed94d509c7fb1874b1fea7d20/tests/prompt_tokens/test_prompt_tokens.py#L172-L191), not ±3. Passing that bound neither demonstrates identical token IDs nor proves prefix reuse.
 
 ## 5. Products, organization context and reading path
 

@@ -49,6 +49,18 @@ M4 targets intelligence per unit of available compute across heterogeneous accel
 | Quantization-aware training | §2.4.2: from 1M mid-training through RL, matched quantized forward/rollout/inference; block-scaled FP4 routed experts and index Q/K, FP8 attention/shared-expert projections and sparse attention, precision-matched backward. | [Quantization](../topics/quantization-compression.md) |
 | DSpark and rollout anchor replay | §2.4.3, §6.4.2: replace pretraining MTP with 5-layer dense DSpark, stop draft gradients at backbone; online co-training and replay of actual drafting anchors avoids policy drift and uniform-anchor mismatch. Fig. 27 on coding RL: frozen EAL 4.42→4.23 (including bonus), replay keeps 4.4–4.6; not an online-serving speedup measurement. | [Decoding](../topics/decoding-acceleration.md) |
 
+### When is a selected M4 page safe to consume?
+
+The [MFlashKV release](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/README.md#L21-L25) separates three operations that a single cache-hit counter would hide:
+
+1. **Reserve a slot.** CUDA [PureLRU](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/include/mflashkv/lru/cuda.hpp#L27-L37) (Dec 14) takes distinct keys and a device-side count. Hits retain slots; misses take the oldest slots not referenced by this batch. The [kernel publishes the new mapping](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/lru/cuda/lru.cuh#L396-L415) but never fills the payload. A second lookup can therefore find a reserved slot before the SSD read completes.
+2. **Issue the read.** [IoLink](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/API_IOLINK.md#L20-L35) submits at most queue depth minus one requests per link; finish drains that wave **and issues the rest**. Only that first wave can overlap independent work between the calls. The Dec 10 CUDA-local path bypasses the RoCE NIC; Ascend 950 AIV uses UDMA to CPU-exported segments. PureLRU is a separate GPU library, not an Ascend cache manager.
+3. **Check the result.** In the [default CUDA fused policy](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/API_IOLINK.md#L65-L78), even a failed read can modify the destination. Wait for finish and check each request for `Success`; neither a directory hit nor changed bytes prove readiness. Measure exposed wait at attention consumption, not submission latency.
+
+### Which MegaKernel is public?
+
+The [MSA main page](https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/README.md#msa2) describes M4's MSA2 and links an independently maintained branch. The pinned [nv_dev decode path](https://github.com/MiniMax-AI/MSA/blob/0fb4f84eba9a36a244f8952d6d89dbc33085c121/inference/high_tps/msa_v1/README.md) is **M3.1 / MSA v1**: attention DP2 × TP4, MoE TP8 on one NVLink node, eight physical query slots per request. [Context creation](https://github.com/MiniMax-AI/MSA/blob/0fb4f84eba9a36a244f8952d6d89dbc33085c121/inference/high_tps/msa_v1/decode_layer/communication.py#L107-L170) defaults to staged attention and mega MoE. Switching just attention to `mega` gives two kernels per layer per rank. The older whole-layer kernel uses four GPUs and one request: comparing it to the eight-GPU path changes topology, not just fusion. Neither identifies M4's production Fast MegaEngine.
+
 ### Training and RL infrastructure (adjacent systems context)
 
 [Forge V2.0 (Dec 4, 2026)](https://www.minimax.io/blog/forge-v2) complements the M4 report with predictive EPD switching, fast-lane routing, and rollout/training bitwise-alignment goals. Treat these as first-party production disclosures, not a released Forge implementation.
@@ -62,7 +74,7 @@ M4 targets intelligence per unit of available compute across heterogeneous accel
 | Checkpoint Service (§6.4.1, §6.4.3) | RDMA tiered weight storage, teacher time-multiplexing, queue-aware switching and compressed shared-base deltas (1–10% checkpoint size); under 10 s reported weight switch for a 3T model. Tiered online fault recovery retains live HBM weights and agent sessions. |
 | Rollout–training co-optimization (§6.4.2) | Tree-MSA packs shared trajectory prefixes with branch-correct attention/indexer masks; rollout routing statistics guide trainer expert shuffling and transient replicas, next-rollout resident placement (+18% decode throughput vs no EPLB); DSpark anchor replay and reuse of frozen visual embeddings. |
 
-**Reading order:** §§2.1/3.1 → §3.3.1–3.3.5 → §6.4 (rollout/runtime) → §§3.2/6.1–6.3 (training). Track separately released MSA2/MFlashKV companion papers, source artifacts, weights and upstream backend support when verifiable; do not treat the report as their code release.
+**Reading order:** §§2.1/3.1 → §3.3.1–3.3.5 → §6.4 (rollout/runtime) → §§3.2/6.1–6.3 (training). For code, check the model generation and transport backend above before transferring a report result.
 
 ## 3. Research direction beyond the flagship models
 
