@@ -87,6 +87,8 @@ At [DeepInfer’s output projection](https://github.com/deepseek-ai/DeepInfer/bl
 
 [PR and issue cases](attention-fusion-map.md#4-recent-prs-as-mechanism-probes-nov-1824) trace Ascend MsaIndexScore + TopK (vendor operator → plugin), DeepInfer fused attention preparation (model → library), and SGLang NVIDIA Mega / AMD Mono (model → specialized step runner). The [DeepSeek](../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28), [Huawei](../organizations/Huawei.md), [Moonshot](../organizations/Moonshot-Kimi.md), [Baidu](../organizations/Baidu.md), [NVIDIA](../organizations/NVIDIA.md) and [AMD](../organizations/AMD.md) profiles retain broader organizational context.
 
+**[LIGER](#能否少做打分或复用旧选择) 的 batch 16 曲线能否直接用于服务？** [图 16](https://arxiv.org/pdf/2612.17562v1#page=12) 测的是选择器，batch 1→16 时相对原生加速从 3.92× 缩至 1.72×。作者发布的 [SGLang 插件](https://github.com/sjyouuuuug/Liger-DSA/blob/fb54a045bfa895d692dfcf4ee4276a4664e7fe76/indexer_method/sglang_plugin.py#L15-L50) 却要求 DeepSeek-V3.2、单活跃请求、页长 64、无投机；不满足会在初始化报错。另一种情况是启动成功后，[decode 钩子](https://github.com/sjyouuuuug/Liger-DSA/blob/fb54a045bfa895d692dfcf4ee4276a4664e7fe76/indexer_method/decode_runtime.py#L74-L110) 遇到非 PAGED 输出或不支持的 query 布局，会计数后[调用原生选择器](https://github.com/sjyouuuuug/Liger-DSA/blob/fb54a045bfa895d692dfcf4ee4276a4664e7fe76/indexer_method/decode_runtime.py#L162-L182)。复测要分开报告启动失败、回退次数和新核的实际耗时。
+
 ### Tile-level compilation and native kernel JIT
 
 | Layer | Official implementation | Research value |
@@ -113,7 +115,7 @@ Automated kernel engineering is an optimization loop: define the operator and wo
 
 **ForgeKernel code lesson.** A task card defines reference, shapes, numerical judge and budget. The run separates the architecture/teacher loop from candidate implementation; the default harness guard reverts evaluator-path edits and overlays the card's evaluation files on remote jobs. This is a useful correctness design, not proof that all possible reward hacking is prevented. The public V1 quickstart explicitly targets CUDA/CuTe DSL on Hopper/Blackwell; published Ascend benchmark submissions do not establish the same harness is runnable on every NPU. ForgeKernel, JustGoal and Kernel Forge are different projects.
 
-**How to evaluate.** Compare against a strong library and a goal-only agent at matched search budget; hold out shapes and inputs, freeze the oracle, report compile/search cost and inspect generated code. A faster isolated operator may regress when composed into an engine ([FastKernels](https://fastkernels.github.io/)). Compare the detailed evidence in [Kernel Automation & Tools](#kernel-automation--tools-26). Whole-engine evolution is a separate [Frontier](../frontiers/README.md), not a second name for kernel tuning.
+**How to evaluate.** Compare against a strong library and a goal-only agent at matched search budget; hold out shapes and inputs, freeze the oracle, report compile/search cost and inspect generated code. A faster isolated operator may regress when composed into an engine ([FastKernels](https://fastkernels.github.io/)). Compare the detailed evidence in [Kernel Automation & Tools](#kernel-automation--tools-28). Whole-engine evolution is a separate [Frontier](../frontiers/README.md), not a second name for kernel tuning.
 
 ## Foundations
 
@@ -134,13 +136,13 @@ Six directions organize the full bibliography; use the short reading routes belo
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Attention & Sparse Kernels](#attention--sparse-kernels-37) | 37 | Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。 |
+| [Attention & Sparse Kernels](#attention--sparse-kernels-38) | 38 | Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。 |
 | [GEMM & Low-Bit Kernels](#gemm--low-bit-kernels-12) | 12 | 矩阵计算、量化 GEMM 和硬件原生低比特执行。 |
-| [Kernel DSL & Compilers](#kernel-dsl--compilers-20) | 20 | Triton/TileLang 等编程模型、IR、Layout 与代码生成。 |
+| [Kernel DSL & Compilers](#kernel-dsl--compilers-21) | 21 | Triton/TileLang 等编程模型、IR、Layout 与代码生成。 |
 | [Fusion, Pipelines & Megakernels](#fusion-pipelines--megakernels-24) | 24 | 减少 Launch/中间物化，优化跨算子流水与动态执行。 |
 | [Communication, Memory & I/O](#communication-memory--io-19) | 19 | 数据搬运、跨卡通信、设备内存层级和异构执行。 |
-| [Kernel Automation & Tools](#kernel-automation--tools-26) | 26 | 自动搜索/调优、Profiling、Correctness 和诊断。 |
-| **Total** | **138** | |
+| [Kernel Automation & Tools](#kernel-automation--tools-28) | 28 | 自动搜索/调优、Profiling、Correctness 和诊断。 |
+| **Total** | **142** | |
 
 ## Research literature — core reading routes
 
@@ -148,13 +150,13 @@ The most useful papers explain an execution principle or offer an inspectable im
 
 | Route | Read in order | What to learn |
 |---|---|---|
-| **Exact attention** | [Foundations](#foundations): FlashAttention → FA2 → FA3 → [FA4 and LeanAttention](#attention--sparse-kernels-37) → FlashInfer | I/O-aware tiling and online softmax; sequence/work partition, async execution and hardware asymmetry; serving-specific decode and metadata. |
-| **Attention variants** | [Foundations](#foundations): MQA/GQA → [Attention & Sparse Kernels](#attention--sparse-kernels-37): FlashDecoding++, Hydragen, FlexAttention, IndexCache, POD-Attention | Sharing, split/reduction, prefix reuse, programmable masking and mixed P/D overlap. Architecture background: [DeepSeek-V2 MLA](https://arxiv.org/abs/2405.04434), [GDN](https://arxiv.org/abs/2412.06464), [Kimi Linear / KDA](https://arxiv.org/abs/2510.26692); see [recurrent implementations](attention-fusion-map.md#shared-libraries-and-programming-models). |
+| **Exact attention** | [Foundations](#foundations): FlashAttention → FA2 → FA3 → [FA4 and LeanAttention](#attention--sparse-kernels-38) → FlashInfer | I/O-aware tiling and online softmax; sequence/work partition, async execution and hardware asymmetry; serving-specific decode and metadata. |
+| **Attention variants** | [Foundations](#foundations): MQA/GQA → [Attention & Sparse Kernels](#attention--sparse-kernels-38): FlashDecoding++, Hydragen, FlexAttention, IndexCache, POD-Attention | Sharing, split/reduction, prefix reuse, programmable masking and mixed P/D overlap. Architecture background: [DeepSeek-V2 MLA](https://arxiv.org/abs/2405.04434), [GDN](https://arxiv.org/abs/2412.06464), [Kimi Linear / KDA](https://arxiv.org/abs/2510.26692); see [recurrent implementations](attention-fusion-map.md#shared-libraries-and-programming-models). |
 | **GEMM / low precision** | [MARLIN, LiquidGEMM, CodeGEMM](#gemm--low-bit-kernels-12) → DeepGEMM / CATLASS source | Small-M memory traffic, weight packing, dequantization and matrix-unit utilization; distinguish peak arithmetic from achieved layer latency. |
-| **DSL / compiler** | [TVM → Ansor → TensorIR → ThunderKittens → TileLang](#kernel-dsl--compilers-20) | Tensorization, scheduling/search, tile abstractions and compiler-managed layout/pipelines. Implement one GEMM/attention kernel from the examples before comparing frameworks. |
+| **DSL / compiler** | [TVM → Ansor → TensorIR → ThunderKittens → TileLang](#kernel-dsl--compilers-21) | Tensorization, scheduling/search, tile abstractions and compiler-managed layout/pipelines. Implement one GEMM/attention kernel from the examples before comparing frameworks. |
 | **Fusion / megakernels** | [Foundations](#foundations): NanoFlow → [LightSeq, MPK, XY-Serve, FlashFuser, MegaOps, SubGPU](#fusion-pipelines--megakernels-24) | Operation-level overlap, persistent execution, dynamic-shape handling and finer dependency scheduling. Not every method needs one launch or one persistent kernel. |
 | **Communication / memory** | [TileLink, ParallelKittens, mKernel, DeltaLog](#communication-memory--io-19) | Tile-level compute/communication overlap, inter-device synchronization and recurrent-state materialization. |
-| **Kernel agents** | [JustGoal → KDA → CAKE → ForgeKernel; CANNBot-CAKE / KOPE](#kernel-automation--tools-26) | Compare agent scaffolding, IR constraints, profiler-backed evidence, reuse and benchmark integrity rather than leaderboard rank. |
+| **Kernel agents** | [JustGoal → KDA → CAKE → ForgeKernel; CANNBot-CAKE / KOPE](#kernel-automation--tools-28) | Compare agent scaffolding, IR constraints, profiler-backed evidence, reuse and benchmark integrity rather than leaderboard rank. |
 
 Architecture background and engineering artifacts above are reading references, not additional catalog rows. [Attention & Fusion](attention-fusion-map.md#3-read-existing-papers-by-technical-question) provides the more granular attention/fusion cross-index.
 
@@ -188,22 +190,26 @@ Architecture background and engineering artifacts above are reading references, 
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Attention & Sparse Kernels** · [短 query 如何分摊 tile 并控制归并代价？](#短-query-如何分摊-tile-并控制归并代价)（5） · [共享前缀、树和私有后缀怎样分开算？](#共享前缀树和私有后缀怎样分开算)（4） · [不同阶段或长度的任务怎样填满同一批？](#不同阶段或长度的任务怎样填满同一批)（2） · [如何组织索引和稀疏块以减少不规则访问？](#如何组织索引和稀疏块以减少不规则访问)（5） · [能否少做打分或复用旧选择？](#能否少做打分或复用旧选择)（5） · [找第 K 个阈值需要读完所有分数吗？](#找第-k-个阈值需要读完所有分数吗)（3） · [如何把不同 mask 和稀疏结构降成高效内核？](#如何把不同-mask-和稀疏结构降成高效内核)（6） · [低位 attention 怎样兼顾尺度、布局和累加误差？](#低位-attention-怎样兼顾尺度布局和累加误差)（7）
+- **Attention & Sparse Kernels** · [短 query 如何分摊 tile 并控制归并代价？](#短-query-如何分摊-tile-并控制归并代价)（5） · [共享前缀、树和私有后缀怎样分开算？](#共享前缀树和私有后缀怎样分开算)（4） · [不同阶段或长度的任务怎样填满同一批？](#不同阶段或长度的任务怎样填满同一批)（2） · [如何组织索引和稀疏块以减少不规则访问？](#如何组织索引和稀疏块以减少不规则访问)（5） · [能否少做打分或复用旧选择？](#能否少做打分或复用旧选择)（6） · [找第 K 个阈值需要读完所有分数吗？](#找第-k-个阈值需要读完所有分数吗)（3） · [如何把不同 mask 和稀疏结构降成高效内核？](#如何把不同-mask-和稀疏结构降成高效内核)（6） · [低位 attention 怎样兼顾尺度、布局和累加误差？](#低位-attention-怎样兼顾尺度布局和累加误差)（7）
 - **GEMM & Low-Bit Kernels** · [矩阵形状改变后怎样选量化 GEMM 与流水？](#矩阵形状改变后怎样选量化-gemm-与流水)（5） · [非均匀码本能否绕开逐元素解码？](#非均匀码本能否绕开逐元素解码)（5） · [整数和稀疏权重路径分别受什么执行限制？](#整数和稀疏权重路径分别受什么执行限制)（2）
-- **Kernel DSL & Compilers** · [编译器该搜索调度、布局还是等价计算图？](#编译器该搜索调度布局还是等价计算图)（7） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
+- **Kernel DSL & Compilers** · [算子语义给定后，编译器如何搜索调度和布局？](#算子语义给定后编译器如何搜索调度和布局)（6） · [改写计算图时，哪些中间结果能省掉或跨步复用？](#改写计算图时哪些中间结果能省掉或跨步复用)（2） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
 - **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（5） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（3） · [动态图、形状变化与共驻任务怎样避免反复启动？](#动态图形状变化与共驻任务怎样避免反复启动)（5）
 - **Communication, Memory & I/O** · [跨设备 tile 何时就绪并允许下游开算？](#跨设备-tile-何时就绪并允许下游开算)（7） · [如何减少访存、页映射与 I/O 控制开销？](#如何减少访存页映射与-io-控制开销)（5） · [如何在受限设备间划分计算和数据？](#如何在受限设备间划分计算和数据)（4） · [循环状态何时写回、缓存或重放？](#循环状态何时写回缓存或重放)（3）
-- **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存、数值与批不变性各需什么检查？](#访存数值与批不变性各需什么检查)（4） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（5） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（5） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（4）
+- **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存、数值与批不变性各需什么检查？](#访存数值与批不变性各需什么检查)（5） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（5） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（6） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（4）
 
 <a name="papers-137"></a>
 
-## Papers (138)
+<a name="papers-138"></a>
 
-Performance and quality figures below are author-reported unless a linked review explicitly documents an independent reproduction. The 21 reading groups organize unchanged canonical entries by the physical cost or engineering constraint they address. Five-line entries follow the [seven-question full-text review](../CURATION.md#seven-question-full-text-review); the remaining one-line entries are catalog summaries, not completed cards. Admission provenance remains in the [review records](../reviews/README.md).
+## Papers (142)
+
+Performance and quality figures below are author-reported unless a linked review explicitly documents an independent reproduction. The 21 reading groups organize papers by the physical cost or engineering constraint they address. Five-line entries follow the [seven-question full-text review](../CURATION.md#seven-question-full-text-review); the remaining one-line entries are catalog summaries, not completed cards. Admission provenance remains in the [review records](../reviews/README.md).
 
 <a name="attention--sparse-kernels-36"></a>
 
-### Attention & Sparse Kernels (37)
+<a name="attention--sparse-kernels-37"></a>
+
+### Attention & Sparse Kernels (38)
 
 Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
@@ -259,7 +265,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 能否少做打分或复用旧选择？
 
-**同题辨析** · HISA 少算候选，MISA 少用头，IndexCache 少跑索引层。三条路都要与完整选择作配对，定位遗漏来自哪一级。
+**同题辨析** · HISA 筛块，MISA 选头，IndexCache 跳过部分索引层。LIGER 则将 prefill 粗筛与 decode 分桶分开，分别检查候选遗漏和阈值桶内的误选。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -268,6 +274,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 | 2026 | [IndexCache: Accelerating Sparse Attention via Cross-Layer Index Reuse](https://arxiv.org/abs/2603.12201) | arXiv 2026 (preprint) | **[problem]** 稀疏索引器在相邻层经常给出相似 top-k，重复跑选择器变成冗余。<br>**[gap]** 每层独立建索引耗时，随意隔层则会损伤召回或质量。<br>**[approach]** IndexCache 区分完整索引层和共享层，提供免训练搜索与训练式配置策略。<br>**[evidence]** 30B DSA 模型在 200K 仅保留四分之一 indexer，预填充 19.5→10.7 s（1.82×）、单请求解码 58→86 tok/s（1.48×）；744B GLM-5 超过 100K 的初测同样保留四分之一，prefill 时延与 decode 吞吐改善均至少 1.3×。<br>**[takeaway]** 这是索引集合近似重用，不是 QK 或 KV 张量真的跨层相同。 [全文](https://arxiv.org/pdf/2603.12201v1) |
 | 2026 | [MISA: Mixture of Indexer Sparse Attention for Long-Context LLM Inference](https://arxiv.org/abs/2605.07363) | arXiv 2026 (preprint) | **[problem]** 长上下文 DSA indexer 需对每个 token 做多 head score，可能盖过稀疏 attention 省下的计算。<br>**[gap]** 所有 indexer head 都执行忽略其输入相关的差异。<br>**[approach]** MISA 根据 query 使用少量 head，并以 TileLang 实现对应 fused fast path。<br>**[evidence]** 在 DeepSeek-V3.2/GLM-5 分别用原来 1/8、1/4 的 indexer heads，作者报告逐层找回超过 92% 的 DSA 入选 token；单 H200 TileLang 对原 DSA indexer 的 3.82× 是 kernel 加速，不是服务吞吐。<br>**[takeaway]** 减少 head 改变打分，要把质量和真实 runtime 一起评估。 [全文](https://arxiv.org/pdf/2605.07363v1) |
 | 2026 | [FlashPrefill V2: Block-Sparse Prefill Attention for Long-Context LLM Serving](https://arxiv.org/abs/2608.19758) | arXiv 2026 (preprint) | **[problem]** 稀疏 prefill 原型可能同时有剪枝误差、稀疏遍历开销与慢基线问题。<br>**[gap]** 只按低算量挑选布局，无法处理 GQA tile 与低精度 dense baseline。<br>**[approach]** FlashPrefill V2 用 block mean correction，融合 CSR 选择，并做稀疏流水的 FP8 适配。<br>**[evidence]** H20 128K 的 FP8 attention 算子对 FA2 最高 47.26×，相对文中 FA3/4-aligned dense 为 30.49×，不含服务全路径。<br>**[takeaway]** 倍数必须同时写 attention 形状、稀疏/精度与 dense baseline。 [全文](https://arxiv.org/pdf/2608.19758) |
+| 2026 | [Accelerating Learned Sparse Attention via Low-bit Indexing with Grouped Execution and Refinement](https://arxiv.org/abs/2612.17562v1) | arXiv 2026 (preprint; Dec 14 announcement) | **[problem]** DSA 已经稀疏取值，但 prefill 的全前缀打分与 decode 的 TopK 选择仍很重。<br>**[gap]** 单个代理 query 共享候选容易遗漏，精确重排也找不回没进候选池的 key。<br>**[approach]** LIGER 在 prefill 合并多个低位代表查询的候选后逐行原精度重排，decode 则保留 FP8 打分、按直方图取阈值桶内的部分位置。<br>**[evidence]** [图 7、表 1](https://arxiv.org/pdf/2612.17562v1#page=7) H200、DeepSeek-V3.2、约 128K 输入，双阶段相对原生的端到端加速随输出 128→1,024 从 1.67× 降到 1.55×，RULER 另降 1.37 个百分点。<br>**[takeaway]** [图 11](https://arxiv.org/pdf/2612.17562v1#page=11) 第 17 层召回仅 85.18%，应先测该层单独回退的质量与时延，不能把原精度重排当作无损。 |
 
 ##### 找第 K 个阈值需要读完所有分数吗？
 
@@ -353,15 +360,19 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 | 2026 | [IntAttention: A Fully Integer Attention Pipeline for Efficient Edge Inference](https://proceedings.mlsys.org/paper_files/paper/2026/hash/ea5ffdf7da91256ecd2770f9fd2dade9-Abstract-Conference.html) | MLSys 2026 (formal; [code/Artifact Evaluation](https://github.com/WanliZhong/IntAttention)) | **[problem]** 边缘 INT8 attention 常将 softmax 和中间量搬回浮点，限制节能。<br>**[gap]** 只量化 QK/PV 没去掉 softmax 和量化边界的转换。<br>**[approach]** IntAttention 用 IndexSoftmax 查表与整数域 scale 管理构成完整近似流水。<br>**[evidence]** Armv8 attention 算子对 FP16 最高 3.7×、能耗最多降 61%；表 1 的 Qwen3-1.7B 上，FP16/常规量化/整数流水的 PPL 为 23.013/32.945/27.751，近似并未消除质量损失。<br>**[takeaway]** 部署要同时验近似误差与整数流水，并以相同质量和端到端指标验收。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/ea5ffdf7da91256ecd2770f9fd2dade9-Paper-Conference.pdf) |
 | 2026 | [SparseDecoding: Decoding-Aware Pruning for Accurate and Efficient LLM Inference](https://arxiv.org/abs/2610.12327) | arXiv 2026 (preprint; Oct 8) | **[problem]** 基于高并行 prefill 校准的稀疏剪枝不贴合小 M decode，长输出也可能掉质量。<br>**[gap]** 2:4 的既有 kernel 在作者 decode shape 反而仅为 dense 的 0.85–0.87×。<br>**[approach]** SparseDecoding 用生成轨迹校准剪枝并为小 M 调优 N:M SpMV。<br>**[evidence]** 表 3 在 GPT-Fast/A100、上下文 512、50 次预热再测 50 次：Llama3.3-70B 的 dense/2:4/16:32 为 21.67/30.17/32.13 tok/s，后两者同留 50% 权重但速率不同。<br>**[takeaway]** 用真实 autoregressive 轨迹检查剪枝，不能用 prefill 稀疏倍率替代。 [全文](https://arxiv.org/pdf/2610.12327) |
 
-### Kernel DSL & Compilers (20)
+<a name="kernel-dsl--compilers-20"></a>
+
+### Kernel DSL & Compilers (21)
 
 Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 #### Search spaces, tensor layouts and schedule synthesis
 
-##### 编译器该搜索调度、布局还是等价计算图？
+<a name="编译器该搜索调度布局还是等价计算图"></a>
 
-**同题辨析** · Ansor 选择调度，TensorIR 与 Linear Layouts 约束映射，Mirage 可改变计算图。允许代数改写后必须重新说明参考精度和搜索空间。
+##### 算子语义给定后，编译器如何搜索调度和布局？
+
+**同题辨析** · Ansor 搜索调度，TensorIR 表达硬件原语，Linear Layouts 约束数据在线程和寄存器间的映射。固定精度与输入形状，分开比较搜索耗时和所得程序的执行时间。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -370,8 +381,16 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 | 2023 | [Hidet: Task-Mapping Programming Paradigm for Deep Learning Tensor Programs](https://doi.org/10.1145/3575693.3575702) | ASPLOS 2023 | **[problem]** 复杂 GPU kernel 的协作加载和多级调度难在外部 schedule 中表达。<br>**[gap]** 先固定循环树再套一系列重写，难组合异步访问与软件流水。<br>**[approach]** Hidet 把 task mapping 嵌入 tensor program，并分解 fused 子图调度和优化搜索。<br>**[evidence]** 图 16–17 在 RTX 3090 对照整网延迟与调优时间：所测模型最高 1.48×、平均 1.22×；对 AutoTVM/Ansor 的调优时间分别缩短约 20×/11×，不是三组推理倍率。<br>**[takeaway]** 可表达性与搜索成本共同决定编译器价值。 [全文](https://arxiv.org/pdf/2210.09603) |
 | 2023 | [TensorIR: An Abstraction for Automatic Tensorized Program Optimization](https://doi.org/10.1145/3575693.3576933) | ASPLOS 2023 | **[problem]** 针对 tensor intrinsic 做自动分块和 lowering 时，普通标量 loop IR 不保留所需语义。<br>**[gap]** 如果 tile 语义和访问约束只隐含于 loop nest，重写后难可靠匹配硬件操作。<br>**[approach]** TensorIR 用带访问与 iteration 域的 block 表达 tensorized 计算，支持可搜索变换和 intrinsic 匹配。<br>**[evidence]** 图 12 的 NVIDIA 整网并非全胜 TensorRT：MobileNetV2 高约 30%，ResNet50/BERT-large 仅达 88%–100%；Graviton2 的另组 INT8 结果需要单独声明 sdot intrinsic。<br>**[takeaway]** 检查块如何被映射到实际硬件指令，不把某个算子倍率外推至所有平台。 [全文](https://arxiv.org/pdf/2207.04296) |
 | 2024 | [Ladder: Enabling Efficient Low-Precision Deep Learning Computing through Hardware-aware Tensor Transformation](https://www.usenix.org/conference/osdi24/presentation/wang-lei) | OSDI 2024 | **[problem]** 自定义低精度格式的逻辑 dtype 不总和硬件 Tensor Core 的输入布局一致。<br>**[gap]** 手写转换容易引入完整临时张量，单独优化 kernel 难覆盖多个硬件和格式。<br>**[approach]** Ladder 用硬件感知 tensor transformation 重写布局和低位转换，并和计算一起调度。<br>**[evidence]** §5.2 的 A6000 上，W1A8 对 Welder 最高 14.6×，W4A16 对 vLLM 平均 2.0×，FP16 对 Welder 平均 1.2×；换格式、换基线，所得倍率回答的不是同一问题。<br>**[takeaway]** 厘清自定义 dtype、硬件算术和物化边界，才能迁移结果。 [全文](https://www.usenix.org/system/files/osdi24-wang-lei.pdf) |
-| 2025 | [Mirage: A Multi-Level Superoptimizer for Tensor Programs](https://www.usenix.org/conference/osdi25/presentation/wu-mengdi) | OSDI 2025 | **[problem]** tensor program 还可跨算子做代数变换和消除 HBM 中间结果。<br>**[gap]** 只在既有运算图上调 tile 会遗漏执行等价但更高效的图。<br>**[approach]** Mirage 在算子、线程块和线程层搜索 µGraph，以有限域随机检验筛除不等价变换，再用浮点测试排除大数值误差，并非逐位等价证明。<br>**[evidence]** GatedMLP 的两个 matmul 在同一 block 并行并融合后处理：A100 为 1.5×、H100 为 2.7–3.3×；替换四个 PyTorch 模型中的核后，图 11 整网仅 0.9–1.9×，离线搜索最长 4 小时。<br>**[takeaway]** 报告候选出现所需搜索代价，也要验证浮点误差边界。 [全文](https://www.usenix.org/system/files/osdi25-wu-mengdi.pdf) |
 | 2026 | [Linear Layouts: Robust Code Generation of Efficient Tensor Computation Using F₂](https://doi.org/10.1145/3760250.3762221) | ASPLOS 2026 | **[problem]** Triton 的 layout 与转换以大量手工 pattern case 维护，很难兼顾任意 shape 和 swizzle。<br>**[gap]** 局部 padding 启发式不保证低 bank conflicts 或较少跨线程移动。<br>**[approach]** Linear Layouts 将硬件线程与 tensor 索引写成 F₂ 线性映射，推导转换与 shared-memory layout。<br>**[evidence]** 作者对 FP8 转置以消除 padding 启发式的冲突为目标；另在 GH200 的真实 Triton 核上相对旧布局为 0.96–1.40×，MI250 为 1.00–1.03×，不能从硬件线性表示推出统一加速。<br>**[takeaway]** 这是 layout 计算方法及单算子证据，不是 Triton 对所有任务都提速。 [全文](https://arxiv.org/pdf/2505.23819) |
+
+##### 改写计算图时，哪些中间结果能省掉或跨步复用？
+
+**同题辨析** · Mirage 在一次计算中寻找等价图，InferGen 从跨步依赖推导能保留的状态。前者要核对代数改写的数值误差，后者还要检查回退、分叉后各项状态是否属于同一前缀。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2025 | [Mirage: A Multi-Level Superoptimizer for Tensor Programs](https://www.usenix.org/conference/osdi25/presentation/wu-mengdi) | OSDI 2025 | **[problem]** tensor program 还可跨算子做代数变换和消除 HBM 中间结果。<br>**[gap]** 只在既有运算图上调 tile 会遗漏执行等价但更高效的图。<br>**[approach]** Mirage 在算子、线程块和线程层搜索 µGraph，以有限域随机检验筛除不等价变换，再用浮点测试排除大数值误差，并非逐位等价证明。<br>**[evidence]** GatedMLP 的两个 matmul 在同一 block 并行并融合后处理：A100 为 1.5×、H100 为 2.7–3.3×；替换四个 PyTorch 模型中的核后，图 11 整网仅 0.9–1.9×，离线搜索最长 4 小时。<br>**[takeaway]** 报告候选出现所需搜索代价，也要验证浮点误差边界。 [全文](https://www.usenix.org/system/files/osdi25-wu-mengdi.pdf) |
+| 2026 | [No More Engine Support Required: Turning Any PyTorch Model into Fast LLM Inference](https://arxiv.org/abs/2612.18018v1) | arXiv 2026 (preprint; Dec 14 announcement) | **[problem]** 同一个 PyTorch forward 同时读完整 KV 和循环累积量，怎样生成可增量执行、又能安全恢复前缀的图？<br>**[gap]** 只优化一次 forward 不会推导跨步状态；从第 8 步退到第 6 步能截短 KV，却不能靠改长度撤销第 7、8 步的累加。<br>**[approach]** InferGen 从 ATen 依赖推导每步要读和保留的状态，取各状态可恢复位置的交集，检查计算等价、活跃分支和预填充与解码的状态一致性后才替换内核。<br>**[evidence]** [图 8c](https://arxiv.org/pdf/2612.18018v1#page=11) Qwen3-8B、vLLM eager、关闭前缀缓存、16 条 2,048 入/128 出，开启引擎映射后 batch 1 加速 1.34×，batch 16 为 7.52×。<br>**[takeaway]** 关映射时 DynamicCache 只能合并对齐的请求，差值包含分页和合批收益；[§9](https://arxiv.org/pdf/2612.18018v1#page=12) 动态控制流还会退回重放。 |
 
 #### Portable tile languages and hardware-specific lowering
 
@@ -537,7 +556,9 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 | 2026 | [KVBuffer: IO-aware Serving for Linear Attention](https://arxiv.org/abs/2605.19049) | arXiv 2026 (preprint) | **[problem]** 线性 attention 在逐 token 全量 state 更新时吞吐低，投机验证还要保存中间版本。<br>**[gap]** 把所有 state 即刻展开读写，会丢失 stage 中缓存 K/V 和批处理的机会。<br>**[approach]** SGLang 原型缓冲近期 K/V，常规 decode 把多步递推攒成一次 chunk 更新；投机时并行算各候选输出、不为每个候选保存完整中间状态，短上下文还能直接从缓冲计算。<br>**[evidence]** [Figs. 5–7](https://arxiv.org/pdf/2605.19049) 分三档：普通大批 decode 吞吐最高 1.47×；Qwen3.5-4B 验 8 个 token 的 kernel 为 2.77×；另一个验 4 个的服务实验最多容纳 5× 请求、吞吐最高 1.9×，不是等并发的内核加速。<br>**[takeaway]** 普通解码另看附录 Table 4：ShareGPT 上 Nemotron-3-Nano-4B、1 req/s 的两种实现同为 219.4 tok/s；能多容纳请求，不会让固定的低到达率自己升高。 [全文](https://arxiv.org/pdf/2605.19049) |
 | 2026 | [ReplaySSM: Cache SSM Inputs, Not State](https://arxiv.org/abs/2610.13778) | arXiv 2026 (preprint; Oct 9; [vLLM fork/code](https://github.com/Johnny-Liou/ReplaySSM)) | **[problem]** 混合 SSM 模型能因整块状态读写在长上下文下仍被 recurrent step 卡住。<br>**[gap]** 直接缓存完整 state 代价大，而将所有历史重跑亦不可行。<br>**[approach]** 保留一个递推 checkpoint 和近期 SSM 输入，非 flush 步只算输出，周期性重放更新 checkpoint；投机回退可截短输入缓冲。读输出用的低精度副本与更新用的高精度 checkpoint 可以分开。<br>**[evidence]** [Table 6](https://arxiv.org/pdf/2610.13778) 的 B300、L=16、FP32 state：四种 hybrid 在 batch 256 的整步是 1.20–1.47×，但 batch 1 全部只有 0.96–0.99×；batch 512 两个大模型的比率还受基线被功耗墙降频影响。<br>**[takeaway]** 估计重放窗口和 batch 的盈亏点，再看是否挤掉正常 attention 的收益。 [全文](https://arxiv.org/pdf/2610.13778) |
 
-### Kernel Automation & Tools (26)
+<a name="kernel-automation--tools-26"></a>
+
+### Kernel Automation & Tools (28)
 
 自动搜索/调优、Profiling、Correctness 和诊断。
 
@@ -558,7 +579,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 访存、数值与批不变性各需什么检查？
 
-**同题辨析** · Triton-Sanitizer 针对地址访问且全文待核。数值参考、批不变性和访问检查捕获不同错误，应分别报告通过集及交集。
+**同题辨析** · Triton-Sanitizer 针对地址访问且全文待核。KCert 证明的是给定输入契约下的改写。数值参考、批不变性和访问检查捕获不同错误，需分别报告通过集及交集。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -566,6 +587,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 | 2026 | [Ave: Guiding Agentic GPU Optimization Using Data-Flow Invariants](https://arxiv.org/abs/2604.18616v2) | SOSP 2026 | **[problem]** 在 MI300X 上生成高效 GEMM、Flash Attention 与 MoE 需要同时满足布局、搬运和指令调度约束。<br>**[gap]** 单元测试与整体 profile 能告诉 agent 失败或慢，却不指出哪个数据关系首次遭破坏。<br>**[approach]** Ave 在 tile DSL 中以 tag 和 assertion 表达 data-flow invariants，用静态分析和 SMT 返回反例，并让 planner 与 lowering agent 分工。<br>**[evidence]** MI300X 五种配置的 GEMM、Attention 与 MoE 达到手调库吞吐的 89–99%；表 3 用 GPT-5.6 Sol 和 DSL 示例、最多三次尝试，L1/L2 各百题有 100/88 题通过，但优化后分别只有 54/29 题快于参考。<br>**[takeaway]** 检查的是已表达的约束，不是全程序等价；较早 ARGUS 预印本和此版数字不同。 [全文](https://arxiv.org/pdf/2604.18616v2) |
 | 2026 | [God Does Not Play Dice: Enforcing Batch Invariance in Agentic Kernel Generation](https://arxiv.org/abs/2610.36623) | arXiv 2026 (preprint; submitted Oct 27) | **[problem]** 连续批处理里，同一请求若随同批伙伴变化而产生不同位模式，将损害输出可复现性。<br>**[gap]** 普通参考正确性只检查容差下的输出，不检查不同 batch context 的 bitwise invariance。<br>**[approach]** BIEvolve 在计时前先按 contract 静态排查跨样本依赖，再用多种 batch context 动态检验并把失败原因反馈给 agent。<br>**[evidence]** 131 个已发布产物中，83 个具有独立样本的 batch 语义，其中 19 个违反不变性；表 2 的三种 agent 将 BI 通过率从 67.6% 提到 91.9%，普通正确率却仅从 94.9% 到 95.7%，几何平均加速保留 91.8%。<br>**[takeaway]** batch invariance、相对参考的数值正确性和设备时间应作为三道不同的 gate。 [全文](https://arxiv.org/pdf/2610.36623) |
 | 2026 | [Learning to Formulate: Agentic Hardware-Software Co-Design of AI Infrastructure through Progressive Optimization and Verification (Formulaic)](https://arxiv.org/abs/2610.39380) | arXiv 2026 (preprint; Oct 29) | **[problem]** 跨模型层、编译和芯片资源的选择相互制约，固定一层再优化会排除某些组合。<br>**[gap]** 让 agent 直接给设计并不能证明其正确或让搜索覆盖硬件约束。<br>**[approach]** Formulaic 由 agent 生成有正确性条件的模板和代价模型，由 solver 搜索并以验证、测量反馈；wall relaxation 给紧约束定价以选择硬件变化。<br>**[evidence]** GB10 实测 Qwen3-8B 整层，八个场景较 SGLang 几何平均 1.075×；另在 Ventus 的 Qwen2.5-0.5B 仿真、1.11 mm² 面积上限下，最坏场景周期相对参考从纯软件的 0.934 降至软硬联合的 0.428。<br>**[takeaway]** 分开阅读真实单层、芯片仿真与证明复用结果，不能合成一条端到端 co-design 加速。 [全文](https://arxiv.org/pdf/2610.39380) |
+| 2026 | [KCert: A Verified Optimizing Compiler for GPU Kernels](https://arxiv.org/abs/2612.18795v1) | arXiv 2026 (preprint; Dec 14 announcement) | **[problem]** 自动优化量化 GEMV 时，打包权重的符号扩展错一位可能只在少数输入上出错。<br>**[gap]** 抽样数值对照不覆盖全部码字，访存合法也不能保证解包正确。<br>**[approach]** KCert 在 Rocq 中逐个证明 MLIR 改写遵守输入与数值约定，搜索时只检查每一步的适用条件；允许有界舍入误差的改写和逐位精确改写分开验收。<br>**[evidence]** [表 4](https://arxiv.org/pdf/2612.18795v1#page=10) A100 PCIe、4,096×4,096、group 128、三个种子，4-bit AWQ 与 GPTQ 相对 Marlin 分别为 1.22×、1.05×，两者均为有误差界的单核结果。<br>**[takeaway]** [§3.5](https://arxiv.org/pdf/2612.18795v1#page=7) 省掉输入范围扫描就把前提转给调用方，后端和硬件也仍是可信假设；不要把改写证明扩成最终二进制无条件正确。 |
 
 #### Kernel search, compiler feedback and evolving workflows
 
@@ -594,7 +616,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 怎样分配搜索预算并利用实测反馈？
 
-**同题辨析** · KernelBand 先剪枝，CAKE 改中间表示，ForgeKernel 分离计划与实现。比较在相同设备分钟内首次正确、首次超基线和最终最好三条时间线。
+**同题辨析** · KernelBand 先剪枝，CAKE 改中间表示，ForgeKernel 分离计划与实现，QiMeng 检查实现是否保留了计划中的关键操作。比较在相同设备分钟内首次正确、首次超基线和最终最好三条时间线。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -603,6 +625,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 | 2026 | [CANNBot-CAKE: Collaborative Agentic Kernel Evolution for Ascend NPU](https://arxiv.org/abs/2610.31034) | arXiv 2026 (preprint; Oct 22) | **[problem]** 昇腾自定义算子缺少足够多可学的 AscendC 示例，单一 DSL 很难覆盖不同实现成本。<br>**[gap]** 只生成代码或套 GPU 决策不能同时处理可编译、正确性及实测瓶颈。<br>**[approach]** CANNBot-CAKE 以多 DSL 路由连接生成与实测演化，按 profile/roofline 签名选择策略，并把经审阅经验记入知识库。<br>**[evidence]** 950PR、CANN-Bench 53 个算子通过 1,060/1,060 标准用例；隐藏用例为 4,167/4,240，按算子要求全部隐藏用例均过时仅 38/53，综合评分 78.63/100 不是加速比。<br>**[takeaway]** 标准集全过不能取代隐藏形状，950PR 成绩不能作为 910B2 的提速或正确性承诺。 [全文](https://arxiv.org/pdf/2610.31034) |
 | 2026 | [ForgeKernel: Self-Evolving Kernels Catching and Surpassing Experts and Agents](https://arxiv.org/abs/2611.04998) | arXiv 2026 (preprint, Nov 3) | **[problem]** 一次性 agent 即使找到快 kernel，也可能无法复用后来才测清的瓶颈及设计理由。<br>**[gap]** 盲目改最快候选或只积累提示词会丢掉编译器、硬件和输入相关性。<br>**[approach]** ForgeKernel 把架构计划与实现分开，由 profiler/反汇编与 sealed reference 反馈给可复用机制库，再决定下轮结构。<br>**[evidence]** 表 1：910C CANN-Bench v1.1 为评分参考的 1.84×，隐藏 4,185/4,240；B200 SOL 26 算子、660 项为其参考的 5.54×，但图 3–4 换成手调专家实现，跨 Hopper/Blackwell 的 22 个配置几何平均仅高 1.6%。<br>**[takeaway]** 两平台的基线、评分与 case 不同；重点学密封验证和设计证据，不横向比较榜单数字。 [全文](https://arxiv.org/pdf/2611.04998) |
 | 2026 | [Evolving Agent Teams](https://arxiv.org/abs/2610.36848) | arXiv 2026 (Oct 27 preprint; UC Berkeley) | **[problem]** 固定 agent 团队反复在 MLA Paged Decode 同一实现附近调参可能停滞。<br>**[gap]** 固定角色与换随机种子难保留为什么旧结构失败，也不一定会产生新结构。<br>**[approach]** Evolving Agent Teams 让 supervisor 按当前瓶颈重组角色，并用 learning doc、历史和产物传递实测线索。<br>**[evidence]** H100 的 47 个 MLA decode 工作负载，固定 800 美元模型调用预算的两次结果仅为 FlashInfer 的 0.721×/0.685×；延长预算后约 1.2×（含 plan），若只比 run() 则约 0.96×。<br>**[takeaway]** 应区分减少 plan 开销和设备内核加速，也不要把延长预算的最佳值当成匹配预算结果。 [全文](https://arxiv.org/pdf/2610.36848) |
+| 2026 | [QiMeng-KernelAgent: Closing the Feedback-Action Loop for High-Performance Kernel Generation](https://arxiv.org/abs/2612.18369v1) | arXiv 2026 (preprint; Dec 14 announcement) | **[problem]** 生成的 CUDA 核已经过数值检查，为什么计划里的矩阵单元和流水却没有真正用上？<br>**[gap]** 只反馈总时延，难以区分计划本身就差和代码没照计划执行。<br>**[approach]** QiMeng 用 PlanDSL 显式描述切块、访存与重叠，以事件图定位计划瓶颈，落到 CUDA 后依次检查实现对齐、数值和设备性能。<br>**[evidence]** [表 32、清单 19](https://arxiv.org/pdf/2612.18369v1#page=42) A800 上的 DSA 实例把共享原子累加改为 warp 私有部分和再归并，平均时延从 127.34 降至 113.21 µs，23 组正确性用例通过。<br>**[takeaway]** 随后继续调优的最后一版反而变慢；保留每次尝试的实测及回滚点，不能用历史最佳曲线判断每次反馈都有效。 |
 
 #### Engine-level optimization and continual deployment
 

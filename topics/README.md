@@ -4,19 +4,19 @@
 
 Eight technical topics connect principles, upstream implementations, engineering developments, industry practice and research literature. Each publication has one primary home; cross-links are encouraged.
 
-The research inventory contains **975 source-curated papers across 44 engineering directions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
+The research inventory contains **991 source-curated papers across 44 engineering directions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
 | Mechanism | Canonical entries | Sub-groups | Start with this question |
 |---|---:|---:|---|
-| [Kernels & Compilers](kernels-compilers.md) | 138 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
-| [KV Cache & Context Memory](kv-cache-memory.md) | 179 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
-| [Decoding Acceleration](decoding-acceleration.md) | 104 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
+| [Kernels & Compilers](kernels-compilers.md) | 142 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
+| [KV Cache & Context Memory](kv-cache-memory.md) | 183 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
+| [Decoding Acceleration](decoding-acceleration.md) | 109 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
 | [Quantization & Compression](quantization-compression.md) | 53 | 6 | Does a smaller format reduce bytes, or also change arithmetic? [Diagnose the execution path](quantization-compression.md#quantization-diagnosis). |
 | [MoE & Sparse Execution](moe-sparse-execution.md) | 91 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Diagnose a slow MoE layer](moe-sparse-execution.md#diagnose-a-slow-moe-layer). |
-| [Runtime & Scheduling](runtime-scheduling.md) | 166 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
+| [Runtime & Scheduling](runtime-scheduling.md) | 169 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
 | [Distributed & Disaggregated Serving](distributed-serving.md) | 144 | 5 | Which phase owns the state, and who pays for moving it? [Locate the bottleneck](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy). |
 | [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 100 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
-| **Total** | **975** | **44** | |
+| **Total** | **991** | **44** | |
 
 ## 固定实验平台
 
@@ -51,13 +51,13 @@ The research inventory contains **975 source-curated papers across 44 engineerin
 
 ## 按问题找论文
 
-从 **235 个小问题** 进入 975 篇原条目。上层保留 44 个方向和 154 个阅读组。每个问题先给一段同题辨析，再列 1–7 篇论文。**61 组重点对照**把容易混用的实验条件放在同一行，附上游入口与企业证据。要看完整证据，点论文简称回到小组，再看论文标题和证据栏的原始链接。
+从 **237 个小问题** 进入 991 篇条目。上层保留 44 个方向和 154 个阅读组。每个问题先给一段同题辨析，再列 1–7 篇论文。**61 组重点对照**把容易混用的实验条件放在同一行，附上游入口与企业证据。要看完整证据，点论文简称回到小组，再看论文标题和证据栏的原始链接。
 
 | 专题与小问题索引 | 小问题 | 研究与落地 | 从一个具体问题开始 |
 |---|---:|---|---|
-| [算子与编译](kernels-compilers.md#问题速查) | 30 | [9 组对照](kernels-compilers.md#同题对照) | 短 query 为什么吃不满卡？ |
+| [算子与编译](kernels-compilers.md#问题速查) | 31 | [9 组对照](kernels-compilers.md#同题对照) | 短 query 为什么吃不满卡？ |
 | [KV 与上下文](kv-cache-memory.md#问题速查) | 44 | [7 组对照](kv-cache-memory.md#同题对照) | 主机命中值得保留吗？ |
-| [解码加速](decoding-acceleration.md#问题速查) | 25 | [8 组对照](decoding-acceleration.md#同题对照) | 训练改进能否落到目标引擎？ |
+| [解码加速](decoding-acceleration.md#问题速查) | 26 | [8 组对照](decoding-acceleration.md#同题对照) | 训练改进能否落到目标引擎？ |
 | [量化与压缩](quantization-compression.md#问题速查) | 17 | [7 组对照](quantization-compression.md#同题对照) | W4/W3 是校准好还是装卡少？ |
 | [MoE 与稀疏执行](moe-sparse-execution.md#问题速查) | 26 | [6 组对照](moe-sparse-execution.md#同题对照) | 交换变快和通信被遮住有什么区别？ |
 | [运行时与调度](runtime-scheduling.md#问题速查) | 39 | [8 组对照](runtime-scheduling.md#同题对照) | 优先救首 token 还是避免中途停顿？ |
@@ -96,7 +96,7 @@ The research inventory contains **975 source-curated papers across 44 engineerin
 
 - **能直接比较**的首选是同一论文、同一测试床里只改变一项机制的消融。跨论文若模型、精度、输入与生成长度、并发、硬件、基线或统计窗口不同，只比较机制与适用条件。结果均沿用原条目的来源，未独立复现实验。
 - **研究、上游与生产各回答一层问题。** 论文支持指定条件下的实验或推导。代码支持某版本存在一条实现路径，还要查设备、模型、开关和回退。企业报告仅支持披露过的环境。服务 API、离线测试和生产流量不可互相替代。
-- **记录形式与全文状态分开看。** 953 篇有五段记录，22 篇为简述。参见[本次对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)。按[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)，32 篇全文待核或待重核，含全部 22 篇简述和 10 篇五段记录。本次补齐 DepCache 和 FlashGen 的标记。其摘要、制品和旧定位可供追查，暂不据其做性能排名。其余条目也应按证据栏核对版本。
+- **记录形式与全文状态分开看。** 969 篇有五段记录，22 篇为简述。参见[12 月 12 日对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)，该批统计是历史记录。按[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)，32 篇全文待核或待重核，含全部 22 篇简述和 10 篇五段记录。本次补齐 DepCache 和 FlashGen 的标记。其摘要、制品和旧定位可供追查，暂不据其做性能排名。其余条目也应按证据栏核对版本。
 
 [离线比较器生成方式](../CURATION.md#离线同题比较) · [企业档案](../organizations/README.md) · [上游项目](../communities/README.md)
 
