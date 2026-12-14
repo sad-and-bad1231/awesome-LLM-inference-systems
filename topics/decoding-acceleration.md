@@ -27,6 +27,17 @@ Speculative decoding proposes a continuation, verifies it with a target model, a
 
 **边界示例**　同一调度步，A 排 4 槽、语法过滤 1 槽、接受 2 个，B 排 1 槽、接受 0 个。按请求计 2 次草稿，总接受率为 2/4，平均接受长度为 1 + 2/2 = 2。第 2 位只有 A 提出且通过，[日志逐位置接受率](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L107-L118)仍是 1/2，分母不是提出该位置的次数。统计后调度器还会[按停止条件截短输出](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L2493-L2510)，吞吐要另数实际交付。
 
+### Decode 图回放了，究竟跑了几行？
+
+在上述固定版本的 **MRv2** 上，以下是源码分支和 CPU 最小反例，不是设备计时。先分开看请求阶段、图输入形状、attention 参数和最终输出。
+
+| 现象 | 可复核的最小对照 |
+|---|---|
+| 回放 Decode 图的请求仍在填 prompt | [Core 阶段判定](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/worker/gpu/model_runner.py#L1298-L1351)在未启用 PCP 时，把已有上下文、这步只补 **1 个真实 prompt token** 的请求纳入 Decode 图候选。例：prompt 101，已算 100，本轮 1 个 prompt token + 4 个占位草稿，可以得到均匀宽度 5，`has_prefill` 仍为真；从 0 开始或这步补 2 个真实 token 都不满足该分支。能否回放还要匹配[捕获描述符](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/worker/gpu/cudagraph_utils.py#L106-L133)，而 Ascend [仍从 prompt 缓冲取真实输入](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v2/model_runner.py#L1043-L1058)。 |
+| 图有 20 行，不代表验证了 20 行真实数据 | 非自适应验证时，两个各有 5 行的真实请求若命中四请求、每请求 5 行的 FULL 图，[runner 输入](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v2/model_runner.py#L895-L914)有 10 个归属真实请求的输入行和 10 个图填充行；[FIA 对齐](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v2/model_runner.py#L1503-L1546)将累积 query 边界从 `[0,5,10]` 补到 `[0,5,10,15,20]`。普通 GQA 的 [FIA 查询边界](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L340-L371) 和 [KV 写入切片](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1226-L1239) 分开计，填充行不代表额外提交；实际 kernel 做了多少工作还要看 backend 和 trace。 |
+
+**测量顺序。** 同一组请求先分开报纯 decode 与混入短 prefill 两类步数。逐步记录真实请求的 query 边界、图档填充后形状、实际 backend 与 replay，再用**无采集 decode 墙钟 / 实际提交 token**比较配置；诊断 trace 单独采。仅看到 FULL 标记、同一日志中的 token 数或相同接受长度，都不能给验证成本归因。
+
 ### 上游与跨平台资料
 
 以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。

@@ -86,7 +86,7 @@ For two concrete production-code questions: [FastDeploy cache-aware routing](htt
 
 ### Execution graphs and host–device coordination
 
-Execution graphs reuse a launch/dependency graph as request count, query length, KV slots and sampling state change. They are not compiler IR or fused device kernels. Track coverage, padding, metadata movement, memory-pool lifetime, replay correctness, startup and exposed host gaps.
+Execution graphs reuse a launch/dependency graph as request count, query length, KV slots and sampling state change. They are not compiler IR or fused device kernels. Track coverage, padding, metadata movement, memory-pool lifetime, replay correctness, startup and exposed host gaps. The [Ascend verification example](decoding-acceleration.md#decode-图回放了究竟跑了几行) separates prompt progress, captured row count and actual output tokens.
 
 | Mechanism | First-party reading route | Trade-off |
 |---|---|---|
