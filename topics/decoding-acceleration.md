@@ -27,6 +27,10 @@ Speculative decoding proposes a continuation, verifies it with a target model, a
 
 **边界示例**　同一调度步，A 排 4 槽、语法过滤 1 槽、接受 2 个，B 排 1 槽、接受 0 个。按请求计 2 次草稿，总接受率为 2/4，平均接受长度为 1 + 2/2 = 2。第 2 位只有 A 提出且通过，[日志逐位置接受率](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L107-L118)仍是 1/2，分母不是提出该位置的次数。统计后调度器还会[按停止条件截短输出](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L2493-L2510)，吞吐要另数实际交付。
 
+**一次回传 5 个 ID，用户到底拿到多少？** 固定 Core 版本里，投机接受计数先于 scheduler 的 EOS／长度截断；即使过了这关，[frontend 也先记 generation tokens 和 ITL，再检测文本 stop string、移除尾部 ID](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/engine/output_processor.py#L717-L775)。CPU 对照：同一个 runner 返回 5 个 ID，无停止条件时 engine 计 5、最终保留 5；若第 3 个 ID 补全文本 stop string，engine 仍计 5、最终只保留 3，且 [stop string 本身可以不出现在文本里](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/engine/detokenizer.py#L132-L153)；若 scheduler 的剩余长度上限只有 2，则 engine 和最终都计 2。[Chat Completions 非流式 usage](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/chat_completion/serving.py#L1148-L1157) 按最终 ID 数，不是把可见文本重新 tokenize。
+
+**ITL 也要看观察点。** [Core 统计](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/metrics/stats.py#L547-L554)对请求每次回传记一次间隔：距上次 125 ms 的回传即使含 5 个 ID，也只产生一个 125 ms 样本，不是五个 25 ms 样本。比 MTP 配置时，分别报告对齐时间窗内的墙钟／最终 ID 数，以及用户端有内容的 chunk 间隔；后者不要和 engine ITL 混为一个分布。
+
 ### Decode 图回放了，究竟跑了几行？
 
 在上述固定版本的 **MRv2** 上，以下是源码分支和 CPU 最小反例，不是设备计时。先分开看请求阶段、图输入形状、attention 参数和最终输出。
