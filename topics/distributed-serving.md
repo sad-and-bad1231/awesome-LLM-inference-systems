@@ -146,10 +146,10 @@ Engineering directions organize the research literature by primary mechanism; re
 |---|---:|---|
 | [Parallelism & Scale-Up](#parallelism--scale-up-27) | 27 | TP/PP/EP/CP、超节点/机架拓扑与扩展效率。 |
 | [Disaggregated Compute Stages](#disaggregated-compute-stages-37) | 37 | P/D、Attention–FFN 与多阶段资源解耦。 |
-| [KV Transfer & Communication](#kv-transfer--communication-28) | 28 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
+| [KV Transfer & Communication](#kv-transfer--communication-29) | 29 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
 | [Fleet Scaling & Reliability](#fleet-scaling--reliability-31) | 31 | 实例编排、弹性扩容、故障恢复及 Live Migration。 |
 | [Heterogeneous & Edge Serving](#heterogeneous--edge-serving-29) | 29 | 多种 GPU/NPU、CPU-GPU、边缘及跨设备推理。 |
-| **Total** | **152** | |
+| **Total** | **153** | |
 
 ## 同题对照
 
@@ -182,7 +182,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 - **Parallelism & Scale-Up** · [如何沿序列切分长上下文并动态调节分片？](#如何沿序列切分长上下文并动态调节分片)（6） · [流水线微批如何减少阶段空泡？](#流水线微批如何减少阶段空泡)（4） · [怎样在线切换并行布局而不做完整重启？](#怎样在线切换并行布局而不做完整重启)（7） · [如何减少张量并行通信或匹配互连？](#如何减少张量并行通信或匹配互连)（7） · [视频流水提高帧率时，首帧也会更早吗？](#视频流水提高帧率时首帧也会更早吗)（3）
 - **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（6） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（6） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（4） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（5） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
-- **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（7） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（5） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（6） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（5） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
+- **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（7） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（6） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（6） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（5） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
 - **Fleet Scaling & Reliability** · [怎样让权重与执行图尽快进入可服务状态？](#怎样让权重与执行图尽快进入可服务状态)（7） · [集群怎样按成本、功耗和资源可用性放置请求？](#集群怎样按成本功耗和资源可用性放置请求)（7） · [如何保存和迁移已提交的请求状态？](#如何保存和迁移已提交的请求状态)（5） · [如何缩短进程恢复与备用实例接管时间？](#如何缩短进程恢复与备用实例接管时间)（5） · [部分 rank 故障后怎样修复通信和并行组？](#部分-rank-故障后怎样修复通信和并行组)（4） · [外部环境状态和策略权重怎样在集群中流动？](#外部环境状态和策略权重怎样在集群中流动)（3）
 - **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（7） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（5） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（4）
 
@@ -194,7 +194,9 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="papers-151"></a>
 
-## Papers (152)
+<a name="papers-152"></a>
+
+## Papers (153)
 
 <a name="parallelism--scale-up-29"></a>
 
@@ -285,7 +287,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 |---|---|---|---|
 | 2026 | [StreamDiffusionV2: A Streaming System for Dynamic and Interactive Video Generation](https://proceedings.mlsys.org/paper_files/paper/2026/hash/698cfaf72a208aef2e78bcac55b74328-Abstract-Conference.html) | MLSys 2026 | **[problem]** 实时视频扩散先要在截止前出首帧，还要持续输出而不抖动。<br>**[gap]** 离线批量优化无法直接平衡逐帧 deadline 与多卡出帧率。<br>**[approach]** 流式队列混合按 denoise 步及 layer 划分的流水，配合滚动 KV 和逐帧去噪。<br>**[evidence]** [正式稿图 9–10](https://proceedings.mlsys.org/paper_files/paper/2026/file/698cfaf72a208aef2e78bcac55b74328-Paper-Conference.pdf#page=8) 在 4×H100、14B、512×512、BF16 下，去噪 1 步和 4 步分别为 58.28 和 31.62 FPS；首帧另测 2 步，输入 16 FPS 时为 0.47 s。<br>**[takeaway]** 首帧包含攒帧和处理时间，不能将 0.47 s 和 58.28 FPS 拼成同一配置。 |
 | 2026 | [FlashRT: Agent Harness for Guiding Agents to Deploy Real-Time Multimodal Applications](https://arxiv.org/abs/2607.18171) | arXiv 2026 (preprint; CMU InfiniAI Lab; [code](https://github.com/Infini-AI-Lab/FlashRT)) | **[problem]** 多组件实时会话先要输出首帧，串行按整段音频转视频会把首帧卡在完整生成后。<br>**[gap]** 只换底层 kernel 或不拆数据依赖无法让首帧在中间结果就绪时开始。<br>**[approach]** FlashRT 引导 agent 根据数据流构建流式多卡部署，跨 denoise 步组成流水。<br>**[evidence]** [表 1–2](https://arxiv.org/html/2607.18171v2#S5.SS2) 的 LiveAvatar 从 2 张 B200 流式执行改为 6 张卡分摊去噪步骤，理论可持续帧率从 30.92 升到 133.48 FPS，首输出却从 1.69 变为 1.72 s。<br>**[takeaway]** 约 70× 的首输出改善来自单卡整段生成改为双卡流式；4.3× 是后续扩卡的生成能力之比，不是实际播放帧率。 |
-| 2026 | [TeleServe: Serving Interactive Action-Conditioned World Models for Fast Visual Responses](https://arxiv.org/abs/2612.08979v1) | arXiv 2026 (preprint) | **[problem]** 动作到可见响应既依赖本块 RGB，又受上一块播放积压约束，下一块的因果状态就绪是另一个时点。<br>**[gap]** 按整块串行跑去噪、VAE 和写回，把可显示帧跟尚未提交的状态绑住，按 FPS 优化又可能放大动作响应尾延迟。<br>**[approach]** 拆出 denoise/refresh 状态所有权，让 RGB 和 KV 独立完成；用步边界调度及跨会话 refresh 合批覆盖交接。<br>**[evidence]** [全文 §5.2、§5.5 表 3](https://arxiv.org/html/2612.08979v1#S5.SS5)：4×H100、BF16 ABot-World-0、24 会话突发，重新绑定 RGB/KV 后 p95 TTFC 从 1.308 增至 1.539 s，FPS/session 11.858→11.558；改成 2:2 分池，p95 A2F-Vis 反从 1.641 降到 1.597 s，但 FPS/session 掉到 9.555，低于表 3 的 11 FPS 排名门槛。<br>**[takeaway]** 后者的播放积压更浅而非服务全面改善；A2F-Vis 是重建的 12 FPS 有序播放、不含网络或屏幕，单列 latest-wins 未答操作，不能只看回答样本的 p95。 |
+| 2026 | [TeleServe: Serving Interactive Action-Conditioned World Models for Fast Visual Responses](https://arxiv.org/abs/2612.08979v1) | arXiv 2026 (preprint) | **[problem]** 动作到可见响应既依赖本块 RGB，又受上一块播放积压约束，下一块的因果状态就绪是另一个时点。<br>**[gap]** 按整块串行跑去噪、VAE 和写回，把可显示帧跟尚未提交的状态绑住，按 FPS 优化又可能放大动作响应尾延迟。<br>**[approach]** 拆出 denoise/refresh 状态所有权，让 RGB 和 KV 独立完成；用步边界调度及跨会话 refresh 合批覆盖交接。<br>**[evidence]** [全文 §5.2、§5.5 表 3](https://arxiv.org/html/2612.08979v1#S5.SS5)：4×H100、BF16 ABot-World-0、24 会话突发，重新绑定 RGB/KV 后 p95 TTFC 从 1.308 增至 1.539 s，FPS/session 11.858→11.558；另从默认 3:1 单独改为 2:2 分池，p95 A2F-Vis 反从 1.641 降到 1.597 s，但 FPS/session 掉到 9.555，低于表 3 的 11 FPS 排名门槛。<br>**[takeaway]** 后者的播放积压更浅而非服务全面改善；A2F-Vis 是重建的 12 FPS 有序播放、不含网络或屏幕，单列 latest-wins 未答操作，不能只看回答样本的 p95。 |
 
 <a name="disaggregated-compute-stages-33"></a>
 
@@ -409,7 +411,9 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 <a name="kv-transfer--communication-27"></a>
 
-### KV Transfer & Communication (28)
+<a name="kv-transfer--communication-28"></a>
+
+### KV Transfer & Communication (29)
 
 先问要搬什么、谁等这次搬运、搬完何时可消费。远端 KV 命中可能比重算慢；collective microbench 的降幅也不等于请求快了同样多。
 
@@ -448,6 +452,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 | 2026 | [MIDAS: A Dynamic Cross-GPU KV Cache Offloading Framework for LLM on GPU Cluster Systems](https://doi.org/10.1109/ICASSP55912.2026.11461518) | ICASSP 2026 | **[full-text pending]** [ICASSP 议程](https://www.cmsworkshops.com/ICASSP2026/view_paper.php?PaperNum=15035)确认文章与作者，题名指向跨 GPU KV 卸载；IEEE 全文及作者开放稿未取得，暂不转述硬件、撤回协议或吞吐结果。<br>**待核问题** 借出显存的一方重新需要空间时如何归还？远端读取、迁移和恢复对两侧尾延迟有什么影响？ |
 | 2026 | [XM-Sparse: High-Throughput Sparse-Attention LLM Serving over Scale-up Memory Pools](https://arxiv.org/abs/2611.22280) | arXiv 2026 (preprint) | **[problem]** 稀疏解码虽然只读 Top-K，但完整历史仍需保存，热 KV 与 K-index 还会挤占 HBM。<br>**[gap]** PCIe 卸载的搬运开销和常驻索引使更大的外部池也难转化成批容量。<br>**[approach]** 融合缺页拉取、解量化和注意力，以 GPU 生成 DMA 描述符来预取可预测的 K-index，并让关键流量先行。<br>**[evidence]** §5 Fig. 9–10 的 SGLang/X-Mem VM 在 GLM-5.3 128K 将 1437.9 提到 1849.3 tok/s/GPU，批量也从 109 增至 209/GPU。<br>**[takeaway]** 比较同一模拟池才接近隔离系统设计，不能把对 PCIe HiSparse 的峰值倍率说成真实池化硬件收益。 |
 | 2026 | [SYMPHONY: Enabling Compute-Memory Disaggregation in LLM Serving Systems](https://www.usenix.org/conference/nsdi26/presentation/agarwal) | NSDI 2026 | **[problem]** 多轮交互等待下一轮时，驻留 KV 浪费显存；等新请求到齐再恢复又会增加延迟。<br>**[gap]** 常规 host offload 缺少提前信号，对会话换实例和未命中情况也不够灵活。<br>**[approach]** 用 advisory request 触发恢复，按层和请求优先级控制预取、内存协同与迁移。<br>**[evidence]** §4.2 Fig. 11 的 Llama-3.1-8B/ShareGPT closed-loop 上，SYMPHONY 256 用户的平均 TPOT 20.5 ms 对 vLLM 64 用户的 18.5 ms。<br>**[takeaway]** 这是不同负载点的容量比较，不是 4× 同负载加速；提示质量和客户端集成都影响收益。 |
+| 2026 | [UnifiedKV: Cross-Phase KV Pooling for Disaggregated Sparse LLM Serving](https://arxiv.org/abs/2612.15197v1) | arXiv 2026 (preprint) | **[problem]** P/D 分开的稀疏 MLA 服务中，D 装不下完整历史而 P 留有 HBM，读回很少但每步都必须等。<br>**[gap]** 远端按页回填会搬未选 token，MLA TP 每个 rank 单独拉同一 latent KV 还会放大 P 的出口流量。<br>**[approach]** 将冷页留在 P 的 HBM，D 同时用 token buffer 和热页；本地与远端 KV 分开计算 partial attention，经 NVLink Switch multicast 拉齐共享 miss，再按 softmax 统计量合并。<br>**[evidence]** [§6.1](https://arxiv.org/pdf/2612.15197v1#page=8) 的 32×H20-3e 2P2D 研究中，[Fig. 13](https://arxiv.org/pdf/2612.15197v1#page=10) 显示热页配比 12%→40% 时 miss 从 6.0% 降到 1.2%，最大解码并发却从 23.6 降到 13.6。<br>**[takeaway]** 远端 HBM 复用是每步读，不是单次 P/D 交接；先固定页和 token buffer 配额区分读路径与容量，不能把 NVLink multicast 的结果外推为普通 RDMA/PCIe。 |
 
 #### 传输原语、网卡与 PCIe 容量
 

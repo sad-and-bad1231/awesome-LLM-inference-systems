@@ -101,10 +101,10 @@ Engineering directions organize the research literature by primary mechanism; re
 | [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-24) | 24 | Benchmark 定义、真实 Trace、Agent/多模态负载。 |
 | [Performance & Efficiency Studies](#performance--efficiency-studies-31) | 31 | 端到端吞吐、尾延迟、能耗以及优化技术的独立评估。 |
 | [Profiling & Diagnosis](#profiling--diagnosis-8) | 8 | 性能分析器、Tracing、可观测性和异常定位。 |
-| [Models & Simulators](#models--simulators-18) | 18 | 性能建模、容量估计、仿真和边界分析。 |
+| [Models & Simulators](#models--simulators-19) | 19 | 性能建模、容量估计、仿真和边界分析。 |
 | [Correctness & Reliability](#correctness--reliability-15) | 15 | 输出一致性、运行时 Bug、可靠性及数值语义检查。 |
 | [Kernel Benchmarks](#kernel-benchmarks-10) | 10 | 单算子评测与自动生成 Kernel 的 Correctness/Speed 验收。 |
-| **Total** | **106** | |
+| **Total** | **107** | |
 
 ## 同题对照
 
@@ -136,7 +136,7 @@ Engineering directions organize the research literature by primary mechanism; re
 - **Serving Benchmarks & Workloads** · [回放是否保留突发、会话和缓存身份？](#回放是否保留突发会话和缓存身份)（7） · [哪项延迟真正预示 SLO 或任务失败？](#哪项延迟真正预示-slo-或任务失败)（6） · [设备时间、等待占用和任务成本怎样分摊？](#设备时间等待占用和任务成本怎样分摊)（7） · [系统优化 agent 的成绩能否在新流量上复现？](#系统优化-agent-的成绩能否在新流量上复现)（4）
 - **Performance & Efficiency Studies** · [供给、调度和并行通信分别限制多少容量？](#供给调度和并行通信分别限制多少容量)（7） · [压缩、分片和访存如何改变实际瓶颈？](#压缩分片和访存如何改变实际瓶颈)（5） · [投机接受率何时无法预测速度？](#投机接受率何时无法预测速度)（5） · [如何界定采样窗口与设备能耗边界？](#如何界定采样窗口与设备能耗边界)（4） · [如何把能量分摊到有效输出和任务？](#如何把能量分摊到有效输出和任务)（5） · [端侧与异构设备的标称算力能兑现多少？](#端侧与异构设备的标称算力能兑现多少)（5）
 - **Profiling & Diagnosis** · [怎样隔离冷启动、硬件与软件栈差异？](#怎样隔离冷启动硬件与软件栈差异)（3） · [如何低扰动关联请求、主机和设备事件？](#如何低扰动关联请求主机和设备事件)（4） · [怎样追踪跨工具调用的完整等待？](#怎样追踪跨工具调用的完整等待)（1）
-- **Models & Simulators** · [设备与算子模型怎样预测执行时间？](#设备与算子模型怎样预测执行时间)（4） · [模拟器能否重现排队、缓存和动态吞吐？](#模拟器能否重现排队缓存和动态吞吐)（5） · [如何预测拓扑、分离或卸载的收益边界？](#如何预测拓扑分离或卸载的收益边界)（6） · [怎样给不确定负载下的容量和排队设界？](#怎样给不确定负载下的容量和排队设界)（3）
+- **Models & Simulators** · [设备与算子模型怎样预测执行时间？](#设备与算子模型怎样预测执行时间)（4） · [模拟器能否重现排队、缓存和动态吞吐？](#模拟器能否重现排队缓存和动态吞吐)（5） · [如何预测拓扑、分离或卸载的收益边界？](#如何预测拓扑分离或卸载的收益边界)（7） · [怎样给不确定负载下的容量和排队设界？](#怎样给不确定负载下的容量和排队设界)（3）
 - **Correctness & Reliability** · [缓存改变后怎样验证决策保持一致？](#缓存改变后怎样验证决策保持一致)（4） · [如何定位数值漂移并检验批不变性？](#如何定位数值漂移并检验批不变性)（6） · [运行时异常与恢复怎样做回归验证？](#运行时异常与恢复怎样做回归验证)（5）
 - **Kernel Benchmarks** · [通过正确性后还有多少内核真正快于强基线？](#通过正确性后还有多少内核真正快于强基线)（5） · [新 ISA、DSL 和端侧后端如何检验泛化？](#新-isadsl-和端侧后端如何检验泛化)（4） · [通信怎样在同一拓扑同时验收正确性与性能？](#通信怎样在同一拓扑同时验收正确性与性能)（1）
 
@@ -144,7 +144,9 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="papers-105"></a>
 
-## Papers (106)
+<a name="papers-106"></a>
+
+## Papers (107)
 
 <a name="serving-benchmarks--workloads-23"></a>
 
@@ -344,7 +346,9 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="models--simulators-17"></a>
 
-### Models & Simulators (18)
+<a name="models--simulators-18"></a>
+
+### Models & Simulators (19)
 
 先定义预测对象：算子时延、请求级时序、最优策略排序或稳定性边界，不同对象需要不同实测控制。
 
@@ -391,6 +395,7 @@ Engineering directions organize the research literature by primary mechanism; re
 | 2026 | [ROCm InferaSim: Cut LLM Serving Trial Costs and Deploy the Best Configuration](https://arxiv.org/abs/2611.04032) | arXiv 2026 (Nov 2 preprint) | **[problem]** 大范围 ROCm serving 部署试跑要不断加载模型，简单把小 TP 的 step 时间按卡数除不能承受跨组通信。<br>**[gap]** 只按理论卡宽外推漏掉 EP/TP collective、pipeline 和节点 hop。<br>**[approach]** InferaSim 用少量真实 anchor，分离组内算术与 RCCL、跨节点通信成本再外推。<br>**[evidence]** [全文](https://arxiv.org/html/2611.04032) §3.1.2 的 DeepSeek-V4-Pro 在 MI355X、batch 1–64 从 TP4 到 TP8 预测 decode step：简单除二中位误差 44.1%，保留固定成本的 anchor 模型 0.9%；这不是请求延迟。<br>**[takeaway]** 真正选型应按前沿验收：§5.8 在 25 张有实测的图上，206 个真实 Pareto 点有 170 个也在预测前沿；只部署模拟器筛中的配置会漏掉其余 36 个。 |
 | 2026 | [When Does Disaggregation Pay? Simulating Prefill--Decode--Attention--FFN Specialization for Agentic LLM Inference](https://arxiv.org/abs/2608.03741) | arXiv 2026 | **[problem]** Agent 的长 prefill 与较短输出改变四阶段的供给需求，固定分离粒度有时加通信却不能填满各组。<br>**[gap]** 混用 GPU 实测、NPU 设计空间和同功率效率会掩盖瓶颈转换。<br>**[approach]** HeteroPanacea 分开模拟 P/D/A/F 资源，比较固定功率预算下的配比和输入/输出比例。<br>**[evidence]** [全文](https://arxiv.org/html/2608.03741) §VI-B/Fig. 5：输出固定 1,000 tokens、按功耗限制搜索的合成 NPU 上，四路 PDAF 对不拆分的跨模型平均吞吐比随输入/输出长度比 1→10→1000 为 0.48×→2.10×→1.27×。<br>**[takeaway]** 长输入并非越长越适合细分：decode 池可能闲置；§IV 在 B200 测算子与通信，§VI-C 按 AWS 实例参数和每小时预算另做整机模拟，两者都不是对这条 crossover 的集群实测。 |
 | 2026 | [Refit: Model- and Workload-Driven Reconfiguration of Cross-Vendor Clusters for Cost-Efficient LLM Serving](https://arxiv.org/abs/2612.15982) | arXiv 2026 (v1 preprint) | **[problem]** 同一笔集群改造预算，加速卡和网络升级带来的服务成本收益会随流量改变。<br>**[gap]** 按峰值算力采购会漏掉 P/D 之间的 KV 搬运，直接相加单实例吞吐又忽略排队。<br>**[approach]** 用实例实测校准模拟器，在 p90 TTFT 和 TPOT 约束下联合搜索部署与硬件改造，按全寿命成本折算可服务 token。<br>**[evidence]** Fig. 14：Cluster 1 的 8×A100、8×MI250、10 Gbps TCP，Llama-3.3-70B 跑 Copilot Coding Agent 流量，相对已优化部署，模拟只升级链路的成本效率提高 30%，只换芯片提高 4%。<br>**[takeaway]** 这是校准后的改造预测，不是购置后的实测；迁移到新集群先验证链路争用和负载分布。 |
+| 2026 | [Beyond the Homogeneity Wall: A System-Level Perspective on Emerging Accelerators for Heterogeneous Agent Serving Clusters](https://arxiv.org/abs/2612.15798v1) | arXiv 2026 (preprint) | **[problem]** 从设备规格比较 Agent fleet，容易正确预测算子却低估 P/D 队列或多轮负载的长尾。<br>**[gap]** 单机 roofline 不追踪互连、缓存状态与请求闭环，按代际计算峰值给设备排序不够。<br>**[approach]** QuettaSim 用核/collective 测量校准硬件模型，按多轮 trace 联合模拟调度、缓存、互连和部署策略。<br>**[evidence]** [App. B Table 8](https://arxiv.org/pdf/2612.15798v1#page=24) 的单节点主套件 80 个配置，校准后 TTFT/TPOT MAPE 18.9%/20.6%（普通 roofline 62.0%/61.6%）；96×RTX PRO 6000、NVFP4 Qwen3.8-2.4T、2P2D/192 sessions 处的 TTFT p50 仍从实测 2,860 ms 低估到 1,702 ms。<br>**[takeaway]** 能筛设备与配置不等于可做延迟承诺；异构新架构的收益面由模拟得到，保留未参与校准的拓扑及队列压力作验证。 |
 
 #### 用理论刻画容量、输出不确定性与跨区排队
 

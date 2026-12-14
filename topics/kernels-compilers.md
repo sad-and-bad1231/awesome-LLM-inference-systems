@@ -141,11 +141,11 @@ Six directions organize the full bibliography; use the short reading routes belo
 |---|---:|---|
 | [Attention & Sparse Kernels](#attention--sparse-kernels-38) | 38 | Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。 |
 | [GEMM & Low-Bit Kernels](#gemm--low-bit-kernels-12) | 12 | 矩阵计算、量化 GEMM 和硬件原生低比特执行。 |
-| [Kernel DSL & Compilers](#kernel-dsl--compilers-21) | 21 | Triton/TileLang 等编程模型、IR、Layout 与代码生成。 |
-| [Fusion, Pipelines & Megakernels](#fusion-pipelines--megakernels-24) | 24 | 减少 Launch/中间物化，优化跨算子流水与动态执行。 |
+| [Kernel DSL & Compilers](#kernel-dsl--compilers-22) | 22 | Triton/TileLang 等编程模型、IR、Layout 与代码生成。 |
+| [Fusion, Pipelines & Megakernels](#fusion-pipelines--megakernels-25) | 25 | 减少 Launch/中间物化，优化跨算子流水与动态执行。 |
 | [Communication, Memory & I/O](#communication-memory--io-19) | 19 | 数据搬运、跨卡通信、设备内存层级和异构执行。 |
 | [Kernel Automation & Tools](#kernel-automation--tools-28) | 28 | 自动搜索/调优、Profiling、Correctness 和诊断。 |
-| **Total** | **142** | |
+| **Total** | **144** | |
 
 ## Research literature — core reading routes
 
@@ -195,8 +195,8 @@ Architecture background and engineering artifacts above are reading references, 
 
 - **Attention & Sparse Kernels** · [短 query 如何分摊 tile 并控制归并代价？](#短-query-如何分摊-tile-并控制归并代价)（5） · [共享前缀、树和私有后缀怎样分开算？](#共享前缀树和私有后缀怎样分开算)（4） · [不同阶段或长度的任务怎样填满同一批？](#不同阶段或长度的任务怎样填满同一批)（2） · [如何组织索引和稀疏块以减少不规则访问？](#如何组织索引和稀疏块以减少不规则访问)（5） · [能否少做打分或复用旧选择？](#能否少做打分或复用旧选择)（6） · [找第 K 个阈值需要读完所有分数吗？](#找第-k-个阈值需要读完所有分数吗)（3） · [如何把不同 mask 和稀疏结构降成高效内核？](#如何把不同-mask-和稀疏结构降成高效内核)（6） · [低位 attention 怎样兼顾尺度、布局和累加误差？](#低位-attention-怎样兼顾尺度布局和累加误差)（7）
 - **GEMM & Low-Bit Kernels** · [矩阵形状改变后怎样选量化 GEMM 与流水？](#矩阵形状改变后怎样选量化-gemm-与流水)（5） · [非均匀码本能否绕开逐元素解码？](#非均匀码本能否绕开逐元素解码)（5） · [整数和稀疏权重路径分别受什么执行限制？](#整数和稀疏权重路径分别受什么执行限制)（2）
-- **Kernel DSL & Compilers** · [算子语义给定后，编译器如何搜索调度和布局？](#算子语义给定后编译器如何搜索调度和布局)（6） · [改写计算图时，哪些中间结果能省掉或跨步复用？](#改写计算图时哪些中间结果能省掉或跨步复用)（2） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
-- **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（5） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（3） · [动态图、形状变化与共驻任务怎样避免反复启动？](#动态图形状变化与共驻任务怎样避免反复启动)（5）
+- **Kernel DSL & Compilers** · [算子语义给定后，编译器如何搜索调度和布局？](#算子语义给定后编译器如何搜索调度和布局)（6） · [改写计算图时，哪些中间结果能省掉或跨步复用？](#改写计算图时哪些中间结果能省掉或跨步复用)（3） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
+- **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（5） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（4） · [动态图、形状变化与共驻任务怎样避免反复启动？](#动态图形状变化与共驻任务怎样避免反复启动)（5）
 - **Communication, Memory & I/O** · [跨设备 tile 何时就绪并允许下游开算？](#跨设备-tile-何时就绪并允许下游开算)（7） · [如何减少访存、页映射与 I/O 控制开销？](#如何减少访存页映射与-io-控制开销)（5） · [如何在受限设备间划分计算和数据？](#如何在受限设备间划分计算和数据)（4） · [循环状态何时写回、缓存或重放？](#循环状态何时写回缓存或重放)（3）
 - **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存、数值与批不变性各需什么检查？](#访存数值与批不变性各需什么检查)（5） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（5） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（6） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（4）
 
@@ -204,7 +204,11 @@ Architecture background and engineering artifacts above are reading references, 
 
 <a name="papers-138"></a>
 
-## Papers (142)
+<a name="papers-142"></a>
+
+<a name="papers-143"></a>
+
+## Papers (144)
 
 Performance and quality figures below are author-reported unless a linked review explicitly documents an independent reproduction. The 21 reading groups organize papers by the physical cost or engineering constraint they address. Five-line entries follow the [seven-question full-text review](../CURATION.md#seven-question-full-text-review); the remaining one-line entries are catalog summaries, not completed cards. Admission provenance remains in the [review records](../reviews/README.md).
 
@@ -365,7 +369,9 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 <a name="kernel-dsl--compilers-20"></a>
 
-### Kernel DSL & Compilers (21)
+<a name="kernel-dsl--compilers-21"></a>
+
+### Kernel DSL & Compilers (22)
 
 Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
@@ -394,6 +400,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 |---|---|---|---|
 | 2025 | [Mirage: A Multi-Level Superoptimizer for Tensor Programs](https://www.usenix.org/conference/osdi25/presentation/wu-mengdi) | OSDI 2025 | **[problem]** tensor program 还可跨算子做代数变换和消除 HBM 中间结果。<br>**[gap]** 只在既有运算图上调 tile 会遗漏执行等价但更高效的图。<br>**[approach]** Mirage 在算子、线程块和线程层搜索 µGraph，以有限域随机检验筛除不等价变换，再用浮点测试排除大数值误差，并非逐位等价证明。<br>**[evidence]** GatedMLP 的两个 matmul 在同一 block 并行并融合后处理：A100 为 1.5×、H100 为 2.7–3.3×；替换四个 PyTorch 模型中的核后，图 11 整网仅 0.9–1.9×，离线搜索最长 4 小时。<br>**[takeaway]** 报告候选出现所需搜索代价，也要验证浮点误差边界。 [全文](https://www.usenix.org/system/files/osdi25-wu-mengdi.pdf) |
 | 2026 | [No More Engine Support Required: Turning Any PyTorch Model into Fast LLM Inference](https://arxiv.org/abs/2612.18018v1) | arXiv 2026 (preprint; Dec 14 announcement) | **[problem]** 同一个 PyTorch forward 同时读完整 KV 和循环累积量，怎样生成可增量执行、又能安全恢复前缀的图？<br>**[gap]** 只优化一次 forward 不会推导跨步状态；从第 8 步退到第 6 步能截短 KV，却不能靠改长度撤销第 7、8 步的累加。<br>**[approach]** InferGen 从 ATen 依赖推导每步要读和保留的状态，取各状态可恢复位置的交集，检查计算等价、活跃分支和预填充与解码的状态一致性后才替换内核。<br>**[evidence]** [图 8c](https://arxiv.org/pdf/2612.18018v1#page=11) Qwen3-8B、vLLM eager、关闭前缀缓存、16 条 2,048 入/128 出，开启引擎映射后 batch 1 加速 1.34×，batch 16 为 7.52×。<br>**[takeaway]** 关映射时 DynamicCache 只能合并对齐的请求，差值包含分页和合批收益；[§9](https://arxiv.org/pdf/2612.18018v1#page=12) 动态控制流还会退回重放。 |
+| 2026 | [TimelyRT: Compiling LLM Serving Engines with Explicit Time](https://arxiv.org/abs/2612.14413v1) | arXiv 2026 (preprint) | **[problem]** prefill 的某层 KV 可先被传走，而同层尾部尚未完成；把逻辑可见时刻直接当成 kernel 边界会错过融合机会。<br>**[gap]** 一律等算子结束延迟交接，一律提前重用缓冲则可能覆盖另一条流仍在读的页。<br>**[approach]** 将值可见的 `timeof` 与操作完成的 `end` 分开，在 IR 上同时检查数据切片、读者生命周期及发射时序，再合并不可被外部观测的阶段。<br>**[evidence]** [Table 4](https://arxiv.org/pdf/2612.14413v1#page=12) 的单 A100/Qwen3-8B、greedy token 对齐下，按层发布 KV 对比禁跨时相融合，Triton launch 为 146 vs 364，B=32 decode p50 14.12 vs 14.69 ms；表中 99.5% 是可用于 1P1D 传输重叠的窗口。<br>**[takeaway]** 发布点、实际 DMA 完成和源页可复用分别留证；窗口不是已经隐藏的流量，也不是新引擎在所有工作负载都占优。 |
 
 #### Portable tile languages and hardware-specific lowering
 
@@ -433,7 +440,9 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 | 2026 | [DITRON: Distributed Multi-level Tiling Compiler for Parallel Tensor Programs](https://proceedings.mlr.press/v306/zheng26ai.html) | ICML 2026 (PMLR 306) | **[problem]** 分布式 tensor kernel 的通信和计算跨不同层级，固定抽象不便按拓扑重叠。<br>**[gap]** 各设备手写 collectives 或调用不重叠库会遗漏 tile 级 producer–consumer 并发。<br>**[approach]** DITRON 以多级 tile 和同步协议表达跨设备数据与计算调度。<br>**[evidence]** 图 6 的 8×H800 TP、Qwen3-32B/Llama3-70B 相比原生 vLLM：B<128 时原生略快，B>128 时 DITRON 吞吐提升 5%–30%；不要把与不重叠 cuBLAS+NCCL 的算子倍率当成引擎收益。<br>**[takeaway]** 比较分布式编译结果应标明拓扑、规模、通信协议和重叠基线。 [全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/zheng26ai/zheng26ai.pdf) |
 | 2026 | [PipeLink: Contract-Guided Linking of GPU Kernel Components](https://arxiv.org/abs/2610.37200) | arXiv 2026 (preprint; Oct 27) | **[problem]** 不同来源 GPU kernel 能独立执行却很难直接融合，主要卡在 tile layout、同步与依赖契约。<br>**[gap]** 手工 fork 重做 producer/consumer 很难跨架构维护，分开 launch 又物化中间结果。<br>**[approach]** PipeLink 声明可链接的组件契约，经检查连接兼容 tile 并推导同步。<br>**[evidence]** §5 的 Llama-1B 混合库 decode megakernel 对原 ThunderKittens 核，4096-token 上下文为 2.16×，16-token 却慢 5%（四个 warp 只有一个有活）；B300 的 GEMM+SwiGLU 对 cuBLAS 后接编译 SwiGLU 另为 1.20×。<br>**[takeaway]** 链接前先校验布局、状态所有权与可移植性，不能只看融合后更少 launch。 [全文](https://arxiv.org/pdf/2610.37200) |
 
-### Fusion, Pipelines & Megakernels (24)
+<a name="fusion-pipelines--megakernels-24"></a>
+
+### Fusion, Pipelines & Megakernels (25)
 
 减少 Launch/中间物化，优化跨算子流水与动态执行。
 
@@ -487,6 +496,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 | 2026 | [One Megakernel is Not Enough: Predicting Where to Cut for Streaming Inference](https://arxiv.org/abs/2610.35336) | arXiv 2026 (preprint; Oct 26) | **[problem]** 流式推理多段任务有不同依赖和时限，全融合会破坏可并行部分或让每步等更久。<br>**[gap]** 固定一个 megakernel 或全用传统图，都忽略切点和模型边界。<br>**[approach]** 用 conventional-graph profile、孤立算子和源码约束预测可用的切分候选，再做实测。<br>**[evidence]** NH-TTS batch 32 的三 megakernel 相对 TensorRT 首音频发布快 4.05×，相对全融合单 kernel 快 21.4%；Qwen3-TTS 是另一组。<br>**[takeaway]** 切得更多也会输：H100 NVL 上，Qwen3-TTS 四段在 B=48/64 比常规执行慢 4.2%/3.2%；若可重叠时间已小于切段、同步和首段预热的固定成本，保留 graph 更快。 [全文](https://arxiv.org/pdf/2610.35336) |
 | 2026 | [Understanding GPU Megakernels: Why Residency Can Mislead](https://arxiv.org/abs/2611.00495) | arXiv 2026 (Oct 31 submitted; Nov list) | **[problem]** megakernel 里 residency 高的任务仍可能受寄存器、访存或跨任务干扰。<br>**[gap]** 仅按 occupancy 或不公平的序列基线容易错判融合是否划算。<br>**[approach]** 对独立调好的普通执行和 fused 路径作 shape sweep，比较实际 GEMM region 与总时间。<br>**[evidence]** 图 8 针对 48 个 GEMM–AllReduce 形状点分别调优 GEMM 与 multimem AllReduce 后再比较，融合快过 1% 的 11 点、慢过 1% 的 31 点、余 6 点在 ±1%；CTA 能共驻不能证明关键路径缩短。<br>**[takeaway]** 这是 megakernel 候选验收的反例，用实测关键路径判断。 [全文](https://arxiv.org/pdf/2611.00495) |
 | 2026 | [SubGPU Pipelining: Intra-GPU Fine-Grained Spatial Parallelism for LLM Inference](https://arxiv.org/abs/2611.14904) | arXiv 2026 (Nov 11 preprint) | **[problem]** 同一 GPU 上较少请求的工作短而碎片化，时间分复用会浪费空间并反复访存。<br>**[gap]** 全设备顺序运行只在并发曲线某些位置高效。<br>**[approach]** SubGPU Pipelining 将多个 stage 映射到 GPU 子域并流水，重叠各段并保留局部复用。<br>**[evidence]** 同设备吞吐下每用户至多 2.2×（反向约束下设备吞吐至多 1.9×）是模拟器的 Pareto 前沿；实机只用一张 B200 重放 GPT-OSS-120B 的一个 rank，B=2048、36 层，14.970→13.424 ms（−10.33%），通信以虚拟核建模（§5.3）。<br>**[takeaway]** 真实试验是 68/80 SM 的两个 Green Context 与事件/图重放，基线用全 148 SM；不是 32 卡在线服务实测，也不能把单 rank 的 10.33% 与模拟前沿 2.2× 混报。 [全文](https://arxiv.org/pdf/2611.14904) |
+| 2026 | [FuseFlow: Mega Kernel system for General and Efficient Computation and Communication Overlapping](https://arxiv.org/abs/2612.16414v1) | arXiv 2026 (preprint) | **[problem]** TP 把归约与归一化夹在相邻 GEMM 之间，逐对融合并不保证两段一起重叠。<br>**[gap]** 一端 tile 很快就绪，另一端必须等输入的多段归约与 gather，不能给头尾同一流水。<br>**[approach]** 把 GEMM、ReduceScatter、Norm、AllGather 编成头尾两种持久核，按 chunk 发布就绪并交错通信与计算。<br>**[evidence]** [§6.1 与 Fig. 11](https://arxiv.org/pdf/2612.16414v1#page=10) 的八 Hopper/NVSwitch 服务器上，SGLang prefill chunk 16K，Qwen3-32B、Llama3.3-70B、Qwen3-30B-A3B 的吞吐相对非重叠基线为 1.31×、1.29×、1.14×；比最强原对照最多 1.12×。<br>**[takeaway]** [§7](https://arxiv.org/pdf/2612.16414v1#page=11) 明确对小 M 离线选核：矩阵只剩少数 wave 时，新增同步可能吃掉重叠，不能把大块 prefill 的增益当成逐 token decode 增益。 |
 
 #### Dynamic shape adaptation, graph execution and coexistence
 
