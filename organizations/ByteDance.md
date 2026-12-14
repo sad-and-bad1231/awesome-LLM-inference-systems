@@ -51,6 +51,14 @@
 
 **November 21 first-party manuscript addition (research, not a deployed product claim):** [Twindex](https://arxiv.org/abs/2611.25078) addresses tiered Sparse Attention Index Cache residency on actual long-context GPU workloads. [RSIBench-Infra](https://arxiv.org/abs/2611.24395) (ByteDance Seed/Tsinghua AIR authors) evaluates Agent optimization of **20 training+inference infrastructure tasks** with GPU/Ascend targets and quality-gated OCI-layer submissions. Neither establishes deployment in Doubao/Volcano or a working 910B2 optimization. Full [source review](../reviews/NOVEMBER_2026_HIGH_RECALL_RESWEEP_20261121.md).
 
+### FlashComm: which bytes and which capacity are actually saved?
+
+**Wire traffic.** For hidden size 7,168 the [MXFP8 format](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/FlashComm/include/flash_comm/quantization/mxfp8.h#L34-L76) sends 7,168 data bytes + 224 scale bytes, padded to 7,424 rather than 14,336 BF16 bytes. The [benchmark](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/FlashComm/tests/ep/test_mxfp8_dispatch_intranode.py#L446-L475) counts only **deduplicated remote rows** for dispatch. Two top-k experts on the same remote rank need not cost two payloads. Standalone quantization instead counts HBM reads and writes. On four SM90 GPUs, [the published 4,096-token/rank case](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/docs/flashcomm/index.rst#L149-L172) takes 0.681 ms for separate quantization and dispatch vs 0.598 ms fused; even its end-to-end dispatch measure excludes the rest of inference.
+
+**Receive buffers.** In the [four-rank chunked EP example](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/docs/flashcomm/index.rst#L204-L210), 1,024 tokens per rank × top-8 can concentrate 32,768 assignments on one rank. The [planner](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/FlashComm/python/flash_comm/ep/chunk_plan.py#L81-L113) also reserves up to 127 padding rows for each of 64 local experts. A one-chunk capacity of **40,895 fails; 40,896 passes** this shape check.
+
+The example actually budgets **eight** chunks. At 8,192 tokens per rank the [capacity formula](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/FlashComm/tests/ep/chunked_ep_reference.py#L101-L107) gives the same 270,272 rows as one-shot allocation, and [both benchmark arms](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/FlashComm/tests/ep/test_ep_chunked_perf.py#L189-L220) receive that limit. Similar active-step times here demonstrate low overhead, not lower peak memory. To test capacity, hold the buffer fixed as total tokens grow and include [planning and layout](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/FlashComm/tests/ep/test_ep_chunked_perf.py#L342-L371) in the comparison.
+
 ## 4. Serving and AI products — ecosystem map, not undocumented internals
 
 | Surface | Product / platform | Scope |
@@ -61,6 +69,12 @@
 | **Broader product distribution** | [Douyin / TikTok / PICO](https://www.bytedance.com/products-services) and other ByteDance content platforms | Global content/discovery and XR provide distribution and multimodal demand; **not** proof of Seed-model ownership or inference-kernel reuse in every product. |
 
 **Do not conflate** a Seed research model, Volcano Ark's API model ID, ServingKit's deployed container engine, and the proprietary runtime used by Doubao. Public offerings reveal workloads and interfaces; internal model placement, scheduling or kernel details require separate evidence.
+
+### Does a stable routing key prove a cache hit?
+
+[Ark's context-cache contract](https://docs.volcengine.com/docs/ark/context-cache?lang=zh) distinguishes **affinity** from a **measured read**. On supported models, implicit caching is automatic. `prompt_cache_key` improves affinity but does not prevent rerouting after a failover. In Ark's `doubao-seed-2-1-pro-260915` example, changing the question after a shared prefix moves the Responses counter `usage.input_tokens_details.cached_tokens` from 0 to 1,336. Chat uses `prompt_tokens_details` instead.
+
+Explicit mode excludes implicit mode. A fixed-prefix creation needs at least 256 tokens, storage enabled and a non-streaming create request. Subsequent calls must enable caching and supply the right `previous_response_id`. A successful create or a storage charge alone is not a hit; the read counter is the observable. Neither that counter nor ServingKit's support for distributed caching tells you where Ark stored those tokens.
 
 ## 5. Reading order
 
