@@ -6,7 +6,7 @@ Tencent's public model families, product/model co-design and first-party inferen
 
 ## Official model-family coverage (updated 2026-11-20)
 
-**First-party model list:** [Tencent HY model center](https://llm.hunyuan.tencent.com/), [Tencent Hunyuan portal](https://hunyuan.tencent.com/) and [cloud migration notices](https://cloud.tencent.com/document/product/1729/131925). Tencent moved newer API access to TokenHub; **legacy API IDs have been retired**.
+**First-party model list:** [Tencent HY model center](https://llm.hunyuan.tencent.com/), [Tencent Hunyuan portal](https://hunyuan.tencent.com/) and [cloud migration notices](https://cloud.tencent.com/document/product/1729/131925). Use the provider's notices to distinguish IDs already retired from the separate Dec 30 TokenHub migration below.
 
 | Official family | Execution / model context | Primary source |
 |---|---|---|
