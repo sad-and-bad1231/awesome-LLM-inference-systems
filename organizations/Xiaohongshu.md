@@ -4,6 +4,8 @@ The public [RAI Studio](https://github.com/redai-studio) organization identifies
 
 [← Organizations](README.md)
 
+**Model preview.** [dots3-note-prev](https://huggingface.co/dots-studio/dots3-note-prev) is a downloadable 280B/16B-active multimodal checkpoint with up to 512K context. It accepts text, images, audio and video and generates text. The card's FP8 single-node eight-GPU recipe is an example deployment, not evidence that HYPIC is enabled on the hosted service.
+
 ## First-party software and research
 
 | Source | Mechanism | Evidence boundary |
