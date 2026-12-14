@@ -4,6 +4,8 @@ Ascend's publicly available accelerator programming and inference ecosystem. Com
 
 [← Organizations](README.md) · [← Home](../README.md)
 
+**910B native selection probe:** [CANN’s experimental Quest selector](../topics/kernels-compilers.md#上游与跨平台资料) illustrates page metadata, forced recent pages and a wrapper guard. The benchmark times selection, not sparse attention or the installed serving path.
+
 ## Vendor model family (separate from Ascend execution stack)
 
 Huawei Cloud's [Pangu official product portfolio](https://www.huaweicloud.com/product/pangu) lists **five foundation-model classes**: **Pangu LLM**, **vision**, **multimodal**, **prediction**, and **weather**. The latter non-text categories are not automatically LLM autoregressive serving research. This is a company product-family taxonomy, not five verified downloadable checkpoints or evidence that CANN/MindIE/vLLM Ascend all share one codebase.
