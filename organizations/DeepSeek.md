@@ -4,7 +4,9 @@
 
 [← Home](../README.md) · [Distributed Serving](../topics/distributed-serving.md)
 
-## Official model-family crosswalk (updated 2026-11-12)
+<a name="official-model-family-crosswalk-updated-2026-11-12"></a>
+
+## Official model-family crosswalk (updated 2026-12-14)
 
 **First-party catalog:** [DeepSeek official research/releases](https://www.deepseek.com/en/news/) and [API changelog](https://api-docs.deepseek.com/updates/). Model weights, API aliases and experimental releases are not interchangeable.
 
@@ -16,13 +18,19 @@
 | DeepSeek-V3.2-Exp / V3.2 / V3.2-Speciale | DSA sparse indexer and MLA serving kernel demand; Speciale is a model variant | [V3.2 code](https://github.com/deepseek-ai/DeepSeek-V3.2) · [official news](https://www.deepseek.com/en/news/) |
 | DeepSeek-V4 Preview / V4-Flash / V4-Pro | 2026 V4 generation, long-context and high-throughput model releases; model availability and alias state require release-specific documentation | [Official April 2026 V4 preview release](https://www.deepseek.com/en/news/) · [API changelog](https://api-docs.deepseek.com/updates/) |
 | DeepSeek-V4-Flash-Vision-Exp | August 2026 experimental visual model; now **retired** from API, alias maps to V4.1 Flash | [API changelog](https://api-docs.deepseek.com/updates/) |
-| DeepSeek-V4.1-Flash / V4.1-Flash-1017 | 552B causal encoder–decoder asymmetric MoE (8B active input / 16B output), native vision and lower KV footprint. **1017 is the Oct 17 model revision**, not a distinct V4.1 architecture or new inference engine. `deepseek-flash` API alias points to the updated model; **1017 open weights** are available. | [Sep 10 architecture announcement](https://www.deepseek.com/en/news/deepseek-v4-1-flash/) · [Oct 17 API revision](https://api-docs.deepseek.com/updates/) · [official 1017 weights](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017) |
+| DeepSeek-V4.1-Flash / V4.1-Flash-1017 | 552B causal encoder–decoder asymmetric MoE (8B active input / 16B output), native vision and lower KV footprint. **1017 is the Oct 17 model revision**, not a distinct V4.1 architecture or new inference engine. **1017 open weights** remain available; the hosted `deepseek-flash` alias has since moved to 1214. | [Sep 10 architecture announcement](https://www.deepseek.com/en/news/deepseek-v4-1-flash/) · [Oct 17 API revision](https://api-docs.deepseek.com/updates/) · [official 1017 weights](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017) |
+| **DeepSeek-V4.1-Flash-1214** | Dec 14 V4.1 Flash checkpoint update; live on Web, App and API as `deepseek-flash`, with unchanged API usage and pricing. The retired V4 Flash / Vision Exp aliases also route to 1214. | [Official release notes](https://api-docs.deepseek.com/updates/#deepseek-v41-flash-1214-update) · [API model mapping](https://api-docs.deepseek.com/quick_start/pricing/#model-details) · [Hugging Face checkpoint](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) · [ModelScope checkpoint](https://modelscope.cn/models/deepseek-ai/DeepSeek-V4.1-Flash-1214) |
 
-**DeepSeek V4.1 Pro watch (checked 2026-12-14):** no verified V4.1-Pro model card/weight/API route appears on the [official news list](https://www.deepseek.com/en/news/) or [API changelog](https://api-docs.deepseek.com/updates/). Important alias correction: the [September 10 official announcement](https://www.deepseek.com/news/deepseek-v4-1-flash/) explicitly states that since **September 14**, requests to the historic `deepseek-v4-pro` alias are routed to **V4.1 Flash** pending a future V4.1 Pro. Thus the *alias is not proof that V4 Pro weights remain deployed*. **V4 Pro ≠ V4.1 Pro ≠ V4.1 Flash architecture**, but an API alias may presently route to Flash.
+**Pro endpoint (2026-12-14):** the [current model table](https://api-docs.deepseek.com/quick_start/pricing/#model-details) lists `deepseek-v4-pro` separately as **DeepSeek-V4-Pro-0813**, in line with the [September API changelog](https://api-docs.deepseek.com/updates/#deepseek-v41-flash-release) retaining V4 Pro service. The earlier plan to route it to Flash is not the current documented mapping. V4.1 Pro is not listed.
 
 **November 13 API/agent-workload update:** the [official DeepSeek API changelog](https://api-docs.deepseek.com/updates/) adds web search, file input, URL reading and safety checks. These may change request sequencing, token lengths, tool-latency and cache reuse in hosted Agent workflows. They **do not** disclose a new native inference engine or a new DeepSeek-V4.1-Pro checkpoint.
 
 **Systems map:** model dataflow → [DeepInfer](https://github.com/deepseek-ai/DeepInfer) (public offline path; production E/P/D + KV design described separately) → [FlashMLA](https://github.com/deepseek-ai/FlashMLA) / [DeepSelect](https://github.com/deepseek-ai/DeepSelect) (attention and indexer kernels) → [DeepGEMM](https://github.com/deepseek-ai/DeepGEMM) / [DeepEP](https://github.com/deepseek-ai/DeepEP) and their [Ascend backends](https://github.com/deepseek-ai/DeepGEMM-Ascend) / [DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend) → [TileKernels](https://github.com/deepseek-ai/TileKernels) / independently maintained [TileLang](https://github.com/tile-ai/tilelang) + [DeepJIT](https://github.com/deepseek-ai/DeepJIT). Do not infer that commercial API models, open-weight checkpoints and open-sourced runtime features have identical deployment scope.
+
+### 1214: what the release changes for inference
+
+- **Workload:** DeepSeek reports comparable total output lengths but fewer sequential tool waits from parallel tool calls. This can shorten the agent's task critical path; it does not establish improved server TTFT, TPOT, or throughput.
+- **Ascend 950DT:** the [release notes](https://api-docs.deepseek.com/updates/#deepseek-v41-flash-1214-update) describe joint NVIDIA/950DT **training** for V4.1 Flash. The [community vLLM-Ascend guide](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/DeepSeek-V4.1-Flash.html) still names **1017 MXFP** for 950DT (single-node colocated or two-node 1P1D, DP8/TP1/EP8 per role). As of Dec 14, no separate 1214 architecture report or 1214-specific 950DT serving validation was verified. Keep the 1017 recipe as a reference, not a drop-in compatibility or performance guarantee.
 
 ## Ascend full-stack refresh (2026-11-26 / 28)
 

@@ -10,6 +10,8 @@ Ascend's publicly available accelerator programming and inference ecosystem. Com
 
 Huawei Cloud's [Pangu official product portfolio](https://www.huaweicloud.com/product/pangu) lists **five foundation-model classes**: **Pangu LLM**, **vision**, **multimodal**, **prediction**, and **weather**. The latter non-text categories are not automatically LLM autoregressive serving research. This is a company product-family taxonomy, not five verified downloadable checkpoints or evidence that CANN/MindIE/vLLM Ascend all share one codebase.
 
+[Huawei Cloud's release table](https://support.huaweicloud.com/bulletin-maas/bulletin-maas-0001.html) lists hosted **openPangu-2.1-Pro** (2026-11-15, Guiyang, 512K), with prefix continuation, prefix caching and function calls. The [openPangu 2.0 Pro release](https://www.huawei.com/cn/news/2026/7/openpangu) supplies separate evidence for downloadable weights and basic inference code; the hosted 2.1 listing does not establish equivalent artifacts.
+
 **Attribution boundary:** Huawei Pangu models, Huawei CANN/MindIE software, community [vLLM-Ascend](https://github.com/vllm-project/vllm-ascend), and independently owned [TileLang](https://github.com/tile-ai/tilelang) are four different provenance units. Model support requires a precise checkpoint, package and device version.
 
 ## November 10, 2026 — community vLLM-Ascend release boundary

@@ -34,6 +34,8 @@
 
 **API ID snapshot (2026-11-09):** [official Kimi Code models](https://www.kimi.com/code/docs/en/kimi-code/models) listed **six service IDs**: `k3.1-pro`, `k3.1-pro-highspeed`, `k3`, `k3-256k`, `kimi-for-coding` (K2.8 Preview), and `kimi-for-coding-highspeed` (K2.7 Code Highspeed). These do **not** represent six unrelated architectures: context limits, high-speed tiers and routing aliases must be distinguished from model versions. Read the provider catalog again when exact IDs matter.
 
+**Kimi Code Plan aliases.** The [official Code Plan docs](https://www.kimi.com/code/docs/en/) schedule retirement of `k3` and `k3-256k` for Dec 18 at 20:00 UTC+8 and require thinking for `k3.1-pro`. That changes the hosted coding workload and comparability of output lengths, not the availability of published weights.
+
 ## 3. Research directions beyond the flagship
 
 - **Long-context computation:** [MoBA](https://github.com/MoonshotAI/MoBA) investigates Mixture of Block Attention; [Kimi Linear](https://github.com/MoonshotAI/Kimi-Linear) studies hybrid recurrent/attention execution; [Attention Residuals](https://github.com/MoonshotAI/Attention-Residuals) changes residual-stream propagation. These are **model research**, not three independent serving engines.

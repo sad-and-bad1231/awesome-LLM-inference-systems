@@ -14,7 +14,7 @@ These **49 China/US profiles** are an engineering-source map, **not** a company 
 
 | Organization | Public work |
 |---|---|
-| [DeepSeek](DeepSeek.md) | V4.1-Flash · DeepInfer offline engine / speculative ring state · disclosed E/P/D + 3FS KV · [execution libraries](DeepSeek.md#execution-and-communication-libraries) |
+| [DeepSeek](DeepSeek.md) | V4.1-Flash-1214 · DeepInfer offline engine / speculative ring state · disclosed E/P/D + 3FS KV · [execution libraries](DeepSeek.md#execution-and-communication-libraries) |
 | [Tencent](Tencent.md) | Hy4-flash / DFly2 · exact SM100 FlashTopK refinement · WorkBuddy and AngelSlim/AngelSpec |
 | [Alibaba Group / Qwen](Qwen-Alibaba.md) | Qwen4-35B-A3B open weights / QSA · hosted Qwen4-Max · RTP-LLM, BladeLLM, Tair, FlashKV |
 | [Huawei / Ascend](Huawei.md) | CANN / ops-transformer / CATLASS · TorchNPU · MindIE · community vLLM-Ascend ([release and compatibility example](Huawei.md#november-10-2026--community-vllm-ascend-release-boundary)) |
@@ -22,10 +22,10 @@ These **49 China/US profiles** are an engineering-source map, **not** a company 
 | [MiniMax](MiniMax.md) | M4 / MFlashKV slot and data readiness · Fast MegaEngine vs public MSA paths · H3 video/image · Forge |
 | [Moonshot AI / Kimi](Moonshot-Kimi.md) | K3.1 Pro · MoBA/KDA/AttnRes · Mooncake/MoonEP/FlashKDA · Kimi Code and Hosted Agents |
 | [Zhipu AI / GLM](Zhipu-GLM.md) | GLM-5.4 cross-loop KV design disclosure · GLM-5.3-Flash EPD · IndexCache and slime |
-| [Xiaomi / MiMo](Xiaomi.md) | MiMo hybrid dual KV pools · V2.6-Flash-MOPD · TileRT DFlash and FP4 configuration |
+| [Xiaomi / MiMo](Xiaomi.md) | MiMo V2.6 hosted tiers · hybrid dual KV pools · V2.6-Flash-MOPD · TileRT DFlash and FP4 configuration |
 | [ByteDance / Seed](ByteDance.md) | Seed2.1 / Seedance / SeedRealtime · FlashComm and Volcano Ark · MegaScale-Omni / VeOmni / Charon |
 | [Baidu / Paddle](Baidu.md) | ERNIE 5.5 Preview weights / DSpark · FastDeploy P/D and KV/EP · FlashMask-4 / HALOps · DCore |
-| [Meituan / LongCat](Meituan.md) | LongCat sparse and hybrid KV paths · W4A4 / numerical consistency · AudioDiT2 |
+| [Meituan / LongCat](Meituan.md) | LongCat-2.5 sparse and hybrid KV paths · W4A4 / numerical consistency · AudioDiT2 |
 | [Xiaohongshu / Rednote](Xiaohongshu.md) | ATC HYPIC · Nebula and RedRSI-Serve artifact boundaries · Relax training/rollout |
 | [Ant Group](Ant-Group.md) | Humming quantized dense/MoE kernels · cuLA recurrent operators · ASpec measurement contract |
 | [Kuaishou / Kwai](Kuaishou.md) | Keye-VL2 sparse execution on the dedicated SGLang backend · StreamLake Vanchin prefix cache |
@@ -46,8 +46,8 @@ Use the profiles to distinguish public accelerator/compiler paths, serving and f
 | [AMD](AMD.md) | ROCm / AITER · ATOM fused decode & ATOMesh · MORI EP/KV · InferaSim |
 | [OpenAI](OpenAI.md) | GPT-6.3 Astra · Responses video reads / persistent reasoning · gpt-oss · Triton |
 | [Anthropic](Anthropic.md) | Fable/Mythos API · async tools / cache lookback · no inferred internal runtime |
-| [Meta](Meta.md) | Muse Glimmer with DFlash · ASEA / Cap-and-Track · Llama · KernelEvolve |
-| [AWS](AWS.md) | Neuron CPU KV / Sonic · SGLang-Neuron / DJL Serving · Bedrock |
+| [Meta](Meta.md) | Muse Ember 1.1 hosted / Glimmer with DFlash · ASEA / Cap-and-Track · Llama · KernelEvolve |
+| [AWS](AWS.md) | Ergo weights / Bedrock · Neuron CPU KV / Sonic · SGLang-Neuron / DJL Serving · Bedrock |
 | [Apple](Apple.md) | MLX · local/on-device inference |
 | [Intel](Intel.md) | OpenVINO GenAI · Qwen4 nightly and hybrid compatibility · runtime/cache tooling |
 | [Together AI](Together-AI.md) | **Together Compiler** · persistent-engine agent optimization · polymorphic serving |
@@ -73,6 +73,6 @@ Use the profiles to distinguish public accelerator/compiler paths, serving and f
 
 ## Historical source notes and model release reconciliation
 
-The live directory above is the stable **49-profile navigation** (19 China / 30 US), not a model-release feed. Dated company additions, version crosswalks, source corrections, first-party launch receipts and old catalog reconciliation have been preserved **verbatim** in [Organizations source chronology](SOURCE_CHRONOLOGY.md) (2026-10-24 through 2026-11-09); the [Baidu primary-source audit](../reviews/BAIDU_PRIMARY_SOURCE_AUDIT_20261111.md), [Alibaba primary-source audit](../reviews/ALIBABA_PRIMARY_SOURCE_AUDIT_20261112.md) and [MiniMax/ByteDance source audit](../reviews/MINIMAX_BYTEDANCE_PRIMARY_SOURCE_AUDIT_20261113.md) and [Kimi/Zhipu source audit](../reviews/KIMI_ZHIPU_PRIMARY_SOURCE_AUDIT_20261113.md) document the recent company maps. New product/API/model names should be verified against original vendor sources before being described as current. The [November 5 source audit](../reviews/ORG_LAB_OSS_SWEEP_20261105.md) records inclusion boundaries.
+The live directory above is the stable **49-profile navigation** (19 China / 30 US), not a model-release feed. Dated company additions, version crosswalks, source corrections, first-party launch receipts and old catalog reconciliation are kept in [Organizations source chronology](SOURCE_CHRONOLOGY.md), with dated corrections where a prior expectation changed; the [Baidu primary-source audit](../reviews/BAIDU_PRIMARY_SOURCE_AUDIT_20261111.md), [Alibaba primary-source audit](../reviews/ALIBABA_PRIMARY_SOURCE_AUDIT_20261112.md) and [MiniMax/ByteDance source audit](../reviews/MINIMAX_BYTEDANCE_PRIMARY_SOURCE_AUDIT_20261113.md) and [Kimi/Zhipu source audit](../reviews/KIMI_ZHIPU_PRIMARY_SOURCE_AUDIT_20261113.md) document the recent company maps. New product/API/model names should be verified against original vendor sources before being described as current. The [November 5 source audit](../reviews/ORG_LAB_OSS_SWEEP_20261105.md) records inclusion boundaries.
 
 **Editorial boundary.** Organization pages represent verifiable first-party releases or research directly attributable to a team. Coauthored work belongs in topical paper lists unless an institution explicitly presents its own system. An API feature is not proof of an undisclosed serving implementation.

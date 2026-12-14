@@ -10,6 +10,8 @@ StepFun's public model-system co-design and generation architectures.
 
 StepFun [released Step 5 on Dec 1](https://www.stepfun.com/news/step-5), continuing the Preview architecture. Separate that **hosted release** from the [downloadable Preview weights](https://huggingface.co/collections/stepfun-ai/step-5-preview) and the deployment examples tied to them.
 
+The [Step 5 release](https://www.stepfun.com/step-5/) discusses **Step 5 Pro** as a base under post-training at disclosure. Treat its announced evaluations as distinct from Step 5 API availability.
+
 | Official family / listed model | Workload and systems relevance | Primary source |
 |---|---|---|
 | Step 5 | API release. Fewer generated tokens on a task can shorten it even at unchanged per-token latency. The reported token savings are not a kernel benchmark. | [Model release](https://www.stepfun.com/step-5) |

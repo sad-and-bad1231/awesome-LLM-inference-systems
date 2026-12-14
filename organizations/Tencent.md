@@ -6,7 +6,7 @@ Tencent's public model families, product/model co-design and first-party inferen
 
 ## Official model-family coverage (updated 2026-11-20)
 
-**First-party model list:** [Tencent HY model center](https://llm.hunyuan.tencent.com/), [Tencent Hunyuan portal](https://hunyuan.tencent.com/) and [cloud migration notices](https://cloud.tencent.com/document/product/1729/131925). Tencent moved newer API access to TokenHub; **legacy API IDs have been retired**.
+**First-party model list:** [Tencent HY model center](https://llm.hunyuan.tencent.com/), [Tencent Hunyuan portal](https://hunyuan.tencent.com/) and [cloud migration notices](https://cloud.tencent.com/document/product/1729/131925). Use the provider's notices to distinguish IDs already retired from the separate Dec 30 TokenHub migration below.
 
 | Official family | Execution / model context | Primary source |
 |---|---|---|
@@ -22,6 +22,10 @@ Tencent's public model families, product/model co-design and first-party inferen
 | Legacy Hunyuan T1/Turbo/TurboS/standard/role/translation | Historical API families **retired/replaced in 2026**; do not present their IDs as current | [Formal deprecation matrix](https://cloud.tencent.com/document/product/1729/131925) |
 
 **Official naming rule:** HY model *portfolio* is not the same as legacy Tencent Cloud API model IDs; cite both and record retirement/TokenHub migration when recommending implementations.
+
+**Multimodal retriever.** Tencent's [WeMM-Embedding-Omni-9B](https://huggingface.co/tencent/WeMM-Embedding-Omni-9B) includes BF16, FP8 and GGUF artifacts and handles video with an audio track. The output is a retrieval embedding, not a chat completion.
+
+**Scheduled hosted migration (not yet in effect).** [Tencent Cloud's notice](https://cloud.tencent.com/announce/detail/2602) schedules legacy model retirements for Dec 30 at 00:00 UTC+8. Qualifying `hy3` traffic is scheduled to migrate to `hy4-flash`; record the resolved model at benchmark time. The notice does not retire downloadable HY3 checkpoints.
 
 ## Selected first-party model, runtime and inference-tooling sources
 
