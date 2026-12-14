@@ -4,6 +4,8 @@ Ascend's publicly available accelerator programming and inference ecosystem. Com
 
 [← Organizations](README.md) · [← Home](../README.md)
 
+**910B native selection probe:** [CANN’s experimental Quest selector](../topics/kernels-compilers.md#上游与跨平台资料) illustrates page metadata, forced recent pages and a wrapper guard. The benchmark times selection, not sparse attention or the installed serving path.
+
 ## Vendor model family (separate from Ascend execution stack)
 
 Huawei Cloud's [Pangu official product portfolio](https://www.huaweicloud.com/product/pangu) lists **five foundation-model classes**: **Pangu LLM**, **vision**, **multimodal**, **prediction**, and **weather**. The latter non-text categories are not automatically LLM autoregressive serving research. This is a company product-family taxonomy, not five verified downloadable checkpoints or evidence that CANN/MindIE/vLLM Ascend all share one codebase.
@@ -25,7 +27,19 @@ Huawei Cloud's [Pangu official product portfolio](https://www.huaweicloud.com/pr
 | **MindIE** | Huawei Ascend inference service/deployment software; vendor documentation is the authority for availability and compatibility. | [Official source](https://www.hiascend.com/en/software/mindie) |
 | **Ascend ModelZoo** | Ascend-supported model examples and engineering references, some including inference paths. | [Official source](https://github.com/Ascend/ModelZoo-PyTorch) |
 | **vLLM Ascend** | Community-maintained hardware plugin for the vLLM ecosystem; collaboration, **not** a Huawei-exclusive project. | [Official source](https://github.com/vllm-project/vllm-ascend) |
-| **TileLang Ascend backend** (external ecosystem) | TileAI's public kernel compiler added **Ascend 950** support in Sept 2026, exposing GEMM/Attention examples; **not a Huawei-owned repository**, nor a demonstrated Ascend 910B2/CANN 9.1.0 deployment. Included as an important NPU programming direction. | [Maintainer's repository](https://github.com/tile-ai/tilelang) · [DeepSeek TileKernels hardware requirements](https://github.com/deepseek-ai/TileKernels) |
+| **TileLang Ascend backend** (external ecosystem) | TileAI's public kernel compiler added **Ascend 950** support in Sept 2026, exposing GEMM/Attention examples; **not a Huawei-owned repository**, nor a demonstrated Ascend 910B2 deployment. Included as an important NPU programming direction. | [Maintainer's repository](https://github.com/tile-ai/tilelang) · [DeepSeek TileKernels hardware requirements](https://github.com/deepseek-ai/TileKernels) |
+
+## MindIE Motor: does the highest cache hit win?
+
+[MindIE Motor](https://github.com/Ascend/MindIE-Motor/blob/268d39b0f448f6e6673e7570b224636e49493278/README.md) routes requests across engines. Its [configuration](https://github.com/Ascend/MindIE-Motor/blob/268d39b0f448f6e6673e7570b224636e49493278/docs/zh/user_guide/configuration/config_reference.md#L707-L721) defaults to load balancing. With `kv_cache_affinity` on prefill, the coordinator considers tier-weighted prefix hits. [Sub-block prompts](https://github.com/Ascend/MindIE-Motor/blob/268d39b0f448f6e6673e7570b224636e49493278/motor/coordinator/scheduler/policy/kv_cache_affinity.py#L210-L232) can bypass the Conductor lookup and use zero matches. Selecting that enum for decode still resolves to load balancing; this is not the engine's token scheduler.
+
+| Decision | Consequence |
+|---|---|
+| [Hit-rate gate](https://github.com/Ascend/MindIE-Motor/blob/268d39b0f448f6e6673e7570b224636e49493278/motor/coordinator/scheduler/policy/kv_cache_affinity.py#L750-L778) | A positive threshold tests the **best** weighted hit count divided by prompt length across candidates. Equality falls back to load balancing. Zero disables this gate. |
+| [Unified score](https://github.com/Ascend/MindIE-Motor/blob/268d39b0f448f6e6673e7570b224636e49493278/motor/coordinator/scheduler/policy/kv_cache_affinity.py#L885-L893) | Minimize scaled prefill cost plus weighted load. The longest match need not win. |
+| [Load-gated proposal](https://github.com/Ascend/MindIE-Motor/blob/268d39b0f448f6e6673e7570b224636e49493278/motor/coordinator/scheduler/policy/kv_cache_affinity.py#L995-L1007) | **After** the global hit test, retain the N lightest endpoints and rank them by longest weighted prefix, breaking ties by load. The worker proposes; check the scheduler's committed destination. |
+
+For example, let the three candidates in increasing load order hit 0%, 25% and 75% of a prompt after weighting. With a 50% gate and N=2, the **75%** endpoint passes the gate for the set but is excluded by load. The worker proposes **25%**. The [threshold](https://github.com/Ascend/MindIE-Motor/blob/268d39b0f448f6e6673e7570b224636e49493278/docs/zh/user_guide/features/inference_scheduling/kvcache_affinity.md) is not a minimum hit guarantee for the chosen worker, much less a physical data-readiness guarantee.
 
 ## Native attention and fusion source paths
 

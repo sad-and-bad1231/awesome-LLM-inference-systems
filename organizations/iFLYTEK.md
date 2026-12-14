@@ -10,11 +10,15 @@ First-party **domestic heterogeneous inference infrastructure and edge/cloud mod
 |---|---|---|
 | [Spark AI computing platform (AICC)](https://spark-aicc.iflytek.com/aicc-portal/) | Provides online/batch model deployment, managed heterogeneous accelerator resources (Ascend, Cambricon, Hygon, NVIDIA in vendor docs) and a model-inference service layer. | **Product/platform architecture**, not published kernel schedule, benchmark harness or actual equal-budget end-to-end comparisons. |
 | [iFLYTEK Open Source](https://github.com/iFLYTEK) · [Astron projects](https://opensource.iflytek.com/) | Public enterprise agent/workflow ecosystem and operating-platform integration. | **Agent application infrastructure** and orchestration should not be called token-level inference-engine optimization. |
-| [Spark X2.6 portal](https://www.xfyun.cn/) (Nov 2026 catalog) | First-party model offering and domestic hardware execution demands; streaming audio/long context and on-device lines are distinct workloads. | Model family claims are **not** proof of new open-serving kernel or deployed serving throughput on a specified GPU/NPU. |
+| [Spark X2.6 infrastructure disclosure](https://iflytekresearch.iflytek.com/technology/model_lGHb2dUqb7X1a56leC) · [launch](https://iflytekresearch.iflytek.com/news/news_lkSOLo0pVBAXbQOZI5) | The team describes four tiers of KV cache combined with distributed inference and adaptive compute/storage coordination on domestic clusters. It distinguishes on-device, cloud and split execution. | The announcement gives no per-tier media, promotion policy or matched serving denominator for its 4.5× efficiency figure. Do not assign that figure to cache hits alone. |
 | [Earlier serving-service projects](https://iflytek.github.io/) | Historical published inference-service framework and MLOps infrastructure overview. | Historic source may be **general AI serving**, not specifically modern vLLM-compatible autoregressive decode. |
 
-## Research reading angle
+<a name="research-reading-angle"></a>
 
-Useful for **heterogeneous resource management**, API model serving, cloud–edge execution and multimodal real-time workloads. Claims about proprietary kernel performance or cross-chip portability require version-pinned public artifacts and workload details before promotion.
+## What does a client actually observe?
+
+In the [MaaS Chat protocol](https://www.xfyun.cn/doc/spark/MaaS-Chat.html), an SSE client that stops at `finish_reason` loses the usage frame. Request `stream_options.include_usage: true`, then read past the finish frame to `[DONE]`. The optional `prompt_tokens_details.cached_tokens` is **part of** `prompt_tokens`. For streams with that field, divide summed cached tokens by summed prompt tokens and report missing coverage separately.
+
+Do not reuse that parser blindly. The [Spark-X2.5 Messages contract](https://www.xfyun.cn/doc/spark/Spark-X2.5.html) can report `cache_read_input_tokens = -1` on a miss. Handle the sentinel before aggregation. Neither protocol identifies which of the disclosed tiers supplied the state or when it became ready for attention.
 
 **Status:** first-party platform/service disclosures; limited publicly inspectable modern inference-engine internals.

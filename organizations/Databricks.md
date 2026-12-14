@@ -17,4 +17,13 @@ A model-serving operator with first-party disclosure of **large-scale production
 
 For the correction service, Kubernetes round robin produced hot pods at high load. The production router sampled two candidates and chose the one with fewer active requests; autoscaling separately used mean per-pod concurrency. Profile CPU preparation and idle GPU gaps **inside** a pod, then check the **distribution** of in-flight work across pods. Faster GEMMs will not correct an imbalanced queue. [Fleet design and rollout](https://www.databricks.com/blog/how-superhuman-and-databricks-built-200k-qps-inference-platform-together)
 
+## Where request counts stop working
+
+The [multi-tenant LLM platform](https://www.databricks.com/blog/reliable-llm-inference-scale) uses Dicer to route by estimated **model units**, not the short correction service’s request counts. Its example cost is `αI + βO + γ(I + O)²` for input/output lengths I/O, with coefficients calibrated by model and hardware. Two requests with equal total tokens can cost different amounts when one spends more tokens decoding. Output length is unknown at admission: compare **predicted versus realized** load before tuning the autoscaler.
+
+Two other bottlenecks can look like insufficient GPU capacity:
+
+- **Before deployment.** [Kimi K3 distribution](https://www.databricks.com/blog/how-we-ship-terabyte-llm-models-50x-faster): parallel streams shared a single HTTP/2 connection window. Independent connections, concurrent file copies and larger chunks/windows brought the 1.56 TB upload to 32 minutes and replication to all regions to about three hours. The week-long K3 baseline was projected; K2.7’s reported upload went from roughly 12 hours to 14 minutes. Neither timer covers GPU model loading.
+- **Before engine admission.** In the [multimodal incident](https://www.databricks.com/blog/reliable-llm-inference-scale), image preprocessing saturated CPU. Switching to Torchvision and tuning `OMP_NUM_THREADS` together more than tripled completed requests/s at unchanged load and replica count. Check CPU throttling and engine arrivals before blaming the vision encoder.
+
 **Status:** first-party + partner engineering reports and product docs; no independent local replay.

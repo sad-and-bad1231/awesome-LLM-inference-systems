@@ -49,6 +49,21 @@ M4 targets intelligence per unit of available compute across heterogeneous accel
 | Quantization-aware training | §2.4.2: from 1M mid-training through RL, matched quantized forward/rollout/inference; block-scaled FP4 routed experts and index Q/K, FP8 attention/shared-expert projections and sparse attention, precision-matched backward. | [Quantization](../topics/quantization-compression.md) |
 | DSpark and rollout anchor replay | §2.4.3, §6.4.2: replace pretraining MTP with 5-layer dense DSpark, stop draft gradients at backbone; online co-training and replay of actual drafting anchors avoids policy drift and uniform-anchor mismatch. Fig. 27 on coding RL: frozen EAL 4.42→4.23 (including bonus), replay keeps 4.4–4.6; not an online-serving speedup measurement. | [Decoding](../topics/decoding-acceleration.md) |
 
+### When is a selected M4 page safe to consume?
+
+The [MFlashKV release](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/README.md#L21-L25) separates three operations that a single cache-hit counter would hide:
+
+1. **Reserve a slot.** CUDA [PureLRU](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/include/mflashkv/lru/cuda.hpp#L27-L37) (Dec 14) takes distinct keys and a device-side count. Hits retain slots; misses take the oldest slots not referenced by this batch. The [kernel publishes the new mapping](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/lru/cuda/lru.cuh#L396-L415) but never fills the payload. A second lookup can therefore find a reserved slot before the SSD read completes.
+2. **Issue the read.** [IoLink](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/API_IOLINK.md#L20-L35) submits at most queue depth minus one requests per link; finish drains that wave **and issues the rest**. Only that first wave can overlap independent work between the calls. The Dec 10 CUDA-local path bypasses the RoCE NIC; Ascend 950 AIV uses UDMA to CPU-exported segments. PureLRU is a separate GPU library, not an Ascend cache manager.
+3. **Check the result.** In the [default CUDA fused policy](https://github.com/MiniMax-AI/MFlashKV/blob/5d61ab9d5b01bf3bcb281362b1dadae6d88bafaa/API_IOLINK.md#L65-L78), even a failed read can modify the destination. Wait for finish and check each request for `Success`; neither a directory hit nor changed bytes prove readiness. Measure exposed wait at attention consumption, not submission latency.
+
+
+The [maintainer integration note](https://github.com/MiniMax-AI/MFlashKV/issues/13#issuecomment-7579149478) distinguishes the released I/O core from the rest of an engine: the caller still owns SSD block mapping and eviction, graph/stream ordering before attention, and P/D warm-up and RDMA handoff. The new CUDA LRU is one component, not a vLLM or vLLM-Ascend connector.
+
+### Which MegaKernel is public?
+
+The [MSA main page](https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/README.md#msa2) describes M4's MSA2 and links an independently maintained branch. The pinned [nv_dev decode path](https://github.com/MiniMax-AI/MSA/blob/0fb4f84eba9a36a244f8952d6d89dbc33085c121/inference/high_tps/msa_v1/README.md) is **M3.1 / MSA v1**: attention DP2 × TP4, MoE TP8 on one NVLink node, eight physical query slots per request. [Context creation](https://github.com/MiniMax-AI/MSA/blob/0fb4f84eba9a36a244f8952d6d89dbc33085c121/inference/high_tps/msa_v1/decode_layer/communication.py#L107-L170) defaults to staged attention and mega MoE. Switching just attention to `mega` gives two kernels per layer per rank. The older whole-layer kernel uses four GPUs and one request: comparing it to the eight-GPU path changes topology, not just fusion. Neither identifies M4's production Fast MegaEngine.
+
 ### Training and RL infrastructure (adjacent systems context)
 
 [Forge V2.0 (Dec 4, 2026)](https://www.minimax.io/blog/forge-v2) complements the M4 report with predictive EPD switching, fast-lane routing, and rollout/training bitwise-alignment goals. Treat these as first-party production disclosures, not a released Forge implementation.
@@ -62,7 +77,7 @@ M4 targets intelligence per unit of available compute across heterogeneous accel
 | Checkpoint Service (§6.4.1, §6.4.3) | RDMA tiered weight storage, teacher time-multiplexing, queue-aware switching and compressed shared-base deltas (1–10% checkpoint size); under 10 s reported weight switch for a 3T model. Tiered online fault recovery retains live HBM weights and agent sessions. |
 | Rollout–training co-optimization (§6.4.2) | Tree-MSA packs shared trajectory prefixes with branch-correct attention/indexer masks; rollout routing statistics guide trainer expert shuffling and transient replicas, next-rollout resident placement (+18% decode throughput vs no EPLB); DSpark anchor replay and reuse of frozen visual embeddings. |
 
-**Reading order:** §§2.1/3.1 → §3.3.1–3.3.5 → §6.4 (rollout/runtime) → §§3.2/6.1–6.3 (training). Track separately released MSA2/MFlashKV companion papers, source artifacts, weights and upstream backend support when verifiable; do not treat the report as their code release.
+**Reading order:** §§2.1/3.1 → §3.3.1–3.3.5 → §6.4 (rollout/runtime) → §§3.2/6.1–6.3 (training). For code, check the model generation and transport backend above before transferring a report result.
 
 ## 3. Research direction beyond the flagship models
 
@@ -78,6 +93,7 @@ M4 targets intelligence per unit of available compute across heterogeneous accel
 |---|---|---|
 | [M3/M3.1 model and deployment guidance](https://github.com/MiniMax-AI/MiniMax-M3) | Sparse-attention model, deployment recipes mentioning vLLM/SGLang/Transformers/KTransformers; DSpark/QAT described in [M3.1](https://www.minimax.io/blog/minimax-m31f) | Neither the existence of model weights nor published speed claims proves a reusable MiniMax-owned complete production serving engine, or a tested Ascend 910B2 path. |
 | [H3 weights/repository](https://github.com/MiniMax-AI/MiniMax-H3) | Omni Transformer, visual/audio VAE, self-host options including diffusion-serving frameworks | Initial public inference provides **full attention**; the hosted **H3-Context-IR** pipeline and native sparse-attention implementation are **not** part of that initial public release. |
+| [FastH3 on vLLM-Omni](https://github.com/vllm-project/vllm-omni/pull/6909) | Separate FastVideo student and serving integration, not the hosted H3 sparse kernel: the [adapter checks](https://github.com/vllm-project/vllm-omni/blob/c59b48b47e8359827b27f54cbdb18ba0da2836b4/vllm_omni/diffusion/models/minimax_h3/fasth3.py#L622-L638) require VSA and local/pure Ulysses, rejecting Ring/AllGather SP. | The merged PR reports B300 ×8, one timed request per shape/backend after warm-up, four forwards, different dense/VSA adapters: 10-second output took 9.838→7.278 s including MP4, with higher peak memory. This is neither a backend-only ablation nor an Ascend H3 result. [Follow the padding fallback](../topics/kernels-compilers.md#industry-practice--engineering-developments). |
 | [MiniMax developer platform](https://platform.minimax.io/docs/) | Hosted text, image/video, speech and music API contracts, developer access | A model endpoint/service tier is not a disclosed internal router, P/D implementation, GPU kernel or independent benchmark. |
 
 ## 5. Products and reading order

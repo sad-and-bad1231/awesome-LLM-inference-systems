@@ -4,19 +4,19 @@
 
 Eight technical topics connect principles, upstream implementations, engineering developments, industry practice and research literature. Each publication has one primary home; cross-links are encouraged.
 
-The research inventory contains **975 source-curated papers across 44 engineering directions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
+The research inventory contains **1028 source-curated papers across 44 engineering directions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
 | Mechanism | Canonical entries | Sub-groups | Start with this question |
 |---|---:|---:|---|
-| [Kernels & Compilers](kernels-compilers.md) | 138 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
-| [KV Cache & Context Memory](kv-cache-memory.md) | 179 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
-| [Decoding Acceleration](decoding-acceleration.md) | 104 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
-| [Quantization & Compression](quantization-compression.md) | 53 | 6 | Does a smaller format reduce bytes, or also change arithmetic? [Diagnose the execution path](quantization-compression.md#quantization-diagnosis). |
-| [MoE & Sparse Execution](moe-sparse-execution.md) | 91 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Diagnose a slow MoE layer](moe-sparse-execution.md#diagnose-a-slow-moe-layer). |
-| [Runtime & Scheduling](runtime-scheduling.md) | 166 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
-| [Distributed & Disaggregated Serving](distributed-serving.md) | 144 | 5 | Which phase owns the state, and who pays for moving it? [Locate the bottleneck](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy). |
-| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 100 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
-| **Total** | **975** | **44** | |
+| [Kernels & Compilers](kernels-compilers.md) | 144 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
+| [KV Cache & Context Memory](kv-cache-memory.md) | 186 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
+| [Decoding Acceleration](decoding-acceleration.md) | 109 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
+| [Quantization & Compression](quantization-compression.md) | 59 | 6 | Does a smaller format reduce bytes, or also change arithmetic? [Diagnose the execution path](quantization-compression.md#quantization-diagnosis). |
+| [MoE & Sparse Execution](moe-sparse-execution.md) | 101 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Diagnose a slow MoE layer](moe-sparse-execution.md#diagnose-a-slow-moe-layer). |
+| [Runtime & Scheduling](runtime-scheduling.md) | 169 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
+| [Distributed & Disaggregated Serving](distributed-serving.md) | 153 | 5 | Which phase owns the state, and who pays for moving it? [Locate the bottleneck](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy). |
+| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 107 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
+| **Total** | **1028** | **44** | |
 
 ## 固定实验平台
 
@@ -51,13 +51,13 @@ The research inventory contains **975 source-curated papers across 44 engineerin
 
 ## 按问题找论文
 
-从 **235 个小问题** 进入 975 篇原条目。上层保留 44 个方向和 154 个阅读组。每个问题先给一段同题辨析，再列 1–7 篇论文。**61 组重点对照**把容易混用的实验条件放在同一行，附上游入口与企业证据。要看完整证据，点论文简称回到小组，再看论文标题和证据栏的原始链接。
+从 **237 个小问题** 进入 1028 篇条目。上层保留 44 个方向和 154 个阅读组。每个问题先给一段同题辨析，再列 1–7 篇论文。**61 组重点对照**把容易混用的实验条件放在同一行，附上游入口与企业证据。要看完整证据，点论文简称回到小组，再看论文标题和证据栏的原始链接。
 
 | 专题与小问题索引 | 小问题 | 研究与落地 | 从一个具体问题开始 |
 |---|---:|---|---|
-| [算子与编译](kernels-compilers.md#问题速查) | 30 | [9 组对照](kernels-compilers.md#同题对照) | 短 query 为什么吃不满卡？ |
+| [算子与编译](kernels-compilers.md#问题速查) | 31 | [9 组对照](kernels-compilers.md#同题对照) | 短 query 为什么吃不满卡？ |
 | [KV 与上下文](kv-cache-memory.md#问题速查) | 44 | [7 组对照](kv-cache-memory.md#同题对照) | 主机命中值得保留吗？ |
-| [解码加速](decoding-acceleration.md#问题速查) | 25 | [8 组对照](decoding-acceleration.md#同题对照) | 训练改进能否落到目标引擎？ |
+| [解码加速](decoding-acceleration.md#问题速查) | 26 | [8 组对照](decoding-acceleration.md#同题对照) | 训练改进能否落到目标引擎？ |
 | [量化与压缩](quantization-compression.md#问题速查) | 17 | [7 组对照](quantization-compression.md#同题对照) | W4/W3 是校准好还是装卡少？ |
 | [MoE 与稀疏执行](moe-sparse-execution.md#问题速查) | 26 | [6 组对照](moe-sparse-execution.md#同题对照) | 交换变快和通信被遮住有什么区别？ |
 | [运行时与调度](runtime-scheduling.md#问题速查) | 39 | [8 组对照](runtime-scheduling.md#同题对照) | 优先救首 token 还是避免中途停顿？ |
@@ -71,7 +71,7 @@ The research inventory contains **975 source-curated papers across 44 engineerin
 | 现场现象 | 先看什么，再看什么 | 何时需要改变判断 |
 |---|---|---|
 | 前缀命中增加，首字却变慢 | [KV 修补和恢复](kv-cache-memory.md#同题对照) → [路由与前端](runtime-scheduling.md#同题对照) → [评测时钟](benchmarking-analysis.md#同题对照) | 命中省 40 ms，额外排队 25 ms、未被覆盖的读回 20 ms，则仍慢 5 ms。先查状态有效性，再比可用时间。若实发后的 TTFT 变短，检查客户端限流前的积压。 |
-| 接受长度变高，服务吞吐下降 | [树与预算](decoding-acceleration.md#同题对照) → [专家交换](moe-sparse-execution.md#同题对照) → [有效输出](benchmarking-analysis.md#同题对照) | 同一请求平均每轮提交 3→4 token、轮时 12→18 ms，解码速率反而从 250 降到约 222 tok/s。这个比值不是服务吞吐。先按相同验证树比较图填充，再按相同验证行核对专家交换；最后在相同到达流与 SLO 下复核达标请求数。 |
+| 接受长度变高，服务吞吐下降 | [树与预算](decoding-acceleration.md#同题对照) → [专家交换](moe-sparse-execution.md#同题对照) → [有效输出](benchmarking-analysis.md#同题对照) | 同一请求平均每轮提交 3→4 token、轮时 12→18 ms，解码速率反而从 250 降到约 222 tok/s。这个比值不是服务吞吐。先按相同验证树比较图填充，再按相同验证行核对专家交换；最后在相同到达流与 SLO 下复核达标请求数。[单 H100 NVL 的 Qwen4 A/B](benchmarking-analysis.md#投机接受率何时无法预测速度)便出现同一并发下吞吐收益变号；负载的接口、思考模式、输出约束也变了，不能从中挑一个当作原因。 |
 | 显存省了一半，逐步时延不变 | [表示与计算](quantization-compression.md#同题对照) → [解包与融合](kernels-compilers.md#同题对照) → [每步活跃页](kv-cache-memory.md#同题对照) | 先固定 batch，记录实际读字节与转换时间。若只有扩大 batch 后吞吐才升，结论落在容量。若稀疏读的活跃页已封顶，继续压冷页通常不会等比降低 TPOT。 |
 | P/D 拆开后首字快，第二个 token 卡住 | [状态交接](distributed-serving.md#同题对照) → [阶段分配](runtime-scheduling.md#同题对照) → [联合达标](benchmarking-analysis.md#同题对照) | 记录首字发自哪端、D 端预留、最后所需页就绪和首次解码。若 100 个请求中首字和间隔各有 95 个达标，交集可能只有 90 个，不能直接报 95% 联合达标。 |
 | 工具调用变多，GPU 利用率下跌 | [程序依赖](runtime-scheduling.md#问题速查) → [等待时保留状态](kv-cache-memory.md#问题速查) → [工作流归因](benchmarking-analysis.md#问题速查) | 按会话分开外部阻塞、可提前执行和已就绪排队。两个并行工具各耗 3 秒和 5 秒，若无额外依赖，汇合等待为 5 秒。优化较短分支可能毫无收益。 |
@@ -83,20 +83,20 @@ The research inventory contains **975 source-curated papers across 44 engineerin
 
 | 工程问题 | 一条公开路径 | 另一条公开路径 | 不能跳过的验证 |
 |---|---|---|---|
-| [算子由谁选中](kernels-compilers.md#同题对照) | [AMD](../organizations/AMD.md) 的 ATOM 以 AITER 为基础，编译集成决定可生成哪些核。 | [DeepSeek](../organizations/DeepSeek.md) 的 DeepInfer 在模型分支按布局决定是否走融合，下一投影还有输入格式要求。 | 固定真实 shape 和后端，记录编译结果、实际命中率及整段投影时间。库里有实现并不证明服务走到了它。 |
+| [算子由谁选中](kernels-compilers.md#同题对照) | [AMD](../organizations/AMD.md) 的 ATOM 以 AITER 为基础，编译集成决定可生成哪些核。 | [xLLM](../organizations/JDCloud.md) 的 H3 RainFusion 在 910B2 先验网格、步数与重排容量；仅打开稀疏开关仍可能走 dense。 | 固定真实 shape 和后端，记录编译结果、实际命中率及整段投影时间。库里有实现并不证明服务走到了它。 |
 | [缓存命中能观察到什么](kv-cache-memory.md#同题对照) | [Anthropic](../organizations/Anthropic.md) 分开报写入与读取，批内并发请求未必赶得上复用。 | [OpenAI](../organizations/OpenAI.md) 用已计入的 cached tokens 观察前缀复用，新增后缀仍有成本。 | [Claude Messages](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#tracking-cache-performance) 的输入总量是未缓存、写入、读取三项之和；[OpenAI Responses](https://developers.openai.com/api/docs/guides/prompt-caching) 的 `input_tokens` 已含缓存读写；支持 `prompt_cache_options` 的模型将 30 分钟升级到 12 小时的 token 计为写，不计入 `cached_tokens`。计费读比下降不等于更多 KV 重算，也不能定位物理驻留。 |
 | [投机加速在哪一层成立](decoding-acceleration.md#同题对照) | [Google](../organizations/Google.md) 的经典工作给出保持目标分布的草拟和验证方法。 | [MiniMax M4](../organizations/MiniMax.md) 用 rollout 实际起草锚点训练草稿（[技术报告 Fig. 27](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf) 比的是 RL 中的接受长度，含 bonus token）；[DeepSeek 的 DeepInfer](../organizations/DeepSeek.md) 则在 [Ascend 设备端](https://github.com/deepseek-ai/DeepInfer/blob/68f0edbe7f273b2465303b014a5b763b0d3643df/deepinfer/model_executor/layers/tilelang_ops/asc/schedule_mtp_varlen.py#L48-L106) 按累乘置信度分配验证预算。两者是不同的系统与杠杆。 | 分布保证、连续接受长度、每轮耗时分别核查。算法证明无法代替指定负载的线上吞吐。 |
 | [低位权重如何变成执行](quantization-compression.md#同题对照) | [腾讯](../organizations/Tencent.md) 的 AngelSlim 提供 PTQ、QAT、蒸馏与部署工具。 | [华为](../organizations/Huawei.md) 相关的 ModelSlim 导出、vLLM-Ascend 装载和 CANN 算子各有支持边界。 | 对照相同层的导出表示、加载后的权重布局及实际乘法类型。工具能导出不代表设备原生执行。 |
 | [专家通信算到哪里结束](moe-sparse-execution.md#同题对照) | [DeepSeek](../organizations/DeepSeek.md) 公开了不同互连上的 DeepEP 实现，dispatch 与 combine 有明确的缓冲区接口。 | [MiniMax M4](../organizations/MiniMax.md) 让多个 attention rank 的微批进入固定宽度的专家组并用 INT8 combine；[技术报告 §3.3.3、Fig. 12](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf) 的 EP16/EP32 交叉点是归一化模型，不是实测。 | 统一每 rank 的远端字节、聚合等待和收尾时间。更快的裸传输可能需要更长的等批时间。 |
 | [请求应该发到哪一台](runtime-scheduling.md#同题对照) | [百度](../organizations/Baidu.md) FastDeploy 将路由、引擎内资源分配和缓存传输拆到不同组件。 | [阿里](../organizations/Qwen-Alibaba.md) RTP-LLM 有可追查的开放实现，BladeLLM 与 PAI-EAS 分属引擎和托管层。 | 同一托管产品可以承载不同引擎。要记录运行版本、实例选择、准入和复制完成时刻。 |
-| [分离后如何交付状态](distributed-serving.md#同题对照) | [月之暗面相关的 Mooncake](../organizations/Moonshot-Kimi.md) 提供传输与分布式 KV 存储。 | [华为](../organizations/Huawei.md) xDeepServe 披露解码侧容量检查、接收完成和预填侧释放顺序。 | 比较相同所有权生命周期。共享存储的命中和一次活跃请求交接不能合并统计，MoE 激活走另一条路径。 |
+| [分离后如何交付状态](distributed-serving.md#同题对照) | [Cloudflare 的 Infire](../organizations/Cloudflare.md) 用 Mooncake Transfer Engine 在 P、D 的不同 TP/PP 布局间搬 KV；[Mooncake](../organizations/Moonshot-Kimi.md) 的对象存储是另一个接口。 | [华为](../organizations/Huawei.md) xDeepServe 披露解码侧容量检查、接收完成和预填侧释放顺序。 | 比较相同所有权生命周期。共享存储的命中和一次活跃请求交接不能合并统计，MoE 激活走另一条路径。 |
 | [怎样选下一组集群配置](benchmarking-analysis.md#同题对照) | [字节跳动](../organizations/ByteDance.md) 相关的 Charon 以算子依赖和通信模拟候选方案。 | [NVIDIA](../organizations/NVIDIA.md) 的 Dynamo、TensorRT-LLM 与配套性能工具分别涉及调度、引擎和估计。 | 固定未参与校准的到达流和硬件实际版本，比较推荐排序和真实联合达标率。模拟误差不能替代部署验收。 |
 
 ### 证据怎么读
 
 - **能直接比较**的首选是同一论文、同一测试床里只改变一项机制的消融。跨论文若模型、精度、输入与生成长度、并发、硬件、基线或统计窗口不同，只比较机制与适用条件。结果均沿用原条目的来源，未独立复现实验。
 - **研究、上游与生产各回答一层问题。** 论文支持指定条件下的实验或推导。代码支持某版本存在一条实现路径，还要查设备、模型、开关和回退。企业报告仅支持披露过的环境。服务 API、离线测试和生产流量不可互相替代。
-- **记录形式与全文状态分开看。** 953 篇有五段记录，22 篇为简述。参见[本次对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)。按[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)，32 篇全文待核或待重核，含全部 22 篇简述和 10 篇五段记录。本次补齐 DepCache 和 FlashGen 的标记。其摘要、制品和旧定位可供追查，暂不据其做性能排名。其余条目也应按证据栏核对版本。
+- **记录形式与全文状态分开看。** 1006 篇有五段记录，22 篇为简述。参见[12 月 12 日对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)，该批统计是历史记录。按[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)，32 篇全文待核或待重核，含全部 22 篇简述和 10 篇五段记录。本次补齐 DepCache 和 FlashGen 的标记。其摘要、制品和旧定位可供追查，暂不据其做性能排名。其余条目也应按证据栏核对版本。
 
 [离线比较器生成方式](../CURATION.md#离线同题比较) · [企业档案](../organizations/README.md) · [上游项目](../communities/README.md)
 
@@ -127,7 +127,7 @@ Read a topic in three passes:
 
 For a local investigation, pin the **working** engine/backend pair, device, topology and workload before comparing papers with the trace. A newer main can explain a different path, but cannot establish what the installed build ran. When a change affects admission or numerical quality, use a fixed-work comparison to isolate its mechanism and a separate capacity/SLO comparison to price the system gain.
 
-**Cross-topic example.** Suppose a low-bit MoE path shortens expert GEMMs but raises P99 ITL after P/D disaggregation. Start with [quantization](quantization-compression.md#quantization-diagnosis): replay the same routed rows and compare the exposed conversion and grouped-GEMM path, not isolated GEMM time. Then use [MoE](moe-sparse-execution.md#diagnose-a-slow-moe-layer) to check whether the slowest rank is held back by real or padded work, or by the destination traffic matrix. Use [Distributed](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy) to separate waiting for usable KV from waiting to be scheduled. Split the first post-handoff gap from steady-state ITL; a one-time KV transfer cannot by itself explain a recurring per-step stall.
+**Cross-topic example.** Suppose a low-bit MoE path shortens expert GEMMs but raises P99 ITL after P/D disaggregation. Start with [quantization](quantization-compression.md#quantization-diagnosis): replay the same routed rows and compare the exposed conversion and grouped-GEMM path, not isolated GEMM time. Then use [MoE](moe-sparse-execution.md#diagnose-a-slow-moe-layer) to check whether the slowest rank is held back by real or padded work, or by the destination traffic matrix. Use [Distributed](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy) to separate waiting for usable KV from waiting to be scheduled. Split the first post-handoff gap from steady-state ITL; a one-time KV transfer cannot by itself explain a recurring per-step stall. [Ascend’s synthetic routing counterexample](moe-sparse-execution.md#热点能否解释慢层先做受控路由再恢复真实分布) shows why equal global skew and row count do not fix the per-rank traffic: changing only the source-rank split changes integer assignment.
 
 When editing a topic, preserve the canonical paper home and existing heading anchors. Put stable mechanics and runnable source entry points in the topic; keep dated audits and access-gap receipts in [reviews](../reviews/README.md). Check catalog structure with the process in [CURATION.md](../CURATION.md); a passing catalog check does not prove scientific claims.
 

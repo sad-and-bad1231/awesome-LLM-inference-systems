@@ -1,10 +1,12 @@
 # Xiaomi
 
-Xiaomi MiMo's publicly documented inference-efficient model designs.
+MiMo: how hybrid attention changes prefix reuse, and how a low-latency deployment changes the drafter.
 
 [← Organizations](README.md) · [← Home](../README.md)
 
-## Official model/API family coverage (2026-10-24)
+<a name="official-modelapi-family-coverage-2026-10-24"></a>
+
+## Official model/API family coverage
 
 **Authoritative listing:** [MiMo models API page](https://mimo.mi.com/docs/zh-CN/quick-start/summary/model) and [official release chronology](https://mimo.mi.com/docs/zh-CN/updates/model). The model-list API example contains older versions; deprecations override stale examples.
 
@@ -18,10 +20,24 @@ Xiaomi MiMo's publicly documented inference-efficient model designs.
 | `mimo-v2.5-tts` / `-voiceclone` / `-voicedesign` | TTS and speech customization API variants; not text-LLM model architectures | [Official model list API example](https://mimo.mi.com/docs/zh-CN/api/model/list-models) |
 | MiMo-V2-Flash | Historical hybrid sliding-window/global attention + MTP, explicitly kept for architecture lineage | [Source](https://github.com/XiaomiMiMo/MiMo-V2-Flash) |
 
-**Availability:** do not conflate V2.6 product tiers, deprecated V2.5 models and the older GitHub open-weight architecture.
+**Availability:** the [V2.6 announcement](https://mimo.mi.com/docs/en-US/updates/model) lists an UltraSpeed tier. The V2.5 engineering reports describe an earlier deployment; retiring those API IDs did not withdraw the open checkpoints.
 
 ## Selected first-party architecture and execution sources
 
 | Public work | Inference relevance | Primary source |
 |---|---|---|
 | **MiMo-V2-Flash** | Hybrid sliding-window/global attention and MTP for reduced KV footprint and accelerated decoding; official deployment recipes. | [Official source](https://github.com/XiaomiMiMo/MiMo-V2-Flash) |
+| **MiMo-V2.5-Pro** | Hybrid prefix cache: the full-attention prefix and its usable SWA tail can have different lifetimes. | [Production design, §§1–2](https://mimo.mi.com/docs/en-US/news/latest/updqate) · [target configuration](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro-FP4-DFlash/blob/6ab344a65f07b6335ae25d0856df89cdce96c095/config.json) |
+| **V2.5-Pro-UltraSpeed × TileRT** | Expert-only MXFP4 and a parallel masked drafter on a persistent GPU pipeline. | [MiMo disclosure](https://mimo.mi.com/docs/en-US/news/latest/1000tps) · [TileRT engineering note](https://www.tilert.ai/blog/breaking-1000-tps-zh.html) · [drafter configuration](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro-FP4-DFlash/blob/6ab344a65f07b6335ae25d0856df89cdce96c095/dflash/config.json) |
+
+### What does the V2.6 checkpoint enable?
+
+The [V2.6-Flash-MOPD card, §§3–4](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD/blob/2479e2d0029eca9a34cc7e7f55a121925f81908e/README.md) describes 39 windowed and nine global layers. Its five-layer DFlash-style drafter predicts seven future tokens. Yet the SGLang example selects EAGLE with three steps and a four-token draft budget; the vLLM command sets no speculative configuration. Distinguish the checkpoint's prediction horizon, the engine's configured budget and the tokens actually committed.
+
+### Why can a matching prefix still require prefill?
+
+V2.5-Pro has 10 full-attention layers and 60 sliding-window layers (W=128). Keeping every layer's KV for the lifetime of a shared radix node wastes the window savings. MiMo keeps separate physical pools, maps full indices to SWA slots, checks **both** pools at admission and transfers only valid SWA entries. A node can survive after its SWA slots are reclaimed. For a long prefix, walk back to a boundary whose last 128 slots are valid; a token match alone can point to overwritten data. Compare *safe reused tokens at fixed bytes*, not just the radix match rate.
+
+### Why does the draft use a different window?
+
+The V2.5-Pro-FP4-DFlash checkpoint's five-layer drafter taps target layers 0, 15, 31, 47 and 69. Its own SWA window is **1,024**, not the target's 128. It predicts a masked block in parallel and caps block size at eight to limit verification work. Xiaomi reports mean acceptance length 6.30 for coding, lower acceptance in general conversation. The headline 1,000+ output tokens/s on an eight-GPU node combines the draft, mixed precision and TileRT's persistent, warp-specialized execution. It does not isolate DFlash's gain or establish the same implementation for V2.6.

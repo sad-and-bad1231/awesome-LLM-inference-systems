@@ -12,8 +12,21 @@ Inference-relevant work from **Ant Group and its credited collaborators**. Ant a
 | [Humming performance methodology](https://vllm.ai/blog/2026-10-21-humming) | Compares quantized kernel families and includes an end-to-end Qwen/DeepSeek deployment example. | The report's DeepSeek-V4.1 Flash W4A8 vs Marlin W4A16 comparison **changes activation precision**, so is not a precision-identical algorithm A/B; all numbers are author-reported. |
 | [Ant model research portfolio](https://www.antgroup.com/technology/new-tech-Technology-Antfocuses-Tabcomnent-detail/20241028001) | Ling/Ring/Ming model families and sparse/MoE/long-reasoning execution demands. | Model ownership and training results are separate from an inspectable online serving algorithm; do not assign community projects to the model team without source attribution. |
 
-## Why it matters
+<a name="why-it-matters"></a>
 
-Humming is a concrete **format × kernel × backend** systems abstraction. Useful topics: datatype-parameterized kernel generation, JIT compilation overhead vs shape diversity, low-bit communication, dense-vs-MoE execution and whether microkernel gains survive actual batching, EP and Goodput constraints.
+## How many kernels does a tuning table actually need?
 
-**Status:** shipped open-source kernel library + team-authored performance report; no independently reproduced results. Compare against tuned strong alternatives at matched precision, hardware and input shapes.
+[Humming's resolver](https://github.com/vllm-project/humming/blob/e91d87f00da025106ca02ef2c357311b8ca6089a/humming/kernel/humming.py#L777-L826) caches a dispatch table by layer, compute and tuning configurations **and device index**. Within a table, it removes `num_sms` before deduplicating kernel specifications and puts the SM budget back in each interval's launch record. Two ranges differing only in SM budget can therefore share a kernel ID. Count distinct compiled specifications separately from the number of batch-size intervals or first-request latency.
+
+## When does splitting prefill across one GPU pay?
+
+Ant's [cuLA](https://github.com/inclusionAI/cuLA/blob/43b2a45d53d5f6d82d85ea7007da41544457b6ea/README.md#L165-L175) reports its Hopper intracard context-parallel result on **28 long-sequence configurations where splitting engaged**. The [SM90 KDA dispatch](https://github.com/inclusionAI/cuLA/blob/43b2a45d53d5f6d82d85ea7007da41544457b6ea/cula/kda/flashkda.py#L118-L154) keeps the serial kernel for a trivial plan. With `use_intracard_cp="auto"`, the [planner](https://github.com/inclusionAI/cuLA/blob/43b2a45d53d5f6d82d85ea7007da41544457b6ea/cula/ops/kda/sm90/cp/plan.py#L88-L145) charges a default 3× factor for extra work. Hold total work at 1,024 tiles on 132 SMs with 16 heads:
+
+- Eight 128-tile sequences already fill eight parallel slots. The planner keeps them serial within each sequence.
+- One 896-tile sequence plus sixteen 8-tile sequences leaves a long tail. It splits the long one seven ways: the modeled cost falls from 896 to 3 × 128 tiles. These are planner units, not measured microseconds.
+
+## Does faster draft training imply faster inference?
+
+[ASpec](https://github.com/inclusionAI/ASpec/blob/309c27666bafb1d88c8d938e1d0f0c3a32773bec/README.md#L101-L125) overlaps target feature generation with draft **training**. Its [separate DSpark evaluation](https://github.com/inclusionAI/ASpec/blob/309c27666bafb1d88c8d938e1d0f0c3a32773bec/docs/benchmarks/dspark-alignment.md#L181-L218) uses Qwen3-8B, SGLang 0.5.21, TP1, greedy decoding, 256 prompts × three repeats. TorchSpec and ASpec THD exports emit the same 181,497 tokens in 49,512 vs 48,447 verifier calls. That is **3.666 vs 3.746 tokens per call**, including the bonus token, not a wall-time comparison.
+
+Check the denominator per request. The [evaluator](https://github.com/inclusionAI/ASpec/blob/309c27666bafb1d88c8d938e1d0f0c3a32773bec/aspec/commands/evaluate_draft.py#L99-L109) rejects a nonpositive *aggregate* verifier count but reads a missing `spec_verify_ct` as zero. With two synthetic 16-token outputs and four calls each, dropping just one counter doubles the reported length from 4 to 8. This tests the aggregator, not the completeness of the team's published records.
