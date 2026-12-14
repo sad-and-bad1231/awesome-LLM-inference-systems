@@ -1,6 +1,6 @@
 # Organizations
 
-Source-linked maps of **first-party model families plus inference infrastructure**. Model-family crosswalks were first checked on **2026-10-24** and selectively updated through **2026-11-12**; it covers named releases and relevant modalities rather than only 1–2 selected flagships. This is **not** a byte-for-byte mirror of ever-changing API snapshot IDs, thousands of checkpoint quantizations, or other vendors' hosted models. Read the linked provider catalog when exact live endpoints matter.
+Source-linked maps of **first-party model families plus inference infrastructure**. The **2026-12-14** sweep rechecked all 49 profiles against first-party materials. Each profile keeps releases and architectural claims scoped to the evidence: released weights and executable code, hosted API behavior, or a public design disclosure. This is **not** a byte-for-byte mirror of ever-changing API snapshot IDs, thousands of checkpoint quantizations, or other vendors' hosted models. Read the linked provider catalog when exact live endpoints matter.
 
 [← Home](../README.md) · [Research labs & open source](../communities/README.md)
 
@@ -14,25 +14,25 @@ These **49 China/US profiles** are an engineering-source map, **not** a company 
 
 | Organization | Public work |
 |---|---|
-| [DeepSeek](DeepSeek.md) | V4.1-Flash · DeepInfer (open offline engine) · disclosed production E/P/D + 3FS KV design · [kernel and transport support by component](DeepSeek.md#execution-and-communication-libraries) |
-| [Tencent](Tencent.md) | **Hy4-flash (hybrid + DFly2) / Hy4 final vs Preview** · WorkBuddy model/product co-design · AngelSlim/AngelSpec · KsanaLLM · Hy4-preview RSI signal |
-| [Alibaba Group / Qwen](Qwen-Alibaba.md) | Qwen4 preview / Qwen-AgentWorld · **Qwen4-Max (Nov 16) · RTP-LLM + BladeLLM** · Tair / FlashKV · AgentScope / GUI-Owl / AgentCore · RollArt / EPIC · MNN · Zhenwu V900 |
+| [DeepSeek](DeepSeek.md) | V4.1-Flash · DeepInfer offline engine / speculative ring state · disclosed E/P/D + 3FS KV · [execution libraries](DeepSeek.md#execution-and-communication-libraries) |
+| [Tencent](Tencent.md) | Hy4-flash / DFly2 · exact SM100 FlashTopK refinement · WorkBuddy and AngelSlim/AngelSpec |
+| [Alibaba Group / Qwen](Qwen-Alibaba.md) | Qwen4-35B-A3B open weights / QSA · hosted Qwen4-Max · RTP-LLM, BladeLLM, Tair, FlashKV |
 | [Huawei / Ascend](Huawei.md) | CANN / ops-transformer / CATLASS · TorchNPU · MindIE · community vLLM-Ascend ([release and compatibility example](Huawei.md#november-10-2026--community-vllm-ascend-release-boundary)) |
-| [StepFun](StepFun.md) | **Step 5 Preview open weights** · Gated SWA / Sparse GQA · Step3 MFA + Attention–FFN Disaggregation |
-| [MiniMax](MiniMax.md) | **MiniMax-01/M1/M3/M3.1/M4 · MSA2/MFlashKV · Fast MegaEngine · power-aware serving** · **H3/H3-Image video and image** · Speech/Music · **Forge / MaxProof / Agent Team** · MiniMax Code/Hailuo/Audio · public inference boundary |
-| [Moonshot AI / Kimi](Moonshot-Kimi.md) | **k1.5→K3.1 Pro** · MoBA/KDA/AttnRes · **Kimi-VL/Audio/Prover** · **Mooncake/MoonEP/FlashKDA/Checkpoint Engine** · Kimi Code · **Hosted Agents (Nov 5)** |
-| [Zhipu AI / GLM](Zhipu-GLM.md) | **THUDM GLM→5.3/5.3-Flash** · **CogVideo/GLM-Image/ASR** · AutoGLM/ZCode · **slime/IndexCache** · **GLM-5.3-Flash EPD / Infra Agent** |
-| [Xiaomi / MiMo](Xiaomi.md) | MiMo hybrid attention + MTP |
-| [ByteDance / Seed](ByteDance.md) | **Seed2.1 + Seedance/Seedream/SeedRealtime** · **Agent HarnessDev/Aspire** · **MegaScale-Omni / VeOmni / Charon** · **Triton-distributed / FLUX–COMET / ByteIR** · **Doubao / Jimeng / CapCut** · Volcano Ark/ServingKit |
-| [Baidu / Paddle](Baidu.md) | **ERNIE 2019→5.5 research lineage** · **HCA/MLA/Latent MoE/ECHO** · FastDeploy P/D + KV/EP · **FlashMask-4 / HALOps (Nov 23)** · **ERNIE Evolve (inference-engine optimization)** · **DCore (controlled speculation evaluation)** |
-| [Meituan / LongCat](Meituan.md) | **[CODE]** SGLang-FluentLLM · P/D KV transfer · sparse MoE/LSA · W4A4 / numerical consistency |
-| [Xiaohongshu / Rednote](Xiaohongshu.md) | **[CODE + PREPRINT]** HYPIC hybrid-position-independent cache · Relax training/rollout |
-| [Ant Group](Ant-Group.md) | **[CODE + COMMUNITY]** Humming quantized dense/MoE JIT kernels with vLLM |
-| [Kuaishou / Kwai](Kuaishou.md) | **[MODEL + SERVICE]** Keye-VL DSA · StreamLake Vanchin prefix cache / observability |
-| [JD.com / JD Cloud](JDCloud.md) | **[CODE + SERVICE]** xLLM Service cluster/engine layer · JoyMaaS API gateway |
-| [iFLYTEK / Spark](iFLYTEK.md) | **[SERVICE]** domestic heterogeneous AI platform · online/batch deployment |
-| [Moore Threads](MooreThreads.md) | **[CODE]** MUSA vLLM backend fork · MUSA tensor engine / kernel tooling |
-| [Cambricon / MLU](Cambricon.md) | **[BACKEND CODE]** torch_mlu · CNToolkit/CNNL/CNCL device stack; older public release matrix |
+| [StepFun](StepFun.md) | Step 5 hosted API / Step 5 Preview open weights · Gated SWA / Sparse GQA · Step3 MFA and Attention–FFN split |
+| [MiniMax](MiniMax.md) | M4 / MFlashKV slot and data readiness · Fast MegaEngine vs public MSA paths · H3 video/image · Forge |
+| [Moonshot AI / Kimi](Moonshot-Kimi.md) | K3.1 Pro · MoBA/KDA/AttnRes · Mooncake/MoonEP/FlashKDA · Kimi Code and Hosted Agents |
+| [Zhipu AI / GLM](Zhipu-GLM.md) | GLM-5.4 cross-loop KV design disclosure · GLM-5.3-Flash EPD · IndexCache and slime |
+| [Xiaomi / MiMo](Xiaomi.md) | MiMo hybrid dual KV pools · V2.6-Flash-MOPD · TileRT DFlash and FP4 configuration |
+| [ByteDance / Seed](ByteDance.md) | Seed2.1 / Seedance / SeedRealtime · FlashComm and Volcano Ark · MegaScale-Omni / VeOmni / Charon |
+| [Baidu / Paddle](Baidu.md) | ERNIE 5.5 Preview weights / DSpark · FastDeploy P/D and KV/EP · FlashMask-4 / HALOps · DCore |
+| [Meituan / LongCat](Meituan.md) | LongCat sparse and hybrid KV paths · W4A4 / numerical consistency · AudioDiT2 |
+| [Xiaohongshu / Rednote](Xiaohongshu.md) | ATC HYPIC · Nebula and RedRSI-Serve artifact boundaries · Relax training/rollout |
+| [Ant Group](Ant-Group.md) | Humming quantized dense/MoE kernels · cuLA recurrent operators · ASpec measurement contract |
+| [Kuaishou / Kwai](Kuaishou.md) | Keye-VL2 sparse execution on the dedicated SGLang backend · StreamLake Vanchin prefix cache |
+| [JD.com / JD Cloud](JDCloud.md) | xLLM (merged service/engine tree) · CAR · MiniMax-H3 Ref2VA RainFusion on Ascend · JoyMaaS API |
+| [iFLYTEK / Spark](iFLYTEK.md) | Spark X2.6 disclosed four-tier KV · SSE/cache accounting · service API, not open kernel implementation |
+| [Moore Threads](MooreThreads.md) | MUSA vLLM backend · S5000 small-M MoE kernel · tensor tooling |
+| [Cambricon / MLU](Cambricon.md) | vLLM-MLU plugin and supported model/engine pairs · torch_mlu / CNToolkit / CNNL / CNCL |
 
 ## United States
 
@@ -40,35 +40,35 @@ Use the profiles to distinguish public accelerator/compiler paths, serving and f
 
 | Organization | Primary focus |
 |---|---|
-| [NVIDIA](NVIDIA.md) | TensorRT-LLM · Dynamo · NIXL · GPU kernels |
-| [Google](Google.md) | **Gemini 4 Carbon/Hydrogen/Neon · TorchTPU vLLM/SGLang** · **TPU Sync / Agent Compute Engine (Nov 9)** · **XLA Serving Engine (Nov 5)** · llm-d / Ragged Paged Attention · AlphaEvolve |
-| [Microsoft](Microsoft.md) | DeepSpeed · Splitwise · vAttention · ONNX Runtime GenAI · Azure/Copilot workload traces |
-| [AMD](AMD.md) | ROCm · AITER · **vLLM FlyDSL MonoKernels** · **ATOM** engine · **MORI** EP/KV communication · **InferaSim** |
-| [OpenAI](OpenAI.md) | **GPT-6.2 Astra/Sol** · gpt-oss · Triton · token/runtime formats |
-| [Anthropic](Anthropic.md) | **Fable/Mythos 5.2 (Nov 9)** public API behavior; no inferred internals |
-| [Meta](Meta.md) | **Cap-and-Track** · Llama · **KernelEvolve optimization agent** · TP/CP/EP systems · ExecuTorch / xFormers |
-| [AWS](AWS.md) | **SGLang-Neuron (Nov 12)** · Neuron · DJL Serving · Bedrock |
+| [NVIDIA](NVIDIA.md) | TensorRT-LLM · Dynamo / NIXL · Nemotron SoloSpec adapter families |
+| [Google](Google.md) | Gemini 4 hosted families · TorchTPU multi-slice PP for vLLM · TPU Sync / XLA Serving Engine |
+| [Microsoft](Microsoft.md) | Aion / MAI Code 2 · ORT GenAI DFlash 2 · DeepSpeed, Splitwise and vAttention |
+| [AMD](AMD.md) | ROCm / AITER · ATOM fused decode & ATOMesh · MORI EP/KV · InferaSim |
+| [OpenAI](OpenAI.md) | GPT-6.3 Astra · Responses video reads / persistent reasoning · gpt-oss · Triton |
+| [Anthropic](Anthropic.md) | Fable/Mythos API · async tools / cache lookback · no inferred internal runtime |
+| [Meta](Meta.md) | Muse Glimmer with DFlash · ASEA / Cap-and-Track · Llama · KernelEvolve |
+| [AWS](AWS.md) | Neuron CPU KV / Sonic · SGLang-Neuron / DJL Serving · Bedrock |
 | [Apple](Apple.md) | MLX · local/on-device inference |
-| [Intel](Intel.md) | OpenVINO · GenAI inference |
+| [Intel](Intel.md) | OpenVINO GenAI · Qwen4 nightly and hybrid compatibility · runtime/cache tooling |
 | [Together AI](Together-AI.md) | **Together Compiler** · persistent-engine agent optimization · polymorphic serving |
 | [Asari AI](Asari-AI.md) | **Whole-stack agent optimization** · vLLM profiling/verification/experience reuse |
 | [Cerebras](Cerebras.md) | **CS-4 / Nexus** · wafer-scale inference and rack-scale co-design |
 | [Modal](Modal.md) | **FlashAttention-4 decode optimization** · SGLang speculative inference · deployment |
-| [Fireworks AI](Fireworks-AI.md) | **Disaggregated inference engine** · KV routing · multi-node EP · FireOptimizer |
+| [Fireworks AI](Fireworks-AI.md) | V4.1 Ultra-fast KV packing · disaggregated inference / routing · FireOptimizer |
 | [Groq](Groq.md) | **LPU / deterministic dataflow** · on-chip SRAM · latency-oriented hardware/runtime |
 | [Anyscale / Ray Serve](Anyscale.md) | **[CODE + ARCHITECTURE]** LLMServer / replica routing · P/D and DP-attention deployment patterns |
-| [Baseten](Baseten.md) | **[CODE + ENGINEERING]** Truss · engine-specific deployment/compile/autoscaling |
-| [Databricks](Databricks.md) | **[CASE STUDY]** CPU+kernel+FP8 full-stack optimization · Model Serving |
-| [Red Hat / llm-d](Red-Hat.md) | **[COMMUNITY CODE]** distributed inference router · KV/P-D · multi-tenant QoS |
-| [Cloudflare / Workers AI](Cloudflare.md) | **[PRODUCTION ENGINEERING]** P/D · KV compression/cache · SGLang isolation fixes |
+| [Baseten](Baseten.md) | Truss · Kimi K3 tokenization · DeepSeek V4.1 Flash launch overlap |
+| [Databricks](Databricks.md) | Dicer model-unit routing · Kimi K3 weight distribution · FP8 correction service |
+| [Red Hat / llm-d](Red-Hat.md) | Community llm-d · Kimi K3.1 Pro routing via GB300 KV events versus TPU history |
+| [Cloudflare / Workers AI](Cloudflare.md) | Infire reference engine · Kimi K2.7 Code P/D handoff · SGLang KV isolation |
 | [Predibase / LoRAX](Predibase.md) | **[HISTORICAL CODE]** Archived LoRAX · per-adapter KV and batch admission |
-| [CoreWeave](CoreWeave.md) | **[COMMUNITY + PLATFORM]** llm-d founding contributor · K8s production inference |
+| [CoreWeave](CoreWeave.md) | Tensorizer · Kimi K3 replica placement · Dynamo/vLLM deployment |
 | [Modular](Modular.md) | **[COMPILER + SERVER CODE]** MAX graph compiler/runtime · Mojo kernels · OpenAI-compatible model server |
 | [Hugging Face](Hugging-Face.md) | **[CODE + ARCHIVE]** Transformers continuous batching · Optimum · archived TGI |
-| [Inferact](Inferact.md) | **[CODE + COLLAB]** vLLM maintainers · joint TorchTPU backend / CI with Google |
-| [RadixArk](RadixArk.md) | **[CODE + COLLAB]** SGLang community · joint TorchTPU backend with Google |
+| [Inferact](Inferact.md) | vLLM TorchTPU · Kimi K3 megakernel · K3.1 Pro DSpark with Red Hat AI |
+| [RadixArk](RadixArk.md) | Qwen4 and Kimi K3.1 Pro DFlash2 · SGLang TPU · Miles rollout KV |
 | [Tenstorrent](Tenstorrent.md) | **[KERNEL + HARDWARE]** TT-Metal / TT-NN · low-level kernel / multi-chip LLM programming |
-| [IBM](IBM.md) | **[COMMUNITY + ARCHIVE]** llm-d collaboration · historical archived vLLM Spyre plugin |
+| [IBM](IBM.md) | Granite chat and speech · Spyre scheduling · llm-d · BLIS simulation |
 | [BentoML](BentoML.md) | **[DEPLOYMENT CODE]** BentoVLLM launcher · service worker/replica scaling · model lifecycle |
 
 ## Historical source notes and model release reconciliation
