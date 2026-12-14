@@ -41,6 +41,8 @@ The [model inventory](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b8872
 - **Storage versus execution precision.** For [MXFP8 C8 union prefill](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/models/qwen4_exp/qsa.py#L1112-L1140), current K/V and cached pages materialize a step-local BF16 working set. Account for those temporary bytes separately from persistent cache capacity.
 - **Deployment boundary.** The [A2 recipe](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/docs/source/tutorials/models/Qwen4-35B-A3B.md#L148-L188) uses [the ModelSlim W4A8 checkpoint `Eco-Tech/Qwen4-35B-A3B-w4a8`](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B#huawei-atlas-800i-a2-ascend-910b-w4a8-vllm-ascend), TP2, MTP with three draft tokens and CPU offload of the **n-gram embedding table**, not KV. Its [image matrix](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/docs/source/tutorials/models/Qwen4-35B-A3B.md#L40-L46) specifies CANN 9.3.0. The existence of a C8 path does not show that this preset selects it.
 
+**Dec 7–8 hosted releases.** The [Model Studio Singapore release list](https://www.alibabacloud.com/help/en/model-studio/newly-released-models) includes `qwen3.8-omni-flash`, `qwen-image-3.0-pro`, `wan3.0-video` / `wan3.0-video-prime`, `qwen-audio-3.1-understanding` and `qwen3.7-text-embedding`. Treat these as regional service entries. Audio understanding adds speaker-attributed transcription and non-speech audio recognition; embedding supports selectable output dimensions, separate from model hidden width.
+
 ## 3. Inference engines and the PAI platform
 
 ### RTP-LLM — open-source production inference engine

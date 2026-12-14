@@ -17,6 +17,8 @@ Selected **cloud inference services and AWS-owned deployment/accelerator softwar
 | Nova 1 | **Nova Premier, Pro, Lite, Micro**, **Nova Canvas / Reel** older text/visual/creative workload families | [Nova first-generation docs](https://docs.aws.amazon.com/nova/latest/userguide/) |
 | Titan | **Titan text/multimodal embedding** and other documented first-party Bedrock model endpoints | [Bedrock provider registry](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) |
 
+**Ergo outside Bedrock.** The [Amazon FMR checkpoint](https://huggingface.co/Amazon-FMR/Ergo) is a 1.1T MoE with 55B active parameters and a 1M context. Its published MXFP4, MXFP8 and BF16 downloads are approximately 626 GB, 1.17 TB and 2.22 TB, respectively. Those are artifact sizes; live memory additionally depends on sharding, KV, activations and runtime allocation.
+
 **Ownership and evidence:** Bedrock's full catalog is multi-vendor; Claude, Llama, Qwen and DeepSeek hosted there should be indexed under their respective authors, not as Amazon-developed model architecture.
 
 **When is an audio turn committed?** The [Nova Sonic event stream](https://docs.aws.amazon.com/nova/latest/nova2-userguide/sonic-output-events.html) labels planned assistant text `SPECULATIVE` and later transcribes spoken content as `FINAL`. On [barge-in](https://docs.aws.amazon.com/nova/latest/nova2-userguide/sonic-barge-in.html), drop queued audio from the interrupted turn. Time the first sample played and the last sample heard after interruption, not just the first text event. These stages describe the public protocol, not a draft-token verification algorithm.

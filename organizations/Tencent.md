@@ -23,6 +23,8 @@ Tencent's public model families, product/model co-design and first-party inferen
 
 **Official naming rule:** HY model *portfolio* is not the same as legacy Tencent Cloud API model IDs; cite both and record retirement/TokenHub migration when recommending implementations.
 
+**Scheduled hosted migration (not yet in effect).** [Tencent Cloud's notice](https://cloud.tencent.com/announce/detail/2602) schedules legacy model retirements for Dec 30 at 00:00 UTC+8. Qualifying `hy3` traffic is scheduled to migrate to `hy4-flash`; record the resolved model at benchmark time. The notice does not retire downloadable HY3 checkpoints.
+
 ## Selected first-party model, runtime and inference-tooling sources
 
 | Public work | Inference relevance | Primary source |

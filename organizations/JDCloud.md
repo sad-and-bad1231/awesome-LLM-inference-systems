@@ -15,6 +15,8 @@ JD.com operates a model-service platform **and publishes an inspectable clustere
 
 <a name="research-reading-angle"></a>
 
+**First-party models, distinct surfaces.** The [JoyAI-LLM-Flash model card](https://huggingface.co/jdopensource/JoyAI-LLM-Flash) describes an open 48B/3B-active, 128K MLA MoE. [JoyAI-Code-1.5](https://joycode.jd.com/docs/user-guide/user-guide/models/) is documented as an IDE model option; it is not the same publication.
+
 ## Why can a full prefix hit earn zero routing credit?
 
 The [CAR policy](https://github.com/xLLM-AI/xllm/blob/f08c264d72d2ee6934a559fdc2a1078f90a04ac0/xllm-service/xllm_service/scheduler/scheduler.cpp#L114-L128) chooses an instance, **not its local DP rank**. [Prefix scoring](https://github.com/xLLM-AI/xllm/blob/f08c264d72d2ee6934a559fdc2a1078f90a04ac0/xllm-service/xllm_service/scheduler/loadbalance_policy/cache_aware_routing.cpp#L33-L108) credits device hits plus weighted host-only hits as a fraction of the prompt. It takes the minimum over synchronized ranks of the current instance incarnation. A complete match on rank 0 with rank 1 unreported earns zero; a 60% device hit on both can therefore beat it at equal queue cost and positive cache weight.

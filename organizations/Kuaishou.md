@@ -15,6 +15,8 @@ Distinct public evidence for **multimodal model execution requirements** and **a
 
 <a name="research-reading-angle"></a>
 
+**Kling 4.0** is a separate hosted video generation line. The [Oct 15 launch](https://ir.kuaishou.com/news-releases/news-release-details/kling-ai-officially-launches-next-generation-kling-40-raising) reports up to 30 seconds of output in one generation. Output clip length measures neither wall-clock latency nor first-frame delivery.
+
 ## Does top-2,048 remove the dense attention work?
 
 **Not in the reference path.** The checkpoint's [AutoModel mapping and indexer config](https://huggingface.co/Kwai-Keye/Keye-VL-2.0-30B-A3B/blob/ff14eaa3f0f7bdff8b1ec9d99615907eff215514/config.json#L7-L57) select a [mask implementation](https://huggingface.co/Kwai-Keye/Keye-VL-2.0-30B-A3B/blob/ff14eaa3f0f7bdff8b1ec9d99615907eff215514/modeling_keye_topk_mask_30ba3b.py#L429-L505) that forms full QK scores, then adds the top-k mask. Selecting fewer positions does not shrink that matrix.
