@@ -65,7 +65,7 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 - **有空闲 HBM ≠ 能预留 ≠ 传输完成。** SGLang [`_admit_preallocation`](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L699-L745) 看分池预算、可回收页和所需状态槽；[`process_decode_queue`](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L4702-L4744) 有待恢复的 retracted 请求时暂缓新预分配，但已占页的 transfer 仍会轮询，完成后才移入 waiting queue。[预分配循环](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L1823-L1874)遇到本次暂不可排的 LoRA 请求会 `continue`；但[分池 reservation 不满足](https://github.com/sgl-project/sglang/blob/17f75650225b8be206dac66ca6f628fb5ba25f7a/python/sglang/srt/disaggregation/decode.py#L1955-L1970)会 `break`。可验证队首阻塞：保持同优先级、无在途复制和相同可用页，比较“大请求在前、小请求在后”与相反次序；仅前者的小请求若未提交第一笔传输，不能归咎带宽。另记持页传输中、完成后等待调度两段。
 - **源端释放与目标端可运行是两个时刻。** Ascend [Mooncake D2RH 设计](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/docs/source/developer_guide/Design_Documents/disaggregated_prefill.md#L173-L203)及[分组 staged copy 实现](https://github.com/vllm-project/vllm-ascend/blob/65278fbc5d0254edca06301638577800bd054eef/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_d2rh_connector.py#L1356-L1436)：P HBM→D DRAM 完成就允许 P 释放；D 还要分配 HBM、等 H2D 完成。D 主存已有前缀只省第一跳，命中本地 HBM 才可能再省第二跳。这个 connector 不能与“P 逐层写 D HBM”或“D 每步访问远端 KV”互换。
 
-**控制面优化不等于链路提速。** [AscendStore scheduler lookup](#kv-transfer--communication-27) 将地址准备前置；下文只用同为 DRAM 命中的两组恢复前缀试验比较。
+**控制面优化不等于链路提速。** [AscendStore scheduler lookup](#kv-transfer--communication-28) 将地址准备前置；下文只用同为 DRAM 命中的两组恢复前缀试验比较。
 
 ### 同叫 Mooncake，谁发起、少传哪一块、什么时候能释放？
 
@@ -144,12 +144,12 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Parallelism & Scale-Up](#parallelism--scale-up-26) | 26 | TP/PP/EP/CP、超节点/机架拓扑与扩展效率。 |
-| [Disaggregated Compute Stages](#disaggregated-compute-stages-34) | 34 | P/D、Attention–FFN 与多阶段资源解耦。 |
-| [KV Transfer & Communication](#kv-transfer--communication-27) | 27 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
-| [Fleet Scaling & Reliability](#fleet-scaling--reliability-30) | 30 | 实例编排、弹性扩容、故障恢复及 Live Migration。 |
-| [Heterogeneous & Edge Serving](#heterogeneous--edge-serving-27) | 27 | 多种 GPU/NPU、CPU-GPU、边缘及跨设备推理。 |
-| **Total** | **145** | |
+| [Parallelism & Scale-Up](#parallelism--scale-up-27) | 27 | TP/PP/EP/CP、超节点/机架拓扑与扩展效率。 |
+| [Disaggregated Compute Stages](#disaggregated-compute-stages-37) | 37 | P/D、Attention–FFN 与多阶段资源解耦。 |
+| [KV Transfer & Communication](#kv-transfer--communication-28) | 28 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
+| [Fleet Scaling & Reliability](#fleet-scaling--reliability-31) | 31 | 实例编排、弹性扩容、故障恢复及 Live Migration。 |
+| [Heterogeneous & Edge Serving](#heterogeneous--edge-serving-29) | 29 | 多种 GPU/NPU、CPU-GPU、边缘及跨设备推理。 |
+| **Total** | **152** | |
 
 ## 同题对照
 
@@ -180,19 +180,27 @@ Engineering directions organize the research literature by primary mechanism; re
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Parallelism & Scale-Up** · [如何沿序列切分长上下文并动态调节分片？](#如何沿序列切分长上下文并动态调节分片)（6） · [流水线微批如何减少阶段空泡？](#流水线微批如何减少阶段空泡)（4） · [怎样在线切换并行布局而不做完整重启？](#怎样在线切换并行布局而不做完整重启)（7） · [如何减少张量并行通信或匹配互连？](#如何减少张量并行通信或匹配互连)（7） · [视频流水提高帧率时，首帧也会更早吗？](#视频流水提高帧率时首帧也会更早吗)（2）
-- **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（5） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（6） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（3） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（4） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
-- **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（7） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（5） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（5） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（5） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
-- **Fleet Scaling & Reliability** · [怎样让权重与执行图尽快进入可服务状态？](#怎样让权重与执行图尽快进入可服务状态)（7） · [集群怎样按成本、功耗和资源可用性放置请求？](#集群怎样按成本功耗和资源可用性放置请求)（7） · [如何保存和迁移已提交的请求状态？](#如何保存和迁移已提交的请求状态)（5） · [如何缩短进程恢复与备用实例接管时间？](#如何缩短进程恢复与备用实例接管时间)（4） · [部分 rank 故障后怎样修复通信和并行组？](#部分-rank-故障后怎样修复通信和并行组)（4） · [外部环境状态和策略权重怎样在集群中流动？](#外部环境状态和策略权重怎样在集群中流动)（3）
-- **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（7） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（4） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（3）
+- **Parallelism & Scale-Up** · [如何沿序列切分长上下文并动态调节分片？](#如何沿序列切分长上下文并动态调节分片)（6） · [流水线微批如何减少阶段空泡？](#流水线微批如何减少阶段空泡)（4） · [怎样在线切换并行布局而不做完整重启？](#怎样在线切换并行布局而不做完整重启)（7） · [如何减少张量并行通信或匹配互连？](#如何减少张量并行通信或匹配互连)（7） · [视频流水提高帧率时，首帧也会更早吗？](#视频流水提高帧率时首帧也会更早吗)（3）
+- **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（6） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（6） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（4） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（5） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
+- **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（7） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（5） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（6） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（5） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
+- **Fleet Scaling & Reliability** · [怎样让权重与执行图尽快进入可服务状态？](#怎样让权重与执行图尽快进入可服务状态)（7） · [集群怎样按成本、功耗和资源可用性放置请求？](#集群怎样按成本功耗和资源可用性放置请求)（7） · [如何保存和迁移已提交的请求状态？](#如何保存和迁移已提交的请求状态)（5） · [如何缩短进程恢复与备用实例接管时间？](#如何缩短进程恢复与备用实例接管时间)（5） · [部分 rank 故障后怎样修复通信和并行组？](#部分-rank-故障后怎样修复通信和并行组)（4） · [外部环境状态和策略权重怎样在集群中流动？](#外部环境状态和策略权重怎样在集群中流动)（3）
+- **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（7） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（5） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（4）
 
 <a name="papers-146"></a>
 
-## Papers (144)
+<a name="papers-144"></a>
+
+<a name="papers-150"></a>
+
+<a name="papers-151"></a>
+
+## Papers (152)
 
 <a name="parallelism--scale-up-29"></a>
 
-### Parallelism & Scale-Up (26)
+<a name="parallelism--scale-up-26"></a>
+
+### Parallelism & Scale-Up (27)
 
 TP/PP/EP/CP、超节点/机架拓扑与扩展效率。
 
@@ -277,10 +285,13 @@ Separate tensor representation and synchronization changes from hardware-specifi
 |---|---|---|---|
 | 2026 | [StreamDiffusionV2: A Streaming System for Dynamic and Interactive Video Generation](https://proceedings.mlsys.org/paper_files/paper/2026/hash/698cfaf72a208aef2e78bcac55b74328-Abstract-Conference.html) | MLSys 2026 | **[problem]** 实时视频扩散先要在截止前出首帧，还要持续输出而不抖动。<br>**[gap]** 离线批量优化无法直接平衡逐帧 deadline 与多卡出帧率。<br>**[approach]** 流式队列混合按 denoise 步及 layer 划分的流水，配合滚动 KV 和逐帧去噪。<br>**[evidence]** [正式稿图 9–10](https://proceedings.mlsys.org/paper_files/paper/2026/file/698cfaf72a208aef2e78bcac55b74328-Paper-Conference.pdf#page=8) 在 4×H100、14B、512×512、BF16 下，去噪 1 步和 4 步分别为 58.28 和 31.62 FPS；首帧另测 2 步，输入 16 FPS 时为 0.47 s。<br>**[takeaway]** 首帧包含攒帧和处理时间，不能将 0.47 s 和 58.28 FPS 拼成同一配置。 |
 | 2026 | [FlashRT: Agent Harness for Guiding Agents to Deploy Real-Time Multimodal Applications](https://arxiv.org/abs/2607.18171) | arXiv 2026 (preprint; CMU InfiniAI Lab; [code](https://github.com/Infini-AI-Lab/FlashRT)) | **[problem]** 多组件实时会话先要输出首帧，串行按整段音频转视频会把首帧卡在完整生成后。<br>**[gap]** 只换底层 kernel 或不拆数据依赖无法让首帧在中间结果就绪时开始。<br>**[approach]** FlashRT 引导 agent 根据数据流构建流式多卡部署，跨 denoise 步组成流水。<br>**[evidence]** [表 1–2](https://arxiv.org/html/2607.18171v2#S5.SS2) 的 LiveAvatar 从 2 张 B200 流式执行改为 6 张卡分摊去噪步骤，理论可持续帧率从 30.92 升到 133.48 FPS，首输出却从 1.69 变为 1.72 s。<br>**[takeaway]** 约 70× 的首输出改善来自单卡整段生成改为双卡流式；4.3× 是后续扩卡的生成能力之比，不是实际播放帧率。 |
+| 2026 | [TeleServe: Serving Interactive Action-Conditioned World Models for Fast Visual Responses](https://arxiv.org/abs/2612.08979v1) | arXiv 2026 (preprint) | **[problem]** 动作到可见响应既依赖本块 RGB，又受上一块播放积压约束，下一块的因果状态就绪是另一个时点。<br>**[gap]** 按整块串行跑去噪、VAE 和写回，把可显示帧跟尚未提交的状态绑住，按 FPS 优化又可能放大动作响应尾延迟。<br>**[approach]** 拆出 denoise/refresh 状态所有权，让 RGB 和 KV 独立完成；用步边界调度及跨会话 refresh 合批覆盖交接。<br>**[evidence]** [全文 §5.2、§5.5 表 3](https://arxiv.org/html/2612.08979v1#S5.SS5)：4×H100、BF16 ABot-World-0、24 会话突发，重新绑定 RGB/KV 后 p95 TTFC 从 1.308 增至 1.539 s，FPS/session 11.858→11.558；改成 2:2 分池，p95 A2F-Vis 反从 1.641 降到 1.597 s，但 FPS/session 掉到 9.555，低于表 3 的 11 FPS 排名门槛。<br>**[takeaway]** 后者的播放积压更浅而非服务全面改善；A2F-Vis 是重建的 12 FPS 有序播放、不含网络或屏幕，单列 latest-wins 未答操作，不能只看回答样本的 p95。 |
 
 <a name="disaggregated-compute-stages-33"></a>
 
-### Disaggregated Compute Stages (34)
+<a name="disaggregated-compute-stages-34"></a>
+
+### Disaggregated Compute Stages (37)
 
 先认清切开的是哪条边：P/D 通常交接已算前缀的 KV，一次交接后可连续生成；attention/expert 分离在每个 MoE 层、每个 decode step 交换激活；音频或图像链可能交接 embedding、token 或 latent。前者要问“搬一次能换多少步”，后两者更怕每步小消息、阶段速率不匹配。多轮对话又改变边界：D 已有历史时，比较“在 D 上算新增后缀，对现有流的干扰”和“送去 P 所增加的排队与状态交接”，不要只比两张卡的峰值算力。
 
@@ -288,7 +299,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 跨池路由怎样平衡隔离和 KV 交接？
 
-**同题辨析** · P/D-Serve 改传输粒度，RTP-LLM 选路会改变前缀重算量，Kairos 还可把计算挪到 D。先对齐命中量，再分解排队、预填、交接与 D 端重试。
+**同题辨析** · P/D-Serve 改传输粒度，RTP-LLM 选路会改变前缀重算量，Kairos 可把计算挪到 D。Prism 的 D 端轮询消融说明，即使不改 P，输出长度也会拉开队尾。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -297,6 +308,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 | 2026 | [RTP-LLM: High-Performance Alibaba LLM Inference Engine](https://arxiv.org/abs/2605.29639) | arXiv 2026 (technical report) | **[problem]** 多节点 P/D 处理长共享输入时，前缀命中能缩短 TTFT，却未必提高吞吐。<br>**[gap]** 只看集群总 tokens/s 会遗漏路由重用对 TTFT 的影响，固定 Decode TP/DP 也难匹配业务。<br>**[approach]** RTP-LLM 将流量调度、前缀缓存和独立 P/D 拓扑结合，并提供不同 Decode 布局的对照。<br>**[evidence]** [§8.2 表 4](https://arxiv.org/html/2605.29639#S8.SS2) 的 4P+1D 节点各 8 GPU、Qwen3-Coder-480B-A35B FP8 KV，RTP 与 SGLang 的命中率为 45.09% 和 28.70%，TTFT 为 1338 和 6323 ms，吞吐却是 1082 和 1153 tokens/s。<br>**[takeaway]** 同一批请求还要对齐命中前缀长度，不能把 4.72× 的 TTFT 差距归给传输组件。 |
 | 2026 | [PDD: Unleashing Economical and Flexible Heterogeneous LLM Inference via Cross-Datacenter Prefill-Decode Disaggregation](https://arxiv.org/abs/2609.13161) | arXiv 2026 (preprint) | **[problem]** 跨数据中心做 P/D 能选更合适的加速器，却可能让 KV 长尾和 WAN 传输淹没 Decode 延迟收益。<br>**[gap]** 纯跨站点 P/D 把每个请求都强制走远端路径，未区分敏感首阶段和长生成。<br>**[approach]** PDD 将 Prefill 与低延迟 Decode 放近端，把大规模 Decode 放远端，按阶段利用 H100 与 H200。<br>**[evidence]** [§6/表 8](https://arxiv.org/html/2609.13161) 的 DeepSeek-V4-Pro 64K、90% 命中、MTP 关闭，P90 TTFT 10 s 与 P90 TPOT 50 ms 双约束下，9.0→11.5 RPS，按假定 GPU 定价 BCR 高 32.4–37.5%。<br>**[takeaway]** 别把 9.0→11.5 RPS 当同卡数优化：Table 8 的 IDC-PD 是 88 张 H100，PDD 是 43 张 H100 加 32 张 H200，且计入跨机房以太网；评估新部署必须重算链路费、缓存命中和 GPU 价格。 |
 | 2026 | [Towards Load-Aware Prefill Deflection for Disaggregated LLM Serving](https://arxiv.org/abs/2607.02043) | arXiv 2026 (preprint) | **[problem]** 混合突发下，P 排队而 D 尚有计算余量，硬性 P/D 会推高 TTFT。<br>**[gap]** 固定重定向阈值与 chunk 看不见 D 当前的 batch 和 KV 占用。<br>**[approach]** Kairos 比较原路径与候选 D 路径的时延，用步时预测选取满足 TBT 余量的 chunks。<br>**[evidence]** [§6.2/Fig. 4](https://arxiv.org/html/2607.02043) 的 Azure A100、DeepSeek-V2-Lite 和 Bursty trace 下，P95 TTFT≤4 s、P95 TBT≤70 ms 双约束下达 9 RPS，常规 P/D 和 TaiChi 的 TTFT 上限均为 7 RPS。<br>**[takeaway]** 该优化借用了 Decode 余量，实测 P95 TBT 高 5–10 ms；不用把预测约束写成逐 token 的硬保证。 |
+| 2026 | [Two Birds, One Pass: Unified Prefill and Decode Routing for PD-Disaggregated LLM Serving](https://arxiv.org/abs/2612.14893) | arXiv 2026 (v1 preprint) | **[problem]** P/D 分离后，复用相近请求的前缀并不能防止长生成在个别 D 实例堆积。<br>**[gap]** 只追局部性会压垮 P，D 轮询又忽略未来生成量和 KV 余量。<br>**[approach]** Prism 一次轻量前向提取语义并估计输出长度，P 权衡相似度与负载，D 先筛容量再估工作量，队内兼顾剩余长度和等待时间。<br>**[evidence]** Fig. 9：SGLang、单机 8×A100、4P4D、Llama-3.1-8B、ToolBench 140 req/s，仅把 D 端放置改为轮询，端到端 p99 从 5.7 秒升至近 18 秒。<br>**[takeaway]** 这项消融支持长度感知的 D 端选址，语义邻近本身不等于逐页前缀命中，128 worker 结果来自模拟。 |
 
 ##### 同设备或可切换实例如何隔离不同阶段？
 
@@ -338,13 +350,14 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 多轮请求该跟随原状态还是搬迁？
 
-**同题辨析** · AMPD 区分首次和增量提示，PPD 查表决定留在 D 的轮次，ConServe 倾向保留会话。按新增长度和沉没历史大小找回迁阈值。
+**同题辨析** · AMPD 区分首次和增量提示，PPD 查表决定留在 D 的轮次，ConServe 倾向保留会话。BRACE 的接收者前文已变，先核对哪些状态还能原样复用，再算搬迁代价。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Efficient Multi-round LLM Inference over Disaggregated Serving](https://proceedings.mlr.press/v306/he26r.html) | ICML 2026 | **[problem]** 工具型多轮的后续输入短但 KV 长，反复送 P 意味着更多传输与两侧负载错配。<br>**[gap]** 固定远端 Prefill 忽略逐轮成本和同一 session 可留在 D 的状态。<br>**[approach]** AMPD 将初始和增量 Prefill 分开考虑，离线配置并行度，线上随队列把一部分增量 Prefill 留在 D 并重排 P 队列。<br>**[evidence]** [§5/Fig. 7](https://arxiv.org/html/2602.14516) 的 4 节点、每节点 8×H20 评测中，路由消融把 13.9%–31.7% 的 Prefill 改到 D，本身提高作者定义的 SLO 达标比例；另组端到端对照平均相对 Dynamo 高 67.29%。<br>**[takeaway]** 这是 AMPD 原论文的实机对照，不是 ConServe 自行注入错路由的 AMPD 对照。 |
 | 2026 | [Not All Prefills Are Equal: PPD Disaggregation for Multi-turn LLM Serving](https://icml.cc/virtual/2026/poster/64036) | ICML 2026 | **[problem]** 多轮短追加输入若每轮远端 Prefill，反复传长 KV 会拥塞。<br>**[gap]** 把所有 append-prefill 固定留在 D 会在 D 忙时挤占 TPOT，反向全送 P 会增加网络负担。<br>**[approach]** PPD 用预先校准的性能表和按 SLO 加权的路由判断哪些轮留 D。<br>**[evidence]** [全文 Table 1、Fig. 4](https://arxiv.org/pdf/2603.13358)：4×H100、Llama-3.1-8B，在 12–20 QPS 把第二轮全留 D 相对全送 P 的 TTFT 改善是 1P3D 时 73.3%、3P1D 时 24.9%；这是固定路由对照，Fig. 4 另画 PPD 的整请求均值。<br>**[takeaway]** D 上已有状态只省交接，不会凭空增加 D 的算力；同一续轮策略在 D 稀缺时收益缩小。跨机降带宽的部分是模拟，不能把同机改善直接移过去。 |
 | 2026 | [Observation, Not Prediction: Conversation-Level Disaggregated Scheduling for Agentic Serving](https://arxiv.org/abs/2606.01839) | arXiv 2026 (preprint; ConServe system) | **[problem]** 工具型多轮请求的中间回合没有直接向用户展示，逐回合迁移却可能挤占外部首响应的容量。<br>**[gap]** 完整分离把短附加 Prefill 也搬回 P，预测式分流容易在高负载积累错路由。<br>**[approach]** ConServe 以会话为单位，首轮远端 Prefill，后续留在 D；用首个外部输出 TTFET 观察真正的交互路径。<br>**[evidence]** [§5/Fig. 10](https://arxiv.org/html/2606.01839) 四 GPU 中用三卡限功耗模拟异构，1.634 conv/s 时仍满足作者设为单请求 5× 的目标；对 AMPD 的双向传输为模拟且注入 10% 错路由。<br>**[takeaway]** 从会话视角测延迟有价值，但不能把该基线当作完整通信实现或保证对所有 append-prefill 成立。 |
+| 2026 | [BRACE: Distortion-Budgeted KV-Cache Communication and Repair for Efficient Multi-Agent LLM Serving](https://arxiv.org/abs/2612.17590) | arXiv 2026 (v1 preprint) | **[problem]** 多智能体转交同一段消息时，接收者前文不同，发送者的 KV 不能直接替代重算。<br>**[gap]** 传文本重做 prefill 慢，整段复用则可能改写答案。<br>**[approach]** 用发送端位置评分和上下文签名估计失真，逐次在文本与整段 KV 加局部重算之间选择。<br>**[evidence]** Fig. 2、附录 M.4：A100、Llama-3.1-8B、127 次 GSM8K 读取、18.7 req/s、首字限时 128.5 ms，相对带前缀缓存的文本路径，达标吞吐 9.1→18.0 req/s，p95 TTFT 341→117 ms。<br>**[takeaway]** 这里串行测接收端 prefill，不含发送端评分、解码和连续批处理，不能直接换算成智能体任务吞吐。 |
 
 #### Share workers across models, adapters or cold weights
 
@@ -363,7 +376,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 编码和生成分别需要多少副本与并发？
 
-**同题辨析** · Cornserve 按组件配副本，ElasticMM 动态分资源，TriInfer 用历史请求回放比较三种阶段组合。输入图像数或输出音频比例变化会移动瓶颈，至少保留两种混合流量。
+**同题辨析** · Cornserve 按组件配副本，ElasticMM 动态分资源，TriInfer 回放三种阶段组合。异构 Dynamo 还改变编码卡型：既要扫图像数与到达率，也要给出等成本对照。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -371,6 +384,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 | 2025 | [ElasticMM: Efficient Multimodal LLMs Serving with Elastic Multimodal Parallelism](https://openreview.net/forum?id=Zd6VyjmN1S) | NeurIPS 2025 | **[problem]** 部分请求要跑高成本视觉编码，静态的纯文本与多模态实例分配会随流量变化失衡。<br>**[gap]** 固定 DistServe 切分不能把多余的设备转给某个短缺阶段。<br>**[approach]** ElasticMM 按模态分队列动态调资源，再独立调节编码、Prefill 与 Decode 的并行度，配合非阻塞编码和多模态 prefix cache。<br>**[evidence]** [§4.2/Fig. 6](https://arxiv.org/html/2507.10069) 的单机 8×A800-80GB、ShareGPT-4o 对 vLLM，Qwen2.5-VL、Llama3.2-Vision 达 SLO 的最大吞吐最高 4.5×、3.2×。<br>**[takeaway]** 实验只覆盖单机，收益并非阶段解耦的单项消融，也没有验证跨节点迁移。 |
 | 2026 | [Symbiotic MLLM Serving: Dynamically Balancing Parallelism Across GPUs and Resources Within GPUs](https://doi.org/10.1109/ISCA66397.2026.00173) | ISCA 2026 | **[problem]** 混合高低分辨率请求时，编码器计算随图像尺寸变化而 Decode 更看显存与带宽。<br>**[gap]** 预先固定编码器 TP/DP 或 GPU 划分会错过同卡互补及跨卡扩展机会。<br>**[approach]** Resonator 用 Performance Atlas 按批选择编码器并行度，并在卡内切换 SM 分区或流共享。<br>**[evidence]** [§VI/Fig. 15](https://eprints.whiterose.ac.uk/id/eprint/247428/1/isca2026_resonator.pdf) 的 4×A100 Resonator 对 6×A100 EPD-Serve，Kimi-VL-16B 平均 TTFT 改善最高 2.31×；Fig. 13 另在 8×A100 比较动态与固定策略。<br>**[takeaway]** 不同卡数的 EPD 对照反映资源效率而非等预算机制消融；要看策略贡献优先读同平台图。 |
 | 2026 | [TriInfer: Hybrid EPD Disaggregation for Efficient Multimodal Large Language Model Inference](https://openreview.net/forum?id=nNovi8fvGN) | [MLSys 2026](https://proceedings.mlsys.org/paper_files/paper/2026/hash/f068c65585985c25c17f221390774ec7-Abstract-Conference.html) · [HydraInfer 预印本（2025，arXiv:2505.12658v2）](https://arxiv.org/html/2505.12658v2) | **[problem]** 图像分辨率、输入与输出长度变化时，瓶颈会在编码、预填充和解码之间转移。<br>**[gap]** 三阶段共置会相互干扰，平分实例又会让一段排队、另一段闲置。<br>**[approach]** TriInfer 用历史请求和阶段吞吐估算实例配比，回放比较 EP+D、ED+P、E+P+D，实例内按阶段合批并用双 CUDA 流重叠视觉与语言计算。<br>**[evidence]** [正式稿图 9–10](https://proceedings.mlsys.org/paper_files/paper/2026/file/f068c65585985c25c17f221390774ec7-Paper-Conference.pdf#page=9) 在 4×8 H20、LLaVA-NeXT-7B 上，90% SLO 达标时的每卡请求率为 vLLM 0.11.0（eager）的 1.2–2.1×；在 TextCaps 上改为三阶段均分、再关闭阶段调度，goodput 依次为 3.9→2.6→2.2 req/s。<br>**[takeaway]** 两稿共享这组结果；第一步没固定实例配比，不能单独归因于阶段组合，第二步只测了均分下的调度收益。 |
+| 2026 | [Workload-Dependent Latency Benefits of Heterogeneous E/PD Disaggregation in Dynamo for Multimodal Inference](https://arxiv.org/abs/2612.15515) | arXiv 2026 (v1 preprint) | **[problem]** 多图请求把视觉编码和 P/D 放在同一卡上，高负载下首字等待陡增。<br>**[gap]** 拆出编码可以分流，但轻载时跨设备交接 embedding 的开销可能超过收益。<br>**[approach]** Dynamo 将图像分批轮询给 Intel B60，以 NIXL RDMA Write 写入 H200 预留缓冲，让编码与其他请求的 prefill 重叠。<br>**[evidence]** Fig. 6a：Qwen3-VL-32B-Instruct-FP8、每请求 20 张图、一个 PD 实例，外加 1 或 4 个编码实例，轻载 TTFT 收益小甚至退化，4 个实例把排队拐点推得最远。<br>**[takeaway]** 这是增配设备后的容量曲线；要判断是否值得拆分，还需匹配成本并扫每请求图像数。 |
 
 ##### 如何表达多模态阶段图并传递中间结果？
 
@@ -393,7 +407,9 @@ Separate tensor representation and synchronization changes from hardware-specifi
 | 2026 | [Sangam: Efficiently Serving Diffusion LLMs with the AR Stack](https://arxiv.org/abs/2607.04206) | arXiv 2026 (preprint) | **[problem]** 全双向 dLLM 的重 Prefill 可能在每个 block 边界重现，不能借 AR 的 chunked prefill 消除干扰。<br>**[gap]** 优先接纳 Prefill 容易阻塞 Decode；固定 P:D 比例会在负载变化时挤一个池。<br>**[approach]** Sangam 把大 Prefill 的超支记入后续迭代，配合 block 边界重路由和受控阶段混用。<br>**[evidence]** [§6/Fig. 7](https://arxiv.org/html/2607.04206) 的 8×H100、LLaDA-8B ShareGPT 7.5 QPS，P99 E2E 比重实现的 dLLM-Serve 低 19%、比条件式分离低 44%。<br>**[takeaway]** 对 Prefill 占比高的 arXiv 长度负载并非总赢；不能用 AR 的 TTFT/ITL 解释这组 E2E。 |
 | 2026 | [SwiftSpec: Disaggregated Speculative Decoding and Fused Kernels for Low-Latency LLM Inference](https://doi.org/10.1145/3779212.3790246) | ASPLOS 2026 | **[problem]** 低 batch 自回归推理若串行做 draft 与 verify，后者的空闲会抬高每 token 延迟。<br>**[gap]** 即便已有树状投机，串行生成 draft 树仍占验收的关键路径。<br>**[approach]** SwiftSpec 把树生成与验证分离，异步并行、同步 KV，并用任务定制的低延迟融合算子。<br>**[evidence]** [§5.2/Fig. 7](https://arxiv.org/html/2506.11309) 单机 8×H800 下五模型平均 Decode 速度为同系统串行树基线 1.75×；SGLang 的 2.23× 均值混入三个未用 EAGLE 的 AR 对照。<br>**[takeaway]** 解释收益优先使用匹配 draft 的系统内消融，勿由这一低 batch 结果推出多租户吞吐。 |
 
-### KV Transfer & Communication (27)
+<a name="kv-transfer--communication-27"></a>
+
+### KV Transfer & Communication (28)
 
 先问要搬什么、谁等这次搬运、搬完何时可消费。远端 KV 命中可能比重算慢；collective microbench 的降幅也不等于请求快了同样多。
 
@@ -439,7 +455,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 传输原语、网卡还是 PCIe 先饱和？
 
-**同题辨析** · fabric-lib 减通知开销，UCCL-Tran 改控制路径，TurboBus 借邻居 PCIe。确认共享上行链路及 CPU 占用，单对端峰值不代表多对端公平带宽。
+**同题辨析** · fabric-lib 减通知，UCCL-Tran 改控制路径，TurboBus 借邻居 PCIe；Unison 则在共享链路饱和后给新副本让出带宽。先定位瓶颈，再比较存量请求和排队请求的联合达标。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -448,6 +464,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 | 2026 | [UCCL-Tran: An Extensible Software Transport Layer for GPU Networking](https://www.usenix.org/conference/osdi26/presentation/zhou-yang) | OSDI 2026 | **[problem]** 跨节点 collective 的单路径流可能相撞，而 NIC 固化传输控制难快速迭代。<br>**[gap]** 常规 RC 单流的路径决策和拥塞处理很难按应用加入 multipath。<br>**[approach]** 保留 NIC 数据搬运，把传输控制、路径选择与恢复逻辑移到主机 CPU。<br>**[evidence]** §1、§6 的 ConnectX-7 collective 实验相对既有 NIC 传输最高 4.5× 吞吐，论文同时测量 host CPU 开销。<br>**[takeaway]** 这是扩展传输层的通用证据，不是 vLLM P/D goodput 或任意网络拓扑的收益。 |
 | 2026 | [TurboBus: Pooling PCIe Bandwidth for LLM Workloads via Scale-Up Fabrics](https://doi.org/10.1145/3789240.3829130) | SIGCOMM 2026 | **[problem]** 宿主与 GPU 间溢出的 KV 或冷启动权重要穿同一条 PCIe，而相邻 GPU 的 PCIe 仍空闲。<br>**[gap]** 原生 CPU↔GPU 数据路径绑定单设备链路，直接同时复制会引入干扰。<br>**[approach]** 通过 NVLink 将数据流经邻居 GPU 和空闲 PCIe，分块流水并按传输大小分摊带宽。<br>**[evidence]** [作者 PDF](https://www.cse.ust.hk/~kaichen/papers/turbobus-sigcomm26.pdf) Fig. 10 的 FlexGen batch 32、512 入/32 出、90% KV offload 配置，相对 vanilla 的异质共置案例最高 1.6× decode 吞吐。<br>**[takeaway]** 不是远端存储网络提速；邻居忙、无可借的 PCIe 或 NVLink 不够快时收益会缩小。 |
 | 2026 | [Deploying RDMA for Large-Scale Inference and Training Workloads (ByteExpress)](https://arxiv.org/abs/2610.12815) | arXiv 2026 (ByteDance production report; preprint) | **[problem]** 推荐推理的参数服务器在高并发时被 TCP 拷贝、连接资源与参数请求尾延迟拖慢。<br>**[gap]** 将 TCP 直接换成 RDMA 不会解决跨层 buffer ownership、发送窗口与 RPC 重试。<br>**[approach]** ByteExpress 将注册内存所有权、零拷贝、QP 复用、接收信用与应用层恢复组合。<br>**[evidence]** §8.1 Fig. 16 在今日头条 300 PS、124 ranker、25 Gb/s CX5 同负载下，参数 Fetch mean/P99 从 12.6/63.1 降至 8.1/35.5 ms。<br>**[takeaway]** 这是推荐参数面测量，不能写成 LLM 在线延迟或 P/D KV 成绩。 |
+| 2026 | [Unison: SLO-Driven Bandwidth Scheduling for Elastic LLM Serving](https://arxiv.org/abs/2612.16457) | arXiv 2026 (v1 preprint) | **[problem]** 弹性扩容时，新副本的权重拉取与在线推理争抢计算网络。<br>**[gap]** 一味优先在线流量会拖慢新副本上线，排队请求反而错过首字期限。<br>**[approach]** 按积压、剩余 SLO 时间和搬运进度动态分配带宽，在现有实例服务率与扩容完成时刻之间取舍。<br>**[evidence]** Table 2：六台单卡 Quadro RTX 4000、Llama-3.2-3B、P/D 分离、每源限速 10 Gbps，相对严格优先，TPOT 达标率 100%→98.55%，联合达标率却从 84.22% 升至 93.70%。<br>**[takeaway]** 收益依赖持续争用；先测真实限速窗口和上线提前量，不能外推至空闲的 200 Gbps 网卡。 |
 
 #### Collective、算子重叠与网络聚合
 
@@ -477,7 +494,9 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 | 2026 | [Turbo: Efficiently Serving Long-Context Large Language Models with In-Network Aggregation](https://doi.org/10.1145/3789240.3829140) | SIGCOMM 2026 | **[problem]** 跨机 CP 的长上下文 decode 若传原始 KV，带宽和汇聚端 incast 会抬高 TPOT。<br>**[gap]** 只传查询和局部结果虽能缩字节，但仍要在 GPU 或网络端串行接收、归并分片结果。<br>**[approach]** Turbo 将查询广播和 softmax 感知的分段聚合下沉到可编程交换机，结合负载感知聚合树。<br>**[evidence]** [正式稿](https://www.comp.nus.edu.sg/~lijl/papers/turbo_sigcomm26.pdf) §6.1 Fig. 9 的四节点 8×RTX3090、Tofino2、Llama-2-7B/ShareGPT，相对 Pass-KV ring 的 TPOT 最高降低 37%。<br>**[takeaway]** 大规模结果另为 NS-3 模拟，交换机有限精度且需看误差评估，不同于无损 KV 编码。 |
 | 2025 | [ScaleFusion: Scalable Inference of Spatial-Temporal Diffusion Transformers for High-Resolution Long Video Generation](https://proceedings.mlsys.org/paper_files/paper/2025/hash/a2fe4bb50fc6f3564cee1551d6309fea-Abstract-Conference.html) | MLSys 2025 | **[problem]** 长时高清 ST-DiT 视频的时空 attention 跨机并行时，通信可能吞掉算力扩展收益。<br>**[gap]** 直接应用 Ulysses 或 RingAttention 未利用空间层、时间层的规律。<br>**[approach]** 根据时空 attention 结构在层内与跨层安排数据交换和计算重叠。<br>**[evidence]** §5 在 EC2 p4d 由 1 台 8×A100 扩到 4 台 32×A100 时，同一方案获得 3.60× 强扩展。<br>**[takeaway]** 相邻视频生成案例可迁移的是依赖规划，不是自回归 KV 传输或 TTFT 结论。 |
 
-### Fleet Scaling & Reliability (30)
+<a name="fleet-scaling--reliability-30"></a>
+
+### Fleet Scaling & Reliability (31)
 
 先问谁要恢复：**副本能接新请求**看权重和执行图是否还在（Dynamo、Foundry）；**原用户能接着读流**看已提交的 token、KV/递推状态和连接（OpenTela、GDNShift）；**集群吞吐何时恢复**看剩余 rank 能否先降级服务、何时再并入（EEP、RaidServe）。同一次故障可有三个不同的秒数，不能都叫恢复时间。
 
@@ -535,7 +554,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 如何缩短进程恢复与备用实例接管时间？
 
-**同题辨析** · PhoenixOS、GCR 保存设备与进程状态，热备路线提前准备权重和图。先问接管后能否继续旧请求，再问多久可以接新请求。
+**同题辨析** · PhoenixOS、GCR 保存设备与进程状态，热备提前准备权重和图，SwiftReboot 按变更逐项重用。先问接管后能否继续旧请求，再问多久可以接新请求。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -543,6 +562,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 | 2026 | [GPU Checkpoint/Restore Made Fast and Lightweight](https://www.usenix.org/conference/fast26/presentation/zeng) | FAST 2026 | **[problem]** 系统级 GPU checkpoint 要既快又不拖正常执行，哪怕只改了部分显存也可能被迫整片复制。<br>**[gap]** 只依赖驱动暂停拷贝或全面 API 截获，往往在数据面、控制面或日常开销上有瓶颈。<br>**[approach]** GCR 组合驱动控制状态保存与异步数据传输，并提供增量 checkpoint。<br>**[evidence]** §6 Fig. 11 的多 workload 设备实验，平均 checkpoint latency 相对 cuda-ckpt/PhOS 分别降低 72.1%/63.6%。<br>**[takeaway]** 跨训练、推理应用的 checkpoint 平均不是 vLLM 故障后的 TTFT，且要与恢复指标分开。 |
 | 2026 | [ShadowLLM: Resource-Efficient Hot Standby for Heterogeneous Edge LLM Serving](https://doi.org/10.1109/2575-8411.2026.00051) | ICDCS 2026 | **[full-text pending]** [ICDCS 正式议程](https://icdcs2026.icdcs.org/program/main-technical-sessions/)确认边缘热备论文，IEEE 正文及作者开放稿未取得；不把同名 EMNLP 稀疏论文当作证据。<br>**待核问题** 热备实际复制了权重、执行图还是会话状态？主节点失效后旧请求能否续跑，还是只恢复新请求？ |
 | 2026 | [Fast Recovery for LLM Serving via Decoupled Device Memory Lifetime in Dynamo](https://arxiv.org/abs/2609.25451) | arXiv 2026-09 (preprint) | **[problem]** 进程退出但 GPU 完好时，重启仍重新加载权重和 capture graph，造成不必要的副本容量损失。<br>**[gap]** 把进程生命周期与设备内存绑定，无法在故障后重用仍正确的状态。<br>**[approach]** Dynamo 将权重交给 GMS 常驻，shadow 共享权重并持有独立 runtime；设备状态无效时改用持久 Snapshot。<br>**[evidence]** §5 在四模型 vLLM/SGLang 故障注入里 shadow 在设备保留故障下小于 7 s，较 warm restart 快 13–29×，额外占 4–8 GiB/GPU。<br>**[takeaway]** Shadow 恢复的是可接单副本，当前实现仍要重建在途请求，近乎无缝续写还缺 scheduler 元数据、KV 映射和内容；79% 是历史 in-place recovery 损失 GPU-hours 的反事实估算。 |
+| 2026 | [SwiftReboot: Fast LLM Inference Engine Restart through Fine-Grained Resource Reuse](https://arxiv.org/abs/2612.16000) | arXiv 2026 (v1 preprint) | **[problem]** 更新模型权重时，整进程重启会连可复用的执行资源一起销毁。<br>**[gap]** 整体保留旧状态又可能让新权重读到旧 KV，资源的失效条件并不相同。<br>**[approach]** 把资源放入独立服务，按依赖逐项判定复用或重建，用探针验证可用性。<br>**[evidence]** §8.2.1 E1.2：8×H100、TP8、Qwen3-235B-A22B，同架构换权重时重载权重并丢弃 KV，复用执行资源使 SGLang 重启从 129.6 秒降至 92.7 秒。<br>**[takeaway]** 无变更的 E1.1 中 Dynamo 反而快约 3 秒，验证开销要计入；重启用时也不等于故障请求恢复用时。 |
 
 ##### 部分 rank 故障后怎样修复通信和并行组？
 
@@ -569,7 +589,11 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 | 2026 | [SAGE: A Dataflow-Native Framework for Modular, Controllable, and Transparent LLM-Augmented Reasoning](https://proceedings.mlr.press/v306/liu26co.html) | ICML 2026 | **[problem]** 检索、生成、存储和工具以 RPC 各自扩容时，下游堵塞会沿 Agent 工作流放大尾延迟。<br>**[gap]** 每段只调自己的吞吐和队列，无法统一控制入口并看到等待由哪个算子造成。<br>**[approach]** SAGE 将声明式工作流编成带有界队列和背压的执行计划，在共同控制面做 admission 和 operator 级观测。<br>**[evidence]** [正式稿 PDF](https://raw.githubusercontent.com/mlresearch/v306/main/assets/liu26co/liu26co.pdf) §5.5 Fig. 6 在多工作流争用中错峰 admission 对同时启动将 P99 从 77 s 降至 33 s，吞吐从 43.6 降至 30.7 tasks/s。<br>**[takeaway]** 降低利用率换尾延迟不是免费加速；这是工作流执行而非 vLLM token scheduler 的实验。 |
 | 2026 | [TensorHub: Scalable and Elastic Weight Transfer for LLM RL Training](https://arxiv.org/abs/2604.09107) | SOSP 2026 (preprint Apr; UW–ByteDance Seed) | **[problem]** RL rollout 扩缩容或训练更新权重时，大批 rollout 同时拉同一份 tensor 会堵住 trainer 出口。<br>**[gap]** 固定 collective group 在节点弹性变化下协调重，所有副本直接拉 trainer 又易争用。<br>**[approach]** TensorHub 用全局引用目录和拓扑感知的流水 P2P 转发，让最先接收的 rollout 自己成为中继。<br>**[evidence]** §6 Fig. 7 在 8 GPU worker group 的单 shard 50 GB 微基准中为 2.2 s、22 GB/s，NCCL/UCX 分别为 18.8/18.1 GB/s。<br>**[takeaway]** 这里传的是 RL rollout 权重而非在线用户 KV，吞吐对比也不是训练或 rollout 完成时间。 |
 
-### Heterogeneous & Edge Serving (27)
+<a name="heterogeneous--edge-serving-27"></a>
+
+<a name="heterogeneous--edge-serving-28"></a>
+
+### Heterogeneous & Edge Serving (29)
 
 异构部署真正的边界在接口：谁生产什么精度和布局的状态、何时能交给下一阶段，以及显存或带宽不够时是否还有可接受的退路。
 
@@ -643,6 +667,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 | 2026 | [EdgeTP: Enabling Distributed Full-size Large Language Model Inference on Edge Devices with Tensor Parallelism](https://doi.org/10.1109/2575-8411.2026.00134) | ICDCS 2026 | **[full-text pending]** [ICDCS 议程](https://icdcs2026.icdcs.org/program/main-technical-sessions/)确认设备侧 TP 论文；同组随后发表了增加作者的 [IEEE Transactions on Computers 论文](https://doi.org/10.1109/TC.2026.3733643)，是另一 DOI，不能用期刊的设备或数字填补会议正文的空缺。<br>**待核问题** 会议版的设备数、分片轴、链路及每步同步次数是什么？需和后续期刊实验分开。 |
 | 2026 | [PipeSD: An Efficient Cloud-Edge Collaborative Pipeline Inference Framework with Speculative Decoding](https://proceedings.mlr.press/v306/han26k.html) | ICML 2026 | **[problem]** 边缘 draft 和云端 verify 一轮一等时，网络 RTT 抵消了投机解码的计算收益。<br>**[gap]** 每 token 通信或固定树批大小难同时适应边端性能与带宽变化。<br>**[approach]** PipeSD 把 draft token 分批传输与后续 draft 生成重叠，按通信/计算状态选择批边界与阈值。<br>**[evidence]** [§5 Tables 1、6](https://arxiv.org/pdf/2605.13319#page=8) 的实机场景 1（ThinkBook Ultra 9→A800，上行 20 Mbps），HumanEval 每个已接受 token 的平均时间为 194 ms（Vanilla）、164 ms（仅流水＋定长）、147 ms（无流水＋双阈值）、129 ms（两者都有）。<br>**[takeaway]** 2.16× 峰值来自 GSM8K 场景 3：在同一笔记本注入延迟模拟 IoT，并非真机 IoT 测量；Table 2 的焦耳数也只计云 GPU。 |
 | 2026 | [Shared Context, Separate Engines: Streaming Vision–Language Inference on Edge SoCs](https://arxiv.org/abs/2610.35309) | arXiv 2026 (preprint; Oct 27 announcement) | **[problem]** 边缘视频连续到帧而问答异步加入，单引擎可能被新帧或长回答堵住，使短查询 TTFT 恶化。<br>**[gap]** 两个引擎独立维护上下文会重算或读到不同版本，简单并发无法保证可消费状态。<br>**[approach]** CrossInfer 将查询绑定到到达时已发布的历史版本，每个回答独占其后缀；M4 Max 可让 Metal 做 query prefill，把 KV、位置与末步 logits 交给 CPU 采样首 token 并继续 decode，GPU 回去摄入新帧。<br>**[evidence]** §5 的 M4 Max、Qwen2.5-VL-3B、32 帧 1 fps、128-token 回答，相对已有 context reuse 的 GPU-only 对照 P95 TTFT 3.56→0.86 s，整答 P95 仅降 20%。<br>**[takeaway]** [v5 §§3.2–3.3、5.2](https://arxiv.org/pdf/2610.35309v5) 的这条 live stream 请求吞吐只增 9.3%；另一个已有积压的实验最高增 35%，不能用积压峰值预测实时问答。 |
+| 2026 | [Edge-Authored, Cloud-Advised: Sparse Candidate Guidance for Collaborative LLM Decoding](https://arxiv.org/abs/2612.18531v1) | arXiv 2026 (preprint) | **[problem]** 端侧保留本地策略与 token 提交权时，怎样利用云模型的候选而不把裁决也交给云端？<br>**[gap]** 云端替端侧续写无法看到本地约束，而传完整词表仍不能消除同步轮次。<br>**[approach]** SCCG 将云端未来位置的 top-m 候选及分数打包成非绑定 logits 偏置，端侧仍在全词表上选择并提交。<br>**[evidence]** [v1 Table 2](https://arxiv.org/pdf/2612.18531v1#page=6) 的 Multi-News 强规则下，SCCG-Prob 合规率 74.0%，低于 Edge-only 81.0%；[Table 3/Fig. 2](https://arxiv.org/pdf/2612.18531v1#page=7) 在两张 A100 分测处理时间，12.16–13.70 KiB/100 输出 token，差网络增加的延迟约 99% 来自模型里的 RTT。<br>**[takeaway]** 小包与少往返是两个目标；端到端网络结论是模拟，不是实机延迟、无损解码或隐私保证。 |
 
 #### 非常规硬件与算子级分片
 
@@ -650,10 +675,11 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 非常规硬件如何切分算子与解码工作？
 
-**同题辨析** · MeshRT 静态安排片上事件，HELIX 以设备兼容图分配任务，PUD-LLM 引入近似修正。先分出硬件映射和算法改动，再看误差。
+**同题辨析** · MeshRT 静态安排片上事件，HELIX 以兼容图分配任务，HeteroLLM 随序列长度改回 GPU，PUD-LLM 引入近似修正。先分出硬件映射和算法改动，再看误差。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [MeshRT: Compile-Time Governed Wafer-Scale Runtime for Low-Latency High-Throughput Inference](https://doi.org/10.1145/3830418.3843856) | SOSP 2026 | **[problem]** 晶圆级多核推理的流水很快，但线上混批、MoE 和动态 KV 状态难写进静态核间计划。<br>**[gap]** 每次运行时决策都回主机或做全片同步会损失低延迟，完全固定 batch 又利用不足。<br>**[approach]** MeshRT 将事件与重配置安全点编进每核 schedule，片上传递请求描述并异步重复调度。<br>**[evidence]** [作者稿 §§6.1、6.4 Fig. 10](https://arxiv.org/pdf/2611.08508v1#page=12) 的4K context、micro-batch 1 同映射对照，作者用实机组件周期合成 Qwen3.5-9B（2 晶圆）与 GPT-OSS-20B（4 晶圆）指标：治理相对静态 WaferLLM 分别多 40 μs（9.5%）与 25 μs（7.6%）/步。<br>**[takeaway]** 35B/120B 是用双晶圆组件数据投影到 6/8 晶圆，H200 集群则由单个数据并行实例理想线性外推；这些吞吐与功耗预算不能当作整机端到端实测。 |
 | 2026 | [HELIX: HEterogeneous LLM Inference with FleXible and Fine-Grained Partitioning](https://arxiv.org/abs/2611.06513) | arXiv 2026 | **[problem]** 异构加速器的最优拆分细至子算子，固定 Attention–FFN 边界会错过 mixer 或投影。<br>**[gap]** 硬编码 A/F 放置或逐算子贪心都忽略 residual 依赖、两卡显存和搬运代价。<br>**[approach]** HELIX 以 torch.fx 形成带依赖的设备兼容 DAG，按容量、profile 和跨设备代价用动态规划选择分片。<br>**[evidence]** §7.2 Fig. 5 的 H100+3DCIM 模型评估中，Bamba 9B 在小 batch 的细粒度划分相对 A/F 快约 1.7–3.2×，测量单位为单 decode step。<br>**[takeaway]** 这是 profile 与建模的设备组合，不是实机服务 SLO；不要与同名 ASPLOS 2025 GPU 集群 Helix 混淆。 |
 | 2026 | [Accelerating LLM Decoding with In-DRAM Parallelism](https://arxiv.org/abs/2611.02401) | arXiv 2026 | **[problem]** batch 小的 decode 反复搬权重，DRAM 内并行可省 I/O，但 bit-serial 某些投影仍限制速度。<br>**[gap]** PUD 基线没有充分利用不同列或不同 bank 的并行，直接扩大并行又受同 token 依赖限制。<br>**[approach]** PUD-LLM 按层相似性先预测投影再近似修正，以 SIMD/MIMD 两种映射让计算藏进读取。<br>**[evidence]** Fig. 13 的性能仿真在 Gemma-12B/m-PUD 相对基础 PUD 最高 1.41×，并用 WikiText-2 限制相对量化对照的 PPL 上升不超过 5%。<br>**[takeaway]** [§5、Figs. 13–14](https://arxiv.org/pdf/2611.02401#page=8) 中 Gemma-12B 的 QKV 与 gate/up 原占 54.6%，局部快 2.13×，其余不变才得到约 1.41×；分母仅含 Transformer blocks，不含 embedding、末层归一化、LM head 和采样。 |
+| 2026 | [HeteroLLM: Efficient Deployment Framework for Fine-grained Disaggregated LLM Inference](https://arxiv.org/abs/2612.15731) | arXiv 2026 (v1 preprint) | **[problem]** 稀疏注意力中的索引和筛选占用 GPU，但拆出这些步骤会增加跨设备数据交换。<br>**[gap]** 固定让 FPGA 处理筛选，超长序列下可能比全 GPU 更慢。<br>**[approach]** 在稠密算子留在 GPU 的前提下，以测量与代价模型决定 DSA 索引或 LServe 页评分、筛选是否交给 FPGA。<br>**[evidence]** Figs. 8–9：AMD MI210 与 U55C 组合在稀疏注意力工作负载上较 GPU 基线几何平均加速 1.13×，DSA 从 512K、LServe 从 1M 起回退到 GPU。<br>**[takeaway]** 这是特定设备组合的切换点，要把候选规模、筛选和跨设备交接一起重测。 |

@@ -165,11 +165,11 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 |---|---:|---|
 | [Prefix & Session Reuse](#prefix--session-reuse-46) | 46 | [P1](#p1-find-the-right-prefix-and-preserve-its-identity) · [P2](#p2-repair-a-moved-or-edited-context) · [P3](#p3-keep-sessions-and-workflow-state-between-calls) |
 | [Eviction, Compression & Quantization](#eviction-compression--quantization-60) | 60 | [C1](#c1-size-the-retained-working-set) · [C2](#c2-encode-the-retained-state-cheaply) · [C3](#c3-recover-quality-or-change-the-workload-contract) |
-| [Sparse KV Retrieval](#sparse-kv-retrieval-20) | 20 | [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
+| [Sparse KV Retrieval](#sparse-kv-retrieval-21) | 21 | [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
 | [Offloading & Tiered Storage](#offloading--tiered-storage-32) | 32 | [O1](#o1-restore-reusable-state-on-the-first-token-path) · [O2](#o2-feed-live-decode-history-or-move-attention-near-storage) · [O3](#o3-retain-idle-state-without-stalls-or-wear) |
 | [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-19) | 19 | [D1](#d1-reuse-state-across-replicas-and-model-variants) · [D2](#d2-place-and-move-state-for-an-active-request) |
 | [Paging & Cache Allocation](#paging--cache-allocation-6) | 6 | [A1](#a1-map-physical-pages-without-blocking-growth) · [A2](#a2-share-hbm-between-model-parameters-and-active-kv) |
-| **Total** | **183** | |
+| **Total** | **184** | |
 
 ## 同题对照
 
@@ -201,7 +201,7 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 
 - **Prefix & Session Reuse** · [怎样暴露共享前缀并保持请求身份？](#怎样暴露共享前缀并保持请求身份)（6） · [如何识别拼接后需要补算的 token？](#如何识别拼接后需要补算的-token)（6） · [如何延迟绑定位置或修正错位注意力？](#如何延迟绑定位置或修正错位注意力)（4） · [如何显式利用示例、子图和片段依赖？](#如何显式利用示例子图和片段依赖)（5） · [修改、删除或切换状态时旧影响如何处理？](#修改删除或切换状态时旧影响如何处理)（4） · [如何在预算内分配并执行修补？](#如何在预算内分配并执行修补)（6） · [能否训练模型适应非前缀复用？](#能否训练模型适应非前缀复用)（2） · [会话回流不确定时逐出谁？](#会话回流不确定时逐出谁)（4） · [会话状态放在哪层以及怎样恢复？](#会话状态放在哪层以及怎样恢复)（3） · [工作流如何暴露可保留或可丢弃的记忆？](#工作流如何暴露可保留或可丢弃的记忆)（6）
 - **Eviction, Compression & Quantization** · [如何从近期注意力和连续片段选历史？](#如何从近期注意力和连续片段选历史)（6） · [被删内容再次变重要时如何补回？](#被删内容再次变重要时如何补回)（4） · [如何把总预算分到层、头和上下文？](#如何把总预算分到层头和上下文)（4） · [能否学习未来价值并在写入时筛选？](#能否学习未来价值并在写入时筛选)（6） · [如何减少观察窗口和位置偏差？](#如何减少观察窗口和位置偏差)（4） · [如何按输出扰动选择或补偿被删信息？](#如何按输出扰动选择或补偿被删信息)（5） · [位宽怎样随通道、位置或用途变化？](#位宽怎样随通道位置或用途变化)（7） · [如何消除跨层或低秩冗余？](#如何消除跨层或低秩冗余)（5） · [如何联合编码相关块和变换分量？](#如何联合编码相关块和变换分量)（4） · [如何把解码融入实际读取和乘法？](#如何把解码融入实际读取和乘法)（3） · [压缩表示如何支持查询时选择或重建？](#压缩表示如何支持查询时选择或重建)（3） · [如何验证压缩草稿或补偿被删文本？](#如何验证压缩草稿或补偿被删文本)（3） · [音视频或分块任务怎样利用时序冗余？](#音视频或分块任务怎样利用时序冗余)（6）
-- **Sparse KV Retrieval** · [如何以近似索引缩小检索范围？](#如何以近似索引缩小检索范围)（5） · [如何按几何界、页和语义段限制候选？](#如何按几何界页和语义段限制候选)（4） · [如何提前发现并调度下一步要读的历史？](#如何提前发现并调度下一步要读的历史)（3） · [稀疏检索与分层存储如何共享接口？](#稀疏检索与分层存储如何共享接口)（4） · [如何把零碎召回变成连续传输并隐藏等待？](#如何把零碎召回变成连续传输并隐藏等待)（3） · [只做稀疏预填充能省多少工作？](#只做稀疏预填充能省多少工作)（1）
+- **Sparse KV Retrieval** · [如何以近似索引缩小检索范围？](#如何以近似索引缩小检索范围)（5） · [如何按几何界、页和语义段限制候选？](#如何按几何界页和语义段限制候选)（5） · [如何提前发现并调度下一步要读的历史？](#如何提前发现并调度下一步要读的历史)（3） · [稀疏检索与分层存储如何共享接口？](#稀疏检索与分层存储如何共享接口)（4） · [如何把零碎召回变成连续传输并隐藏等待？](#如何把零碎召回变成连续传输并隐藏等待)（3） · [只做稀疏预填充能省多少工作？](#只做稀疏预填充能省多少工作)（1）
 - **Offloading & Tiered Storage** · [读压缩表示、恢复中间态还是直接重算？](#读压缩表示恢复中间态还是直接重算)（5） · [如何调度 SSD 和多层读回以赶上首 token？](#如何调度-ssd-和多层读回以赶上首-token)（6） · [哪些页应先取以及猜错怎么办？](#哪些页应先取以及猜错怎么办)（5） · [能否把部分 attention 移到数据旁？](#能否把部分-attention-移到数据旁)（3） · [如何组织设备直读、复用和流水缓冲？](#如何组织设备直读复用和流水缓冲)（4） · [超压时如何限制活跃集合与批量？](#超压时如何限制活跃集合与批量)（3） · [等待工具期间何时逐出或预取？](#等待工具期间何时逐出或预取)（3） · [如何分开管理完整历史与循环检查点？](#如何分开管理完整历史与循环检查点)（3）
 - **Distributed KV Sharing & Transfer** · [跨副本如何定位状态并避免重复生产？](#跨副本如何定位状态并避免重复生产)（4） · [权重不同的模型凭什么共享历史？](#权重不同的模型凭什么共享历史)（3） · [链路上压多少才抵消编解码？](#链路上压多少才抵消编解码)（4） · [远端容量如何参与本次推理？](#远端容量如何参与本次推理)（5） · [首批数据该按块、热度还是层先发？](#首批数据该按块热度还是层先发)（3）
 - **Paging & Cache Allocation** · [怎样隔离异构页、地址映射与动态增长？](#怎样隔离异构页地址映射与动态增长)（4） · [权重与 KV 争用 HBM 时，哪些页值得让出？](#权重与-kv-争用-hbm-时哪些页值得让出)（2）
@@ -210,7 +210,9 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 
 <a name="papers-179"></a>
 
-## Papers (183)
+<a name="papers-183"></a>
+
+## Papers (184)
 
 <a name="prefix--session-reuse-45"></a>
 
@@ -509,7 +511,9 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 | 2026 | [VisCache: Visual KV Cache Pruning for Efficient Vision Large Language Model Inference](https://aclanthology.org/2026.emnlp-main.1196/) | EMNLP 2026 Main (ACL Anthology) | **[problem]** 长多图或视频输入中视觉 token 占 KV 主体，而不同帧和层对最终答案的贡献差异大。<br>**[gap]** 统一保留率忽略视觉时间重要度，也无法在低预算保持任务精度。<br>**[approach]** 视觉 scout 辅助估计时间重要度，配合层预算对视觉 KV 做选择性剪枝。<br>**[evidence]** EMNLP 定稿附录表 14 是 DREAM1K（不是 ActCap）：Qwen2.5-VL-3B 的全缓存为 12.24 s，保留 28%／19% 后 E2E 为 6.33／5.20 s（1.93×／2.35×），同表还给出另一数据集 EgoSchema 的结果。<br>**[takeaway]** 区分输入预填、视觉 scout 成本与 decode，压缩级别降低时应同时看回答质量。 [全文](https://aclanthology.org/2026.emnlp-main.1196.pdf) |
 | 2026 | [HERALD: High-Throughput Block Diffusion LLM Serving via CPU-GPU Cooperative KV Cache Retrieval](https://arxiv.org/abs/2606.21633v3) | arXiv 2026 (preprint) | **[problem]** 块扩散 LLM 在每块多轮去噪中反复读历史 KV，硬塞全量缓存会限制 batch。<br>**[gap]** 将全 KV 放 host 后若按当前步逐次找回，CPU 选择和搬运会分别挡住去噪主流。<br>**[approach]** 用上一块合并 query 在 CPU 预筛，下一块用更新 query 在 GPU 重排，同步做块级流水。<br>**[evidence]** v3 图 10，单 H100 SXM 80GB、LLaDA2.0-mini、32K、每块 20 次去噪、K=1024，HERALD 达到 dense GPU-only 峰值 decode 吞吐的 3.70×；dense 在这组 32K 长度上最多容纳 batch 16。<br>**[takeaway]** 重排是近似稀疏选择，并非保真；不能外推出 AR decode 或等 batch 单步增益。 [全文](https://arxiv.org/html/2606.21633v3) |
 
-### Sparse KV Retrieval (20)
+<a name="sparse-kv-retrieval-20"></a>
+
+### Sparse KV Retrieval (21)
 
 #### S1 Choose what to retrieve under an accuracy budget
 
@@ -537,6 +541,7 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 | 2024 | [Quest: Query-Aware Sparsity for Efficient Long-Context LLM Inference](https://proceedings.mlr.press/v235/tang24l.html) | ICML 2024 | **[problem]** 解码流会随 query 改变而读不同历史位置，逐步扫全量 KV 成为带宽瓶颈。<br>**[gap]** 固定窗口可能误删旧事实，对每个 token 真算一次相似度又消耗要省下的流量。<br>**[approach]** 用页级最小/最大 key 估计当前 query 上界，选择少量页做真实注意力。<br>**[evidence]** §5 图 11 的 32K、2048-token 预算下，较 FlashInfer 的解码阶段整模型推理在 FP16 权重快 1.74×，4-bit 权重快 2.23×。<br>**[takeaway]** 2.23× 不是 prefill 或整服务吞吐；查询感知读只改变哪些页读，不自动释放完整后备 KV。 [全文](https://arxiv.org/html/2406.10774) |
 | 2025 | [RocketKV: Accelerating Long-Context LLM Inference via Two-Stage KV Cache Compression](https://proceedings.mlr.press/v267/behnam25a.html) | ICML 2025 | **[problem]** 长输入的显存受限和解码阶段的读带宽不足是不同瓶颈，单一压缩维度往往牺牲质量。<br>**[gap]** 永久逐出压容量但失去召回，完全可召回的选择却不能单独消除全部存储成本。<br>**[approach]** 先永久去一部分 token，再对留存集合逐 query 作更细粒度注意力选择。<br>**[evidence]** §5 图 7 的 Full KV 对照，端到端加速最高 A100 3.7×、H100 3.3×，峰值显存降幅上限 32.6%。<br>**[takeaway]** 论文的 400× 是算法压缩口径，不是峰值 HBM 比或端到端加速，跨轮另有 RocketKV-MT。 [全文](https://arxiv.org/html/2502.14051) |
 | 2026 | [LouisKV: Efficient KV Cache Retrieval for Long Input-Output Sequences](https://proceedings.iclr.cc/paper_files/paper/2026/hash/6b241c515433caae3051266668d808b7-Abstract-Conference.html) | ICLR 2026 | **[problem]** 长输出的 query 重访语义片段，若把 prefill 和 decode 缓存都当固定页，会取回过多不连贯位置。<br>**[gap]** ArkVale 的页粒度和时序布局难区分 prompt 的语义簇与逐步写入的输出段。<br>**[approach]** 对输入做语义聚类、将生成按时间语义切段，按 GQA 组一致取回并保留 GPU 最近段。<br>**[evidence]** §5 图 7 单 A6000 48GB 比 ArkVale，在三个长序列形状中端到端上限分别 1.9×、2.9×、4.7×。<br>**[takeaway]** 最后一个峰值不代表所有短输出请求；全 GPU 基线在部分大 batch 下 OOM，不宜只看可运行组。 [全文](https://arxiv.org/html/2510.11292) |
+| 2026 | [Treecode Attention: Multipole Far-Field Approximations for Sub-Linear Long-Context LLM Decoding on GPUs](https://arxiv.org/abs/2612.18616v1) | arXiv 2026 (preprint; Dec 14 announcement) | **[problem]** 长上下文解码逐步扫全量 KV 费带宽，只读高分页面又会丢掉分散在远处的注意力权重。<br>**[gap]** 直接丢弃未选簇等于把它们对 softmax 分母和加权和的贡献同时置零。<br>**[approach]** BIRCH-HP 按 KV 头聚类，近场逐项精算，远场按重要性用质心或低秩二阶矩近似，再合并归一化。<br>**[evidence]** [表 2](https://arxiv.org/pdf/2612.18616v1#page=11)及[作者日志](https://gitlab.inria.fr/bramas/treecode-attention/-/blob/30e765bf175d43cbfdc0380a20fe252891ff3672/results/e2e_paper_128k_yarn.log#L38-120)：RTX 5090、B=1、Qwen2.5-7B + YaRN、128k Standard，SDPA→HP 为 26.1→18.0 ms/token，均找回 3/3 针；同树 DROP→HP 的 teacher-forced KL 为 0.0012→0.0007。<br>**[takeaway]** 64 个输出仅省约 0.52 s，另有 [prefill 后建树](https://gitlab.inria.fr/bramas/treecode-attention/-/blob/30e765bf175d43cbfdc0380a20fe252891ff3672/src/eval_e2e_qwen.py#L608-680) 4.53 s；若不共享、不重叠且每步差值不变，估算约 560 token 才能摊平。 |
 
 ##### 如何提前发现并调度下一步要读的历史？
 
