@@ -86,6 +86,10 @@ Sparse attention has a different contract: it chooses **history positions**, not
 - **“A2 支持融合”有型号、精度和算子版本。** [#24640](https://github.com/vllm-project/vllm-ascend/pull/24640) 在已安装配套算子的 910B3 上验证 routed W4A8 + shared W8A8 的融合，P/D 分机，测试输出长度为 1。这组测试不能推出固定平台在 910B2 上有相同分支或长输出加速。
 - **专家权重可迁移，不等于原始 tensor 仍活着。** [#25594](https://github.com/vllm-project/vllm-ascend/pull/25594) 修复 950 W4A4 MXFP4 与动态 EPLB 的交界：融合后原 batched 权重已释放，迁移须登记实际的逐专家权重、E8M0 scales 和重建接收布局的 NZ 参数。这是兼容性证据，不是「开启 EPLB 提速」；移植时应先验证迁移后同一逻辑专家的输出，再看负载均衡。
 
+## 组织资源 · 公开 MOD
+
+[LatchMoE](https://workbench.sage.org.ai/#/group-mods/latchmoe) 是专家**权重卸载**参照，不是 dispatch/combine 优化。公开目录只支持受限单卡功能观察，并保留历史 TP4 吞吐回退。对照 [权重流量问题](#如何应对分组矩阵偏斜和权重流量)，拆开装得下多少专家、未驻留时等多久、搬运能遮住多少。
+
 ## Industry practice & engineering developments
 
 - **DeepSeek token transport.** [DeepEP V2.6](https://github.com/deepseek-ai/DeepEP/blob/091d508330867de3e77c00c2c1afda14bb6e1219/README.md) is CUDA/NCCL GIN; [DeepEP-Ascend 1.1](https://github.com/deepseek-ai/DeepEP-Ascend/blob/f5ea3045ba7f5c181b10f804f1eabd572db7b431/README.md) exposes a similar buffer API, not the same fabric or binaries. The Ascend release uses HCOMM/UBMEM/URMA and DeepJIT, with report measurements on **950DT, CANN 9.2.0, external Clos**, 16,384 tokens/rank capacity, H7168, top-6, FP8 dispatch/BF16 combine. Timings include issue and drain but exclude final epilogues. Its [GB/s counter](https://github.com/deepseek-ai/DeepEP-Ascend/blob/f5ea3045ba7f5c181b10f804f1eabd572db7b431/tests/ep/test_ep.py#L412-L430) counts logical received bytes **including local tokens**. In contrast, the [DeepGEMM-Ascend MegaMoE harness](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/tests/test_mega_moe.py#L295-L325) counts only remote FP8 pulls + BF16 pushes, excludes scales/metadata, and divides mean bytes per rank by the **slowest rank’s entire fused-kernel time**. Neither number is a link counter or decode latency; they are not interchangeable even at the same EP width.
