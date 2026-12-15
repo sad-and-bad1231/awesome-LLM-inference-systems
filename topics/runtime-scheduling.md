@@ -78,6 +78,10 @@ At [vLLM 5cff913](https://github.com/vllm-project/vllm/tree/5cff9138becafbcb3435
 
 [MRv2 目标分派](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/worker/v2/model_runner.py#L957-L977) 把 `includes_draft_vote=True` 交给 [DP 同步判定](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/utils.py#L1603-L1652)：DP>1、启用 EP 且草稿模型为 MoE 时，这次元数据归约还承担下一轮能否跳过草稿的投票，不能仅因当前批为空而跳过。对同一不均衡到达流，按 rank 对齐跳步投票、实际草稿步与 collective 序号；换 dense 草稿只移除这项约束，并不保证其他同步也消失。原故障未进入稳态，恢复完成率不能换算为吞吐增益。
 
+## 组织资源 · 公开 MOD
+
+[BidKV](https://workbench.sage.org.ai/#/group-mods/bidkv) 是 [选择被抢占请求](#资源紧张时暂停谁保留什么如何恢复) 的公开插件，不是 KV 压缩算法。对照宿主原生策略时核对压力实际触发、有效选择和回退。[BetterScale](https://workbench.sage.org.ai/#/group-mods/betterscale) 分开管理执行席位与驻留状态；历史服务、冻结组件和后续整模筛选应分开读。对照上游 [请求与 token 预算](#source-lab-follow-a-batch-not-just-the-token-budget)，独立改变在途执行容量与状态驻留，不用一个吞吐数代替两项归因。
+
 ## Industry practice & engineering developments
 
 **MiniMax M4 (Dec 2026; [technical report §§3.3.4–5, 6.4](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf)).** Fast MegaEngine handles sparse-concurrency latency; Forge forecasts tool returns and remaining trajectories, reserves role-specific virtual mappings, and changes P/D roles only when projected savings exceed switching cost. Weight resharding still matters; across policy weights prior KV is invalid. The closed-loop RL capacity case is disclosed evidence, not an open router or a general online-serving result. [Architecture map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04).
