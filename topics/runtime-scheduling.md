@@ -92,7 +92,7 @@ For two concrete production-code questions: [FastDeploy cache-aware routing](htt
 
 ### Execution graphs and host–device coordination
 
-Execution graphs reuse a launch/dependency graph as request count, query length, KV slots and sampling state change. They are not compiler IR or fused device kernels. Track coverage, padding, metadata movement, memory-pool lifetime, replay correctness, startup and exposed host gaps.
+Execution graphs reuse a launch/dependency graph as request count, query length, KV slots and sampling state change. They are not compiler IR or fused device kernels. Track coverage, padding, metadata movement, memory-pool lifetime, replay correctness, startup and exposed host gaps. The [Ascend verification example](decoding-acceleration.md#decode-图回放了究竟跑了几行) separates prompt progress, captured row count and actual output tokens.
 
 **同一个图，满批能跑，为什么请求陆续结束后才报错？** 沿 [SAGE ACLGraph 的动态元数据问题](https://workbench.sage.org.ai/#/topics/aclgraph?view=analysis&problem=p2)，看 [Ascend #22156](https://github.com/vllm-project/vllm-ascend/pull/22156) 的 A5 DFlash2 反例：5 个活请求占 6 个图槽，builder 为 Q 尾部补了一个虚拟请求。草稿端重写的 6 段 Q 已覆盖尾部，KV 长度却还剩 7 项。[FIA 修复](https://github.com/vllm-project/vllm-ascend/blob/2f41be5d8f579cab1cf6c1b09b1b1c55ccea8eb1/vllm_ascend/worker/v2/spec_decode/dflash/speculator.py#L274-L290)将 KV 长度与块表同时截到 **6 而非 5**。固定图档，让活请求数先降再升，逐步核对 Q 分段、KV 长度和块表行对应谁；不用这套约定的后端要另查。
 
