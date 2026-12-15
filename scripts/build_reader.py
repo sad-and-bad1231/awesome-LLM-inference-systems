@@ -54,7 +54,7 @@ def catalog():
         guide=render(platform.split('### 验证范围\n')[1], 'topics/README.md'),
     )
     names = dict((m[2], m[1]) for m in re.finditer(
-        r'^\| \[(.+?)\]\(([-a-z]+)\.md#问题速查\)', index, re.M))
+        r'^\| \[(.+?)\]\(([-a-z]+)\.md#固定平台实验\)', platform, re.M))
     for i, name in enumerate(TOPICS):
         path = f'topics/{name}.md'
         text = (ROOT / path).read_text()

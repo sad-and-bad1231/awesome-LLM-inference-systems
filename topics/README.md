@@ -71,20 +71,11 @@ The research inventory contains **1028 source-curated papers across 44 engineeri
 2. **执行证据**　分别预热两组，交错重复。先取无采集稳态窗口，再用同条件 trace 定位。保留实际算子、通信、调度和回退路径。若另一个分支随之改变，报告组合效应。
 3. **判断依据**　按同一批请求给出质量、失败与未完成数、延迟分布、吞吐、逐请求联合达标吞吐以及多轮波动。区分每请求成本与多装入请求后的容量收益。跨机时先核对钟差，重叠区间只计一次。
 
-## 按问题找论文
+## 阅读与对照入口
 
-从 **237 个小问题** 进入 1028 篇条目。上层保留 44 个方向和 154 个阅读组。每个问题先给一段同题辨析，再列 1–7 篇论文。**61 组重点对照**把容易混用的实验条件放在同一行，附上游入口与企业证据。要看完整证据，点论文简称回到小组，再看论文标题和证据栏的原始链接。
+<a name="按问题找论文"></a>
 
-| 专题与小问题索引 | 小问题 | 研究与落地 | 从一个具体问题开始 |
-|---|---:|---|---|
-| [算子与编译](kernels-compilers.md#问题速查) | 31 | [9 组对照](kernels-compilers.md#同题对照) | 短 query 为什么吃不满卡？ |
-| [KV 与上下文](kv-cache-memory.md#问题速查) | 44 | [7 组对照](kv-cache-memory.md#同题对照) | 主机命中值得保留吗？ |
-| [解码加速](decoding-acceleration.md#问题速查) | 26 | [8 组对照](decoding-acceleration.md#同题对照) | 训练改进能否落到目标引擎？ |
-| [量化与压缩](quantization-compression.md#问题速查) | 17 | [7 组对照](quantization-compression.md#同题对照) | W4/W3 是校准好还是装卡少？ |
-| [MoE 与稀疏执行](moe-sparse-execution.md#问题速查) | 26 | [6 组对照](moe-sparse-execution.md#同题对照) | 交换变快和通信被遮住有什么区别？ |
-| [运行时与调度](runtime-scheduling.md#问题速查) | 39 | [8 组对照](runtime-scheduling.md#同题对照) | 优先救首 token 还是避免中途停顿？ |
-| [分布式与分离式服务](distributed-serving.md#问题速查) | 31 | [8 组对照](distributed-serving.md#同题对照) | 长上下文能放下后，吞吐就会上升吗？ |
-| [评测与系统分析](benchmarking-analysis.md#问题速查) | 23 | [8 组对照](benchmarking-analysis.md#同题对照) | 相同 RPS 能复现缓存压力吗？ |
+论文的问题分类、代表工作和同题对照只在各专题内维护，从页首专题表进入。下方只保留跨专题的工程判读，不另建论文问题目录。
 
 ### 跨专题的六个判断
 
