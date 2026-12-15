@@ -45,6 +45,10 @@ Read the matching full manuscript: problem and related work, design, evaluation,
 
 For existing partial records, identify the source actually read and the specific question left open. An abstract, talk, artifact or five-label layout is not a full-text check. Keep historical admission, manuscript access and independent reproduction separate. A later full text replaces the partial card in place.
 
+## Reuse public SAGE topic analysis
+
+Start from the relevant [SAGE topic](https://workbench.sage.org.ai/#/topics) before searching more broadly. Look for a sharper failure mode, a counterexample, or an experiment that separates competing explanations. Recheck the decisive claim against the original paper, pinned implementation, or first-party report. Then replace the affected comparison or explanation in its existing home; link the public SAGE analysis for the reasoning and the primary source for the fact. Do not duplicate whole surveys or import internal material. If sources disagree, record the version or workload boundary rather than averaging the claims.
+
 ## Engineering sources and performance claims
 
 For a feature claim, link the official documentation and the implementation at a tag or commit. Identify the entry point, selection condition and fallback that determine whether it runs. Separate a proposed PR, merged main, released backend and the installed stack; a GPU implementation is not evidence for an Ascend code path. Note device generation and required software when they change the conclusion.

@@ -58,6 +58,34 @@ Systems analysis connects workload, hardware, execution traces and observable la
 3. **P/D 拆分时，先问 TTFT 从哪台机器起算。** SGLang 的 prefill-first 路由可以转发 P 的接收时间；D 启用 header overrides 并收到 `x-override-pd-prefill-received-ts` 时，才把此前经过的时间加到 [TTFT 直方图](https://github.com/sgl-project/sglang/blob/a96652ab64d2b52c6f403a7add2e5d63c7a70570/python/sglang/srt/managers/tokenizer_manager.py#L4479-L4489)。[缺 header，或 P 的时钟超前](https://github.com/sgl-project/sglang/blob/a96652ab64d2b52c6f403a7add2e5d63c7a70570/test/registered/unit/managers/test_tokenizer_manager_rid_cleanup.py#L964-L1005)时不加；对齐主机时钟，仍单独量客户端首个可见 token。该改动不改 D 的本地端到端直方图，所以同一请求的 D 侧 TTFT 可以大于本地 E2E，不代表引擎变慢。
 4. **固定平台先测性能，再定位等待。** [Ascend worker.profile](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/worker.py#L1360-L1388)在未启用 profiler 时拒绝采集，首次启动创建带 rank 后缀的 TorchNPU profiler，重启沿用首次名称。[本版封装](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/profiler/torch_npu_profiler.py#L36-L76)同时采集 CPU、NPU，且与 `msmonitor_use_daemon` 互斥。仅主机采集需另行配置工具。不同采集轮次另保留时间窗和运行编号。固定输入、图档位、拓扑和缓存状态，先报无采集结果，再对齐 host 提交、设备执行和 collective 的关键路径。服务端排队与客户端等待分开，跨 rank 的耗时不能简单相加。
 
+### 从真实负载挑对照：先分观测单位，再看相关性
+
+[SAGE 负载分析](https://workbench.sage.org.ai/workloads/index.html) 的公开结果是**预计算摘要**，不是保证可回放的原始请求轨迹。[采集目录](https://github.com/intellistream/auto-research-report-website/blob/716d5039424c51bd55089cf286a1eb0e82140585/public/workload-data/catalog.json)把工作负载分类与已有采集分开；同属某一类，不代表配置匹配或已有实测。模型调用开始时间也不一定是用户到达时间。选 benchmark 前，把以下三类单位分别落表：
+
+| 观测单位 | 配对依据 | 拒绝哪种捷径 |
+|---|---|---|
+| 会话／任务 | 会话 ID、轮次依赖、工具等待、任务结果 | 把重试、探针或内部模型调用当作独立任务；只保留请求长度的边际分布。 |
+| 外部请求／模型调用 | 可核验的逻辑请求 ID 与 attempt；同一指标的端点、单位、时钟和结束原因 | 用时间接近或字段同名做 join；把失败、截断和缺测混成 0，或跨时钟直接相减。 |
+| Scheduler step／worker rank／profile window | trace 范围、批及 step ID、rank 与时钟对齐；记录请求覆盖和缺测原因 | 同一步服务多个请求，把整个 step 的时间重复计成每条请求的独占成本；把 rank 或 step 数当独立样本数。 |
+
+**相关性排查，不是机制证明。** [FrontierScience TP2 公开摘要](https://workbench.sage.org.ai/workloads/index.html?capture=c4c2ffe74c440d19f782)把同一批的 160 条请求配对后，`decode_ns` 对 `ttft_ns` 的 Spearman ρ 约 −0.934；这不是“优化首字会让 Decode 变慢”的证据。[SWE-bench Pro 公开摘要](https://workbench.sage.org.ai/workloads/index.html?capture=a36947b06a3b47a92bb6)里 4,858 条请求的 client wall 与 server HTTP duration ρ 约 0.978，发布数据将其标为定义相关，不是独立的因果发现。前者先按源运行、负载、并发和输出规则重新分层；后者先校对端点与重试／等待，而不是优化相关系数。记录有效配对数／总数，以及独立运行或任务数：[页面会区分共测、执行配对与公式核验](https://github.com/intellistream/auto-research-report-website/blob/716d5039424c51bd55089cf286a1eb0e82140585/workloads/observatory.js#L647-L689)。
+
+**让 benchmark 能否定你的解释。** 从同一批任务取得短／长上下文、冷／暖前缀、工具阻塞／立即可运行的分层；固定 tokenizer、质量、输出上限、到达或依赖规则，基线与新机制复用这些任务 ID。用请求分布和达标交集检查典型流量，再单列一种可复现的压力场景；如果只有带 profiler 的子集足够定位，只将归因写到该子集。禁止用两个不同数据集的摘要拼作 A/B。
+
+### 先分清变慢的三种原因，再开 profiler
+
+[SAGE 推理优化定位 · 问题三、四、七](https://workbench.sage.org.ai/#/topics/inference-diagnosis?view=analysis) 的关键是**不同假设用不同对照**：
+
+| 现象 | 对照与判据 |
+|---|---|
+| 工作量变了 | 先按执行阶段、真实 token／图档形状、上下文与 batch 匹配；同 RPS 不能控制每步工作量。若匹配后差异消失，先解释工作量，不归为算子回归。 |
+| 相似工作量里偶发慢步 | [StriaTrace §5.4.1、Fig. 7](https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=8) 用按 token 数条件化的历史 P99 筛异常；在论文 P/D 设定中，P 用批内 prompt 长度和，D 用 batch size。它是经验异常边界，不是设备性能上限。用同类正常步与异常步对齐关键依赖；通信 span 变长时先区分晚到等同步和到齐后通信确实慢。 |
+| 同样的活一直做得慢 | 冻结上一版或一组可行配置，重放同一负载；滚动基线可能把持续退化学成正常。StriaTrace [§7、附录 C.2](https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=19) 的跨版本案例查出了 H20 上 FlashAttention tile 从 `(64,128,128)` 落到 `(128,128,128)`。无告警不等于没回归，也不等于没有优化空间。 |
+
+**局部变快之后，复测服务而不是相加 span。** [vLLM #63096](https://github.com/vllm-project/vllm/pull/63096) 在 MI355X、`k=3` 把单独计时的草稿循环缩短 16%–19%，但服务吞吐在并发 1/8/32 只变动 +0.1%/+0.2%/−0.6%，作者未宣称净吞吐收益。性能轮不挂重采集；另取同形状的诊断轮，检查少掉的时间原本是否挡在请求关键路径上。
+
+**相同的用户延迟，可能需要完全不同的修复。** [SAGE SLO 单请求回放](https://workbench.sage.org.ai/#/topics/slo-inference-execution) 的教学设定中，四 token 在 80/100/120/140 ms 到达。第二个 Decode 步加 30 ms，无论是混入 Prefill 还是等慢 rank，TTFT 仍为 80 ms，TPOT 都从 20 变 30 ms，最大 ITL 都从 20 变 50 ms。不要用客户端曲线替代根因：先看这个 step 的真实 prefill/decode 行，再看各 rank 进入同步点的时间与到齐后的通信。对比实验一次改变一个因素，保留另外一个作为负对照。该算例按逐 token 返回，不是实机数据，也不是适用于投机合包的 ITL 定义。
+
 ### 请求都达标了吗？先还原联合分布，再选择分母
 
 **两个 p99 都合格，不等于 99% 的请求同时合格。** 设 1,000 个成功请求，TTFT 和 TPOT 各有 9 个超限，其余都明显低于各自阈值。两项边际分布完全不变：超限 ID 重合时 991 个同时达标，完全错开时只有 982 个。vLLM [逐请求做交集](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/benchmarks/serve.py#L657-L716)，再除以[整次时长](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/benchmarks/serve.py#L805-L813)得到达标请求每秒。按同一 ID 表另列失败、取消、未发送；没有每请求配对记录，就不能用两张直方图恢复这个交集。
@@ -69,6 +97,10 @@ Systems analysis connects workload, hardware, execution traces and observable la
 | 完整覆盖且校验相等 | [普通 attention 块的算法](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/distributed/kv_transfer/kv_checksum/checksum.py#L5-L51)按请求中的绝对 token 位置、片内位置与全局层/头给 8 字节片段加奇数权，模 2⁶⁴ 求和。能检出单片变化，但多片可以抵消。[#74148 的反例](https://github.com/vllm-project/vllm/pull/74148)：首层首头两个 token 各两片，量值 (1,0)、(0,1)，交换前后分别为 1+7 和 3+5，都等于 8。 |
 | 覆盖不齐或校验不符 | [P 块长 32、D 块长 16、本地命中 16](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/tests/v1/kv_connector/unit/test_kv_checksum_scheduler.py#L650-L674)时，D 只拉到 P 首块的后半，无法拿整块和单独半块比较。它是未验证，不是已证实损坏；[两者均可触发失败策略](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/tests/v1/kv_connector/unit/test_kv_checksum_scheduler.py#L706-L754)，需分开统计失败与本地重算。 |
 | 两端都跳过某组 | [组覆盖单测](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/tests/v1/kv_connector/unit/test_kv_checksum_scheduler.py#L797-L816)中双方都跳过的组不参与判定，只有单端跳过则不能通过该组比较。逐组列出已核验范围，对未覆盖的状态另做抽样字节或确定性输出对照；别把没报 mismatch 计作全组通过。 |
+
+## 组织资源 · 公开 MOD
+
+[TraceLoom](https://workbench.sage.org.ai/#/group-mods/traceloom) 用 scheduler step 对齐请求、worker 和 profiler 事件；这是组织侧的诊断参照，不把已有对齐数当作完整观测覆盖。配合上方 [SAGE 负载观测单位](#从真实负载挑对照先分观测单位再看相关性)，拿无采集性能轮与单独诊断轮对比，并报告配对覆盖、未关联记录和时钟域。
 
 ## Industry practice & engineering developments
 

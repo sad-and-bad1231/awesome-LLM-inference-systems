@@ -67,6 +67,14 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 
 **控制面优化不等于链路提速。** [AscendStore scheduler lookup](#kv-transfer--communication-28) 将地址准备前置；下文只用同为 DRAM 命中的两组恢复前缀试验比较。
 
+### 切完上下文，每个 rank 真有两段 query 可算吗？
+
+[SAGE 分布式并行 · P4](https://workbench.sage.org.ai/#/topics/distributed-parallel-optimization?view=analysis&problem=p4&card=pr-ascend-22983) 的反例要用**本步新调度的 query 长度**来算。以 MRv2、PCP=8、DCP>1 的单条 prefill 为例，只看一个 PCP 组。[固定 Ascend](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v2/pcp_manager.py#L155-L176) 在[不分摊 decode 的路径](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/context_parallel/common_cp.py#L14-L27)沿用 [Core 的切分规则](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/worker/gpu/pcp_manager.py#L222-L282)。225 个 token 按宽度 15 切 16 段，末段为空，于是退回每个 PCP rank 复制 225 行。只多来一个 token，末段有了 1 行，就能切成一个 rank 16 行、其余七个各 30 行。
+
+[Ascend #22983 的切分实现](https://github.com/vllm-project/vllm-ascend/blob/eccac8454d244e870029ee348674ca4491769aff/vllm_ascend/worker/v2/pcp_manager.py#L280-L326)保留每个 rank 15 行头段，把余下 105 行分到八个尾段，225 变成七个 rank 各 28 行、一个 29 行；226 原本就没有空段，仍是 16 和 30。**修的是空尾触发整段复制，不是所有尾部不均。** 对照两版先核各 rank 的 query 区间，再看 padding、等待和步时；切分器输出的总行数之比不是实测加速比。
+
+**没有本地 query，也未必能跳过整个 forward。** [另一处回归测试](https://github.com/vllm-project/vllm-ascend/blob/b2c00a8284640713e585068fe975a43a97b26704/tests/ut/attention/test_attention_v1.py#L1089-L1116)给一个 rank 留 1 行输入、0 个有效 token：仍调用一次 PCP 写缓存路径，[进入 attention 后](https://github.com/vllm-project/vllm-ascend/blob/b2c00a8284640713e585068fe975a43a97b26704/vllm_ascend/attention/attention_v1.py#L1341-L1354)才清零返回，不调用 eager FIA。排查空卡时先分开看本地有效行、物理输入行和仍须参与的 KV 操作。
+
 ### 同叫 Mooncake，谁发起、少传哪一块、什么时候能释放？
 
 **先在两端记录 connector 的完整类名和版本。** 下列是三套独立上游实现。复用同一个传输库不代表控制协议相通，更不代表 P、D 可以任意混搭。
@@ -78,6 +86,10 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 | P 的某一级已经写完 KV，为什么还等结果？ | SGLang [PP early send](https://github.com/sgl-project/sglang/blob/68aa558e6e57f93a3cc73d1332d3cee48f73d28f/python/sglang/srt/managers/scheduler_pp_mixin.py#L339-L405)允许符合条件的 MLA 非末级在本级 forward 完成后提前发末块，不等结果沿流水线返回；若对端不拉末级、还要本级提供辅助信息，就保留原路径。该开关还要求 Mooncake、统一 radix cache 等，排除 NPU、混合 MLA、KV 校验及 EAGLE。 | [#53821](https://github.com/sgl-project/sglang/pull/53821) 的 DeepSeek-V2-Lite-Chat，双节点 GB300，P PP4、D TP1、并发 8、6k–12k 入/16–32 出：交替三轮的平均输入吞吐 19,253→20,824 tok/s，TTFT p50 的均值 3565→3338 ms。作者没有单独测持页时间；验证 A/B 时另记各级 forward 结束、最后一块发出、D 可消费三个时间点。 |
 
 **失败路径也会拖慢健康请求。** SGLang [#56602](https://github.com/sgl-project/sglang/pull/56602) 区分“清空待发送队列”和“后台线程已放下取出的 chunk”。[P 端释放前的等待](https://github.com/sgl-project/sglang/blob/68aa558e6e57f93a3cc73d1332d3cee48f73d28f/python/sglang/srt/disaggregation/prefill.py#L944-L984)占用调度线程，同一轮共享[默认 5 秒](https://github.com/sgl-project/sglang/blob/68aa558e6e57f93a3cc73d1332d3cee48f73d28f/python/sglang/srt/environ.py#L901-L909)预算；超时会告警并继续释放，不保证所有在途读都结束。固定有效请求和到达时间，只改变取消发生在取出前还是取出后，同时看 `drained/timeout`、健康请求排队和占页时长，才能区分调度被阻塞与带宽不足。
+
+## 组织资源 · 公开 MOD
+
+[Prefix Router](https://workbench.sage.org.ai/#/group-mods/prefix-router-migration) 决定续轮去哪一个副本；[PegaFlow 连接器](https://workbench.sage.org.ai/#/group-mods/pegaflow-vllm-connectors)决定外部 KV 如何送入宿主，不负责外部服务的扩容与恢复；[BetterScale](https://workbench.sage.org.ai/#/group-mods/betterscale) 优化的是多卡执行与状态调度。用上方 [P/D 请求路径](#follow-a-request-through-pd-route-reserve-transfer-admit) 分开测选路、容量与数据就绪。另见 [Prefill Microflow](https://workbench.sage.org.ai/#/group-mods/prefill-microflow)：组件降时不等于整模可用，公开记录仍有生成序列差异，先查跨段状态正确性。
 
 ## Industry practice & engineering developments
 
@@ -108,6 +120,14 @@ Use [DeepSeek’s Ascend stack](../organizations/DeepSeek.md#ascend-full-stack-r
 | Stage sizing and routing | [DeepSeek 生产路由](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md#L133-L161)：P 先按完整上下文分四档，组内按剩余时间额度分配，用已计算前缀与待算 query 长度拟合代价，DP 内取时间预算的 MIN；D 同时平衡运行请求数与总 KV 长度。即使两边各有八条请求，更长的历史也会改变每步 attention 成本。比较路由时固定到达、长度与前缀缓存状态。 |
 | Fleet lifecycle | [计划缩容与无预警掉卡](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md#L247-L265)是两条路径：收到终止通知后留 1 分钟给 decode 请求自然结束，再把残余请求及 KV 一次性交给其他引擎；大 EP 域任一卡故障则可能令整个实例不可用，重启时按健康卡数重新确定 EP 度。扩缩容（P 的非缓存 token、D 的运行请求数）不等于正常路由的双负载指标；不要拿有通知的迁移代替硬故障恢复实验。 |
 | Cache/routing | [KV case](kv-cache-memory.md#deepseek-production-kv-state-and-storage) shows how shared storage changes placement constraints. |
+
+### 多轮请求跑得更快，是放行时机变了，还是选对了副本？
+
+[SAGE 控制面](https://workbench.sage.org.ai/#/topics/distributed-inference-control-plane?view=scheduling)把“何时恢复”和“去哪里恢复”拆成两个实验。[35B C48 三臂回放](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/controller-35b-c48-budget-20261126)只有一个 Qwen3.5-35B-A3B BF16、TP2 热实例，物理 KV 容量仍是 913 × 2048，收紧的是调度预算（160 × 2048）。48 个 program 各跑三轮，续轮固定用直连组历史，每臂输出 36,046 tokens。直连、默认限流、收紧预算各跑一次，整批分别用 1514.55、1492.48、713.45 秒，实算 prefill 为 585 万、562 万、236 万 tokens。这里没有第二个副本可选。
+
+**同一报告里的 4.42× 不是整批加速。** 另一个 16 轮负载各自续接本臂输出，前 600 秒引擎成功步数从 50 到 221，但收紧预算后只有 18/48 个 program 完成首轮。要判定是否值得，除了固定历史的整批时间，还要报首轮覆盖率与未获服务者的等待。
+
+[双实例对照](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/controller-35b-two-devbox-20261125)反过来有两套 TP2，却没触发业务暂停或恢复，两臂前缀命中增量也都是零；单次 654.91 对 678.96 秒不能判定缓存亲和选路的价值。要测选路，就让 A 持有前缀、B 保持冷缓存，只逐档增加 A 的在跑 decode 流数；把相同续轮分别送往两边，核对实际复用量、工具返回到首 token 的时间及原有流的 P99 间隔，找出排队何时抵消少算的 prefill。
 
 ## A single-host experiment that separates bandwidth from capacity
 
@@ -352,7 +372,12 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 多轮请求该跟随原状态还是搬迁？
 
-**同题辨析** · AMPD 区分首次和增量提示，PPD 查表决定留在 D 的轮次，ConServe 倾向保留会话。BRACE 的接收者前文已变，先核对哪些状态还能原样复用，再算搬迁代价。
+**同题辨析** · 先问**到哪个时点还能改派，接手方开工前必须拿到什么**。AMPD、PPD 选择整轮增量 Prefill 的位置，ConServe 倾向让后续轮留在 D；BRACE 改的是不同前文间的状态复用，不是同一会话的无损接管。
+
+[SAGE P/D 分离 · 多轮轮中交接](https://workbench.sage.org.ai/#/topics/pd-disaggregation?view=analysis&problem=multiturn-handoff) 把这几件事进一步拆开：
+
+- **派发时切同一轮的工作，不等于执行中改派。** [FluidPD §4.3.1](https://arxiv.org/html/2610.06917v2#S4.SS3.SSS1) 在队列里选 token 切点，D 用已传到的前缀 KV 计算后缀；D 端后续改变 chunk 大小，不等于能迁移已开始的 Prefill。[DepthPivot §§3.3–3.5](https://arxiv.org/html/2612.07221v1#S3.SS3) 派发时固定层切点；D 收到边界 hidden states 后即可跑后半层，P 的前半层 KV 可与之重叠传输，但进入全层逐 token Decode 前必须齐备。前者的依赖是历史 KV → 后缀注意力；后者是边界激活 → 后半层，前半层 KV 在 Decode 前汇合。
+- **前半轮已经落在 D₀，能不能让 D₁ 真正接手？** [FlowPrefill §4](https://arxiv.org/html/2602.16603v1#S4) 研究中途抢占，但暂停的 Prefill 在原 P 上恢复；它不能证明跨 D₀→D₁ 迁移已计算的增量 Prefill 有收益。用同一到达轨迹、同样 1P+2D 配额，给轮首固定、轮中改派（理想无交接成本）与轮中改派（真实交接）三组比较；同时量缺失 KV 字节、接手方首次可运行时间、已有流尾部 ITL 与联合 SLO goodput。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|

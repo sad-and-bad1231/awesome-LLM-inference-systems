@@ -75,12 +75,20 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 
 ### 少做一次准备，还是换了一个算子？
 
+**删掉清零调用，为什么仍要清零？** [SAGE 算子剖析](https://workbench.sage.org.ai/#/topics/operator-optimization?view=analysis&problem=output-initialization)以 [Ascend #24990](https://github.com/vllm-project/vllm-ascend/pull/24990) 为例：A5 融合算子会重写有效行的 `yScale`，但上一步有效的行这一步可能变成 padding。[ZeroPaddingScale](https://github.com/vllm-project/vllm-ascend/blob/32e10b4f14a44892af7c07da7ab5029811ff0092/csrc/gmm/gmm_swiglu_oai_mx_quant/op_kernel/arch35/gmm_swiglu_oai_mx_quant_tensor_api_kernel.h#L36-L103) 每次回放都按当前 `groupList` 找边界，只把尾行的 E8M0 字节写成 `0x00`。让同一输出缓冲区依次经历「有效→全 padding→有效」，分别验尾行字节和有效行结果。八卡 MiniMax M3.1 Flash 的吞吐增益来自早期原型，不能当作合入版实测。
+
+**两个 GEMM 之间省了什么？** [Ascend #24799](https://github.com/vllm-project/vllm-ascend/pull/24799) 的 MiniMax M3.1 并没把 gate/up GEMM 并进激活核。[模型调用链](https://github.com/vllm-project/vllm-ascend/blob/cdc9b19f5b057c43e3afa5e1ad8d96b0117ef1f9/vllm_ascend/models/minimax_m3/minimax_m3.py#L761-L792)保留两次矩阵乘，在满足 MXFP8 条件时[把激活与动态量化合并](https://github.com/vllm-project/vllm-ascend/blob/cdc9b19f5b057c43e3afa5e1ad8d96b0117ef1f9/vllm_ascend/models/minimax_m3/minimax_m3.py#L705-L722)。作者八卡 950DT、dummy 权重、共享专家 `8×6144` 的 31.425→5.276 µs 是**两次矩阵乘之间各核耗时之和的中位数**，不含两次 GEMM，也不代表路由专家或整个服务。
+
 **同一形状，切片偏移为什么会卡住 prefill？** [vLLM #72578](https://github.com/vllm-project/vllm/pull/72578) 中 DeepSeek-V4 的 `CombineTopkSwaIndicesKernel` 按标量读写，分块却改变了长度数组的首地址对齐。旧预热只覆盖三组对齐组合。[新核](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/models/deepseek_v4/common/ops/cache_utils.py#L808-L843) 不再按这些指针特化，[编译键](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/models/deepseek_v4/common/ops/cache_utils.py#L928-L980) 仍区分压缩率、TopK、滑窗和图像宽度。先固定这些量只改切片偏移，再用变化的图像宽度作对照，分别数冷启动后编译次数和稳态核时间。作者同机 8×H100 TP8、DeepSeek-V4-Flash-0731，清缓存启动后在分块流量下该核运行期编译 48→0，原每次停顿 70–122 ms，SASS 未变；GB200 TP4 上旧版本同一触发方式已经为零。
 
 **同一 forward，稀疏层选择不同 token，哪些工作还能共享？** [Ascend #25398](https://github.com/vllm-project/vllm-ascend/pull/25398) 的 [`sparse_mla`](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/attention/sfa_v1.py#L186-L259) 仍逐层排序和传入各自的索引，只缓存分核计划、有效长度与 query 边界。前提是各层 query 布局、序列长度和每行有效选中数相同。签名只核对 HIF8 标志、query 形状和索引宽度，不比较索引内容。移植到自适应 TopK 时，先构造宽度不变、有效数变化的两层，对照逐层构建的长度和输出。
 
 - 作者 A5 950DT TP4、GLM-5.3-Flash W4A4C8、HIF8 KV、MTP3、并发 8 的 rank 0 百步 trace：每步 11 个验证层加 3 次单层草稿，metadata 调用从 14 次减至 **4 次而非 1 次**。三个草稿 forward 各建一次，验证共享一次。AI_CPU 时间 1,495→601 µs，包含排队；Sort 与 attention 调用数不变。
 - [Qwen3.8-Flash-Next 的 GBSA #24538](https://github.com/vllm-project/vllm-ascend/pull/24538) 则改变了索引顺序。[准备核](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/triton/qwen4_exp/gbsa_input_preparation.py#L57-L110) 先用保存的尾 token 决定有效可见长度，完整组计数不含算子隐式处理的残尾。举例：压缩比 4，当前可见 11 个 token，保存尾为 `[8,-1,-1]` 时有效长度是 9，尾全无效时是 8；都只有两个完整组，比较组数会漏掉残尾差异。[A3 子链对照](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/triton/docs/qwen4_exp_qsa_dispatch.md#L77-L85) 固定 128K 上下文和 512 个乱序组，排序使 1 行慢 4.20%，16 行快 20.06%。计时含准备、metadata、GBSA 和输出复制，不是单独 sort 或服务吞吐。
+
+## 组织资源 · 公开 MOD
+
+[OPset](https://workbench.sage.org.ai/#/group-mods/vllm-hust-opset) 正好连接上游 [清零、准备与融合](#少做一次准备还是换了一个算子)和组内实现：Persistent MatMul 去冗余清零与 Linear–SwiGLU 是不同开关，先确认 batch-invariant Graph/Triton 真的命中。完整范围看 [SAGE 算子专题](https://workbench.sage.org.ai/#/topics/operator-optimization)与[算子／运行时项目筛选](https://workbench.sage.org.ai/#/group-mods?category=%E7%AE%97%E5%AD%90%E4%B8%8E%E8%BF%90%E8%A1%8C%E6%97%B6%E4%BC%98%E5%8C%96)。RSInfer 是引擎演化与在线变更框架，不归入单算子项目；见 [RSI 前沿](../frontiers/README.md#autonomous-inference-optimization--rsi)。
 
 ## Industry practice & engineering developments
 
@@ -241,7 +249,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 共享前缀、树和私有后缀怎样分开算？
 
-**同题辨析** · Hydragen 和 PAT 聚合共享段查询，FastTree 还要遍历分支，TyphoonMLA 在共享和私有段用不同计算形式。共享率相同也要看分叉深度与后缀增长。
+**同题辨析** · Hydragen 和 PAT 合批计算共享段，FastTree 还要遍历分支，TyphoonMLA 区分共享段和私有段的计算形式。[vLLM #61126](https://github.com/vllm-project/vllm/pull/61126) 移除了默认关闭的 cascade attention 和调度器每步扫描公共前缀的开销，没移除前缀缓存。要看共享段少读了多少，固定前缀命中、活跃请求和后缀长度，比较相同 decode 步的 attention 核与 HBM 读字节；只看复用块数，无法区分一份 KV 被各请求分别读，还是多条 query 共用一次加载。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|

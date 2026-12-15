@@ -49,6 +49,8 @@ Runtime control spans four timescales: **one iteration** (which tokens enter a b
 
 **Evidence boundary.** Source and tests tell you which path exists and what it guards. They do not tell you what path a given capture used or what throughput it delivered. The vLLM main [sparse MLA/PCP graph change](https://github.com/vllm-project/vllm/commit/cc5391ef5811f1f7efe7629a073b7f995bc43739) is a concrete example: layer capability and DCP configuration affect an allowed combination; a backend name alone does not establish support.
 
+**设备步变快，为什么反而更值得加深队列？** [SAGE 在途深度案例](https://workbench.sage.org.ai/#/topics/pipeline-reordering?view=analysis&problem=host-device)对应的 [vLLM #64145](https://github.com/vllm-project/vllm/pull/64145) 的 MRv2 异步路径把[在途批上限](https://github.com/vllm-project/vllm/blob/949de0581ae886c12dfc9b10910f4123b60847d5/vllm/config/vllm.py#L647-L654)设为 `PP + depth − 1`，不是加大单批。作者双 GB300 托盘、TP8、DeepSeek-V4.1-Flash 单请求 DSpark 7，depth 2→6 时，特化路径为 885→1,359 tok/s，常规草稿路径仅 899→942。先看设备是否在等下一轮输入；设备步已经盖住主机往返时，排得更深也难再省时。[合入代码](https://github.com/vllm-project/vllm/blob/949de0581ae886c12dfc9b10910f4123b60847d5/vllm/v1/engine/core.py#L851-L864)还要等同一请求的在途结果返回再做延迟采样；[临近输出上限](https://github.com/vllm-project/vllm/blob/949de0581ae886c12dfc9b10910f4123b60847d5/vllm/v1/core/sched/scheduler.py#L541-L558)按全拒绝时仍会产出的 token 算，不能把草稿占位都当作输出。
+
 ### Source lab: follow a batch, not just the token budget
 
 At [vLLM 5cff913](https://github.com/vllm-project/vllm/tree/5cff9138becafbcb3435f7564c321d082dfc37bf), start with [EngineCore schedule / executor / output](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/engine/core.py#L715-L744) and compare [queued execution](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/engine/core.py#L777-L846). The scheduler scans [RUNNING first](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/core/sched/scheduler.py#L817-L925), which can include an in-progress chunked prefill; this is not a globally strict decode-first order. Token and input budgets are not sufficient if [KV allocation or a deferred free](https://github.com/vllm-project/vllm/blob/5cff9138becafbcb3435f7564c321d082dfc37bf/vllm/v1/core/sched/scheduler.py#L927-L958) blocks the step.
@@ -76,6 +78,10 @@ At [vLLM 5cff913](https://github.com/vllm-project/vllm/tree/5cff9138becafbcb3435
 
 [MRv2 目标分派](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/worker/v2/model_runner.py#L957-L977) 把 `includes_draft_vote=True` 交给 [DP 同步判定](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/utils.py#L1603-L1652)：DP>1、启用 EP 且草稿模型为 MoE 时，这次元数据归约还承担下一轮能否跳过草稿的投票，不能仅因当前批为空而跳过。对同一不均衡到达流，按 rank 对齐跳步投票、实际草稿步与 collective 序号；换 dense 草稿只移除这项约束，并不保证其他同步也消失。原故障未进入稳态，恢复完成率不能换算为吞吐增益。
 
+## 组织资源 · 公开 MOD
+
+[BidKV](https://workbench.sage.org.ai/#/group-mods/bidkv) 是 [选择被抢占请求](#资源紧张时暂停谁保留什么如何恢复) 的公开插件，不是 KV 压缩算法。对照宿主原生策略时核对压力实际触发、有效选择和回退。[BetterScale](https://workbench.sage.org.ai/#/group-mods/betterscale) 分开管理执行席位与驻留状态；历史服务、冻结组件和后续整模筛选应分开读。对照上游 [请求与 token 预算](#source-lab-follow-a-batch-not-just-the-token-budget)，独立改变在途执行容量与状态驻留，不用一个吞吐数代替两项归因。
+
 ## Industry practice & engineering developments
 
 **MiniMax M4 (Dec 2026; [technical report §§3.3.4–5, 6.4](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf)).** Fast MegaEngine handles sparse-concurrency latency; Forge forecasts tool returns and remaining trajectories, reserves role-specific virtual mappings, and changes P/D roles only when projected savings exceed switching cost. Weight resharding still matters; across policy weights prior KV is invalid. The closed-loop RL capacity case is disclosed evidence, not an open router or a general online-serving result. [Architecture map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04).
@@ -87,6 +93,10 @@ For two concrete production-code questions: [FastDeploy cache-aware routing](htt
 ### Execution graphs and host–device coordination
 
 Execution graphs reuse a launch/dependency graph as request count, query length, KV slots and sampling state change. They are not compiler IR or fused device kernels. Track coverage, padding, metadata movement, memory-pool lifetime, replay correctness, startup and exposed host gaps.
+
+**同一个图，满批能跑，为什么请求陆续结束后才报错？** 沿 [SAGE ACLGraph 的动态元数据问题](https://workbench.sage.org.ai/#/topics/aclgraph?view=analysis&problem=p2)，看 [Ascend #22156](https://github.com/vllm-project/vllm-ascend/pull/22156) 的 A5 DFlash2 反例：5 个活请求占 6 个图槽，builder 为 Q 尾部补了一个虚拟请求。草稿端重写的 6 段 Q 已覆盖尾部，KV 长度却还剩 7 项。[FIA 修复](https://github.com/vllm-project/vllm-ascend/blob/2f41be5d8f579cab1cf6c1b09b1b1c55ccea8eb1/vllm_ascend/worker/v2/spec_decode/dflash/speculator.py#L274-L290)将 KV 长度与块表同时截到 **6 而非 5**。固定图档，让活请求数先降再升，逐步核对 Q 分段、KV 长度和块表行对应谁；不用这套约定的后端要另查。
+
+**“等数据就绪”和“允许覆盖数据”是两条不同的依赖。** [SAGE 流水线剖析](https://workbench.sage.org.ai/#/topics/pipeline-reordering?view=analysis&problem=host-buffer) 给出两类不同生命周期：[ShardQ #66052](https://github.com/vllm-project/vllm/pull/66052) 中，CPU 已开始构造下一步，DMA 却还没读本步的 pinned 索引。只换 GPU 目标照样挂；[回归测试](https://github.com/vllm-project/vllm/blob/12eb1d4eec9288b21f5d6d0ac31ffe84f47d91da/tests/v1/attention/test_shardq.py#L172-L223)延迟拷贝，连续构造两步，再查第一步的索引和区间是否被改写。[DeepEP HT #60735](https://github.com/vllm-project/vllm/pull/60735) 则是另一端：通信完成后专家可以开始读，但读完前另一微批不能拿走同一块显存。`record_stream` 告诉分配器还有哪个流在用它，不能替代等待通信完成的事件。
 
 | Mechanism | First-party reading route | Trade-off |
 |---|---|---|
