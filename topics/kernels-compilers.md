@@ -86,6 +86,10 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 - 作者 A5 950DT TP4、GLM-5.3-Flash W4A4C8、HIF8 KV、MTP3、并发 8 的 rank 0 百步 trace：每步 11 个验证层加 3 次单层草稿，metadata 调用从 14 次减至 **4 次而非 1 次**。三个草稿 forward 各建一次，验证共享一次。AI_CPU 时间 1,495→601 µs，包含排队；Sort 与 attention 调用数不变。
 - [Qwen3.8-Flash-Next 的 GBSA #24538](https://github.com/vllm-project/vllm-ascend/pull/24538) 则改变了索引顺序。[准备核](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/triton/qwen4_exp/gbsa_input_preparation.py#L57-L110) 先用保存的尾 token 决定有效可见长度，完整组计数不含算子隐式处理的残尾。举例：压缩比 4，当前可见 11 个 token，保存尾为 `[8,-1,-1]` 时有效长度是 9，尾全无效时是 8；都只有两个完整组，比较组数会漏掉残尾差异。[A3 子链对照](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/triton/docs/qwen4_exp_qsa_dispatch.md#L77-L85) 固定 128K 上下文和 512 个乱序组，排序使 1 行慢 4.20%，16 行快 20.06%。计时含准备、metadata、GBSA 和输出复制，不是单独 sort 或服务吞吐。
 
+## 组织资源 · 公开 MOD
+
+[OPset](https://workbench.sage.org.ai/#/group-mods/vllm-hust-opset) 正好连接上游 [清零、准备与融合](#少做一次准备还是换了一个算子)和组内实现：Persistent MatMul 去冗余清零与 Linear–SwiGLU 是不同开关，先确认 batch-invariant Graph/Triton 真的命中。完整范围看 [SAGE 算子专题](https://workbench.sage.org.ai/#/topics/operator-optimization)与[算子／运行时项目筛选](https://workbench.sage.org.ai/#/group-mods?category=%E7%AE%97%E5%AD%90%E4%B8%8E%E8%BF%90%E8%A1%8C%E6%97%B6%E4%BC%98%E5%8C%96)。RSInfer 是引擎演化与在线变更框架，不归入单算子项目；见 [RSI 前沿](../frontiers/README.md#autonomous-inference-optimization--rsi)。
+
 ## Industry practice & engineering developments
 
 **MiniMax M4 (Dec 2026; first-party report, §§3.1, 3.3.1, 3.3.5).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): MSA2 decouples logical sparse blocks from matrix tiles; speculative online softmax with fallback, fused TP QK/O projections on domestic supernodes, and Fast MegaEngine's persistent producer/consumer chain with in-kernel collectives and early dependent launches. Study the data dependencies and resource mapping rather than assuming a CUDA-to-Ascend port.
