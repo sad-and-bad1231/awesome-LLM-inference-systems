@@ -98,6 +98,10 @@ Systems analysis connects workload, hardware, execution traces and observable la
 | 覆盖不齐或校验不符 | [P 块长 32、D 块长 16、本地命中 16](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/tests/v1/kv_connector/unit/test_kv_checksum_scheduler.py#L650-L674)时，D 只拉到 P 首块的后半，无法拿整块和单独半块比较。它是未验证，不是已证实损坏；[两者均可触发失败策略](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/tests/v1/kv_connector/unit/test_kv_checksum_scheduler.py#L706-L754)，需分开统计失败与本地重算。 |
 | 两端都跳过某组 | [组覆盖单测](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/tests/v1/kv_connector/unit/test_kv_checksum_scheduler.py#L797-L816)中双方都跳过的组不参与判定，只有单端跳过则不能通过该组比较。逐组列出已核验范围，对未覆盖的状态另做抽样字节或确定性输出对照；别把没报 mismatch 计作全组通过。 |
 
+## 组织资源 · 公开 MOD
+
+[TraceLoom](https://workbench.sage.org.ai/#/group-mods/traceloom) 用 scheduler step 对齐请求、worker 和 profiler 事件；这是组织侧的诊断参照，不把已有对齐数当作完整观测覆盖。配合上方 [SAGE 负载观测单位](#从真实负载挑对照先分观测单位再看相关性)，拿无采集性能轮与单独诊断轮对比，并报告配对覆盖、未关联记录和时钟域。
+
 ## Industry practice & engineering developments
 
 **MiniMax M4 (Dec 2026; first-party report, §§3.1, 3.2.4, 3.3.4).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): ABBA interleaving and measured frequency expose cross-operator power coupling; MGraph uses all-rank dependency critical paths and what-if replay. Figure 1 compares different models/hardware at matched user speed; Figure 6 excludes indexer/TopK; Figure 12 is analytical, not measured.
