@@ -34,6 +34,12 @@ The research inventory contains **1028 source-curated papers across 44 engineeri
 | [Benchmark 与系统分析](benchmarking-analysis.md) | [推理优化定位](https://workbench.sage.org.ai/#/topics/inference-diagnosis)、[SLO 请求回放](https://workbench.sage.org.ai/#/topics/slo-inference-execution)、[负载分析](https://workbench.sage.org.ai/workloads/index.html) |
 | [前沿](../frontiers/README.md) | [推理引擎自进化](https://workbench.sage.org.ai/#/topics/rsi) |
 
+### 三层怎么对照
+
+1. **上游资源**解释特定版本怎样执行：官方文档、源码、调用与回退。一个 PR 合并不代表固定实验平台已装上。
+2. **组织资源**看 [SAGE 组内 MOD](https://workbench.sage.org.ai/#/group-mods) 的公开项目卡、兼容条件与实验边界；每个专题只保留和本题有关的入口。看 [孵化中的登记项目](https://workbench.sage.org.ai/#/group-mods?registryStatus=incubating) 时，区分“孵化中”、已登记但待验证、外部系统和已实现；不从入口数量推断组内实际项目数，不复制仅内部可见材料。
+3. **研究问题**用对应专题的「同题对照／问题速查」检验机制与证据；没有同负载消融时保留为假设，不把 MOD 的局部或历史结果当上游基线。
+
 ## 固定实验平台
 
 **[vLLM `v0.32.0`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) + [vLLM-Ascend `v0.32.0rc1`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef)**。八个专题的本地实验均以这组版本为平台。插件为发布候选版。两组使用同一套软件，只改变一个可识别的机制或配置。论文数字保留作者原环境，企业披露与各自的主线快照用于解释实现，不替代固定平台结果。
