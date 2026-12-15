@@ -58,6 +58,18 @@ Systems analysis connects workload, hardware, execution traces and observable la
 3. **P/D 拆分时，先问 TTFT 从哪台机器起算。** SGLang 的 prefill-first 路由可以转发 P 的接收时间；D 启用 header overrides 并收到 `x-override-pd-prefill-received-ts` 时，才把此前经过的时间加到 [TTFT 直方图](https://github.com/sgl-project/sglang/blob/a96652ab64d2b52c6f403a7add2e5d63c7a70570/python/sglang/srt/managers/tokenizer_manager.py#L4479-L4489)。[缺 header，或 P 的时钟超前](https://github.com/sgl-project/sglang/blob/a96652ab64d2b52c6f403a7add2e5d63c7a70570/test/registered/unit/managers/test_tokenizer_manager_rid_cleanup.py#L964-L1005)时不加；对齐主机时钟，仍单独量客户端首个可见 token。该改动不改 D 的本地端到端直方图，所以同一请求的 D 侧 TTFT 可以大于本地 E2E，不代表引擎变慢。
 4. **固定平台先测性能，再定位等待。** [Ascend worker.profile](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/worker.py#L1360-L1388)在未启用 profiler 时拒绝采集，首次启动创建带 rank 后缀的 TorchNPU profiler，重启沿用首次名称。[本版封装](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/profiler/torch_npu_profiler.py#L36-L76)同时采集 CPU、NPU，且与 `msmonitor_use_daemon` 互斥。仅主机采集需另行配置工具。不同采集轮次另保留时间窗和运行编号。固定输入、图档位、拓扑和缓存状态，先报无采集结果，再对齐 host 提交、设备执行和 collective 的关键路径。服务端排队与客户端等待分开，跨 rank 的耗时不能简单相加。
 
+### 先分清变慢的三种原因，再开 profiler
+
+[SAGE 推理优化定位 · 问题三、四、七](https://workbench.sage.org.ai/#/topics/inference-diagnosis?view=analysis) 的关键是**不同假设用不同对照**：
+
+| 现象 | 对照与判据 |
+|---|---|
+| 工作量变了 | 先按执行阶段、真实 token／图档形状、上下文与 batch 匹配；同 RPS 不能控制每步工作量。若匹配后差异消失，先解释工作量，不归为算子回归。 |
+| 相似工作量里偶发慢步 | [StriaTrace §5.4.1、Fig. 7](https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=8) 用按 token 数条件化的历史 P99 筛异常；在论文 P/D 设定中，P 用批内 prompt 长度和，D 用 batch size。它是经验异常边界，不是设备性能上限。用同类正常步与异常步对齐关键依赖；通信 span 变长时先区分晚到等同步和到齐后通信确实慢。 |
+| 同样的活一直做得慢 | 冻结上一版或一组可行配置，重放同一负载；滚动基线可能把持续退化学成正常。StriaTrace [§7、附录 C.2](https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=19) 的跨版本案例查出了 H20 上 FlashAttention tile 从 `(64,128,128)` 落到 `(128,128,128)`。无告警不等于没回归，也不等于没有优化空间。 |
+
+**局部变快之后，复测服务而不是相加 span。** [vLLM #63096](https://github.com/vllm-project/vllm/pull/63096) 在 MI355X、`k=3` 把单独计时的草稿循环缩短 16%–19%，但服务吞吐在并发 1/8/32 只变动 +0.1%/+0.2%/−0.6%，作者未宣称净吞吐收益。性能轮不挂重采集；另取同形状的诊断轮，检查少掉的时间原本是否挡在请求关键路径上。
+
 ### 请求都达标了吗？先还原联合分布，再选择分母
 
 **两个 p99 都合格，不等于 99% 的请求同时合格。** 设 1,000 个成功请求，TTFT 和 TPOT 各有 9 个超限，其余都明显低于各自阈值。两项边际分布完全不变：超限 ID 重合时 991 个同时达标，完全错开时只有 982 个。vLLM [逐请求做交集](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/benchmarks/serve.py#L657-L716)，再除以[整次时长](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/benchmarks/serve.py#L805-L813)得到达标请求每秒。按同一 ID 表另列失败、取消、未发送；没有每请求配对记录，就不能用两张直方图恢复这个交集。
