@@ -37,7 +37,7 @@ The research inventory contains **1028 source-curated papers across 44 engineeri
 ### 三层怎么对照
 
 1. **上游资源**解释特定版本怎样执行：官方文档、源码、调用与回退。一个 PR 合并不代表固定实验平台已装上。
-2. **组织资源**看 [SAGE 组内 MOD](https://workbench.sage.org.ai/#/group-mods) 的公开项目卡、兼容条件与实验边界；每个专题只保留和本题有关的入口。看 [孵化中的登记项目](https://workbench.sage.org.ai/#/group-mods?registryStatus=incubating) 时，区分“孵化中”、已登记但待验证、外部系统和已实现；不从入口数量推断组内实际项目数，不复制仅内部可见材料。
+2. **组织资源**分为已有公开成果和孵化课题。已有 MOD 看 [SAGE 组内 MOD](https://workbench.sage.org.ai/#/group-mods) 的项目卡、兼容条件与实验边界。孵化课题还包括 [IntelliStream](https://github.com/intellistream)、[vLLM-HUST](https://github.com/vLLM-HUST) 下尚未进入 MOD 目录的相关项目，以及已有原型或局部证据、但收益尚未像成熟 MOD 那样明确的研究。MOD 目录里的「孵化中」只是状态标签，不代表这整个范围。每个专题只链接与本题相关、已获准公开的材料，并注明还缺哪项验证。
 3. **研究问题**用对应专题的「同题对照／问题速查」检验机制与证据；没有同负载消融时保留为假设，不把 MOD 的局部或历史结果当上游基线。
 
 ## 固定实验平台
