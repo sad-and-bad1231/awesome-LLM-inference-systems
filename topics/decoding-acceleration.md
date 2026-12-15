@@ -72,6 +72,10 @@ For a matched experiment, fix target, precision, topology, graph mode, arrival t
 2. **真会读到吗？** [vLLM #64109](https://github.com/vllm-project/vllm/pull/64109) 中，DFlash/DSpark 普通滑窗草稿层由目标隐状态投影生成上下文 KV，只在请求末端之后做草稿注意力。请求长 `L`、窗口 `W`、命中长度 `h` 时，只需复用覆盖 `[L−W+1, h)` 的草稿块。[上游测试](https://github.com/vllm-project/vllm/blob/8c9e6f919ec6b921d61be9771187bf901bb3d19a/tests/v1/core/test_prefix_caching.py#L5285-L5351) 令 `L=44, W=8`，查找到 32 时不需要任何旧草稿块；查找到 40 只需覆盖位置 37–39。实际[分配尾部](https://github.com/vllm-project/vllm/blob/8c9e6f919ec6b921d61be9771187bf901bb3d19a/vllm/v1/core/single_type_kv_cache_manager.py#L1412-L1446)却要为在途草稿全拒预留回退空间，不能照抄命中窗口。
 3. **写完了吗？** [vLLM-Ascend #23540](https://github.com/vllm-project/vllm-ascend/pull/23540) 中，分块 prefill 把当步草稿数设成 0，DSpark 仍写 context KV。跳过 query attention 也跳过了触发末层 `write_finish` 的钩子。修复让普通池中的草稿层在 [speculator 前恢复、结束后保存](https://github.com/vllm-project/vllm-ascend/blob/a0f797cca115be9f94f579173d64e689726a90f1/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/pool_worker.py#L1740-L1763)，不接管独立 companion cache。作者在 16 张 A3、DeepSeek-V4-Flash-0731-w8a8、DSpark 配置 K=7、AscendStoreConnector 分层传输下，两组都完成 36/36 个请求，后续 `BatchAddLease/-3101` 错误却从 264 次降到 0。验收要让另一请求再读同一个键。
 
+## 组织资源 · 公开 MOD
+
+[DiffSpec MOD](https://workbench.sage.org.ai/#/group-mods/diffspec)：用目标 query 检索历史块，构造紧凑草稿 KV；当前公开 910B2 TP4 PIECEWISE 证据是专项功能回归，不继承 [SC26 论文](#怎样从目标验证或检索结果更新草稿历史)的 H100 加速或旧 NPU 性能。对照上游 [草稿 KV 路径](#草稿-kv命中一块究竟承诺了什么)，固定验证端，再查选块、拒绝后缀与全请求输出。
+
 ## Industry practice & engineering developments
 
 **MiniMax M4 (Dec 2026; first-party report, §§2.4.3, 6.4.2).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): five-layer DSpark replaces pretraining MTP, co-trains with a detached backbone; Rollout Anchor Replay selects actual rejection-induced drafting anchors to maintain acceptance under evolving RL policies. Fig. 27 measures EAL, not serving TPS.
