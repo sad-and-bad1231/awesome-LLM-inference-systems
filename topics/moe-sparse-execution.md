@@ -63,6 +63,8 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 ### 热点能否解释慢层？先做受控路由，再恢复真实分布
 
+**两卡都收到 64 份分配，真实路由也可能是 64∶0。** [SAGE 分布式并行 · P5](https://workbench.sage.org.ai/#/topics/distributed-parallel-optimization?view=analysis&problem=p5&card=pr-sglang-47574) 对应的 [SGLang 双 910C 微测原始计数](https://github.com/AkiYangDev/sglang/blob/b091064f791ab77afd47b9ffb2e8f49b58dd4c67/eplb-micro-20261031/deepep_counts.json)里，每卡预留 8 行、4 行有效，top-8。两种构造下 DeepEP 接收计数都是 64∶64；从发送端剔除 padding、按目的 rank 汇总，均衡组是 32∶32，偏斜组却是 64∶0。把有效行降到零，接收计数仍是 64∶64。[NPU DeepEP 的默认统计路径](https://github.com/sgl-project/sglang/blob/9f4ee2cc165b2072890fac5c90afa2a4550fefce/python/sglang/srt/eplb/expert_distribution.py#L413-L418)改用屏蔽后的 TopK ID，是为了让 EPLB 看清有效分配，不代表实际搬运也变少。此处图回放的是计数器，dispatch/combine 走 eager；诊断慢层还要对照物理接收量和最后完成的 rank。
+
 [Ascend #25777](https://github.com/vllm-project/vllm-ascend/pull/25777) 的 `enable_force_eplb` 在[普通 routed-expert 路径](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/fused_moe/routed_experts.py#L567-L583)替换的是 expert ID，不是重新训练路由，也不执行副本优化。[目标比值](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L256-L280)是同层同一步接收分配数的峰值除以全 EP 组均值，零负载 rank 也计入。目标大于 1 时要求固定线性放置，关闭 EPLB 和混合放置；每个 token 不能重复选择同一专家，故上界为 `EP × min(top_k, 每卡专家数) / top_k`。
 
 **同样 8 个 token、16 条分配，目标 1.5，实际可能是 2。** 对 EP4、16 个专家、top-2、各源独立构造且无 padding 的例子，[生成器](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/fused_moe/force_eplb.py#L122-L143)在每个源 rank 分别取 `round(本地行数 × 1.5 / 4)` 给 rank 0，再轮转余下的行。按这段整数运算可得到：
@@ -179,7 +181,7 @@ Use the [seven-question full-text format](../CURATION.md#seven-question-full-tex
 
 #### Readiness, overlapping communication and tile scheduling
 
-“重叠”有两种不同的等待：COMET/GC-MoE 在既定算子内让 GEMM tile 尽早消费已到数据；StreamEP 则改变运行时，使一个 rank 不用等其他 rank 的整批 token 齐到才前进。前者应看同一层的通信暴露时间与 GEMM 变慢多少，后者要看碎片批大小、收齐时间和请求 ITL，不能只比较平均链路带宽。
+[流水线重排](https://workbench.sage.org.ai/#/topics/pipeline-reordering?view=analysis&problem=distributed)要问“谁还得等谁”。COMET/GC-MoE 让 GEMM tile 先消费已到数据；[StreamEP §4.3–4.5](https://forceinjection.github.io/09_inference_system/sosp2026/papers/06_streamep-moe-decoding.pdf#page=7) 允许 token A 不等同批的 B，但 A 自己的 K 份专家结果必须到齐，才能进入下一段队列。沿同一 token 分开量首份到末份回传、收齐到被选中两段等待：前者长先查慢专家或链路，后者长再查碎片批次和调度。复现还要区分论文与[作者的吞吐脚本](https://github.com/USC-NSL/StreamEP-SOSP26/blob/63c2cca6c7350c947c2c0c5e6b8094db7f6f8c9c/experiment_utils/throughput-itl/README.md#L1-L13)：脚本是 4 节点 8 卡、18 层、占位权重，不能直接拿来复核下表 8 节点 16 卡的峰值。
 
 ##### 专家何时可以先算、回传何时真正完成？
 
