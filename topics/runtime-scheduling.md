@@ -88,6 +88,10 @@ For two concrete production-code questions: [FastDeploy cache-aware routing](htt
 
 Execution graphs reuse a launch/dependency graph as request count, query length, KV slots and sampling state change. They are not compiler IR or fused device kernels. Track coverage, padding, metadata movement, memory-pool lifetime, replay correctness, startup and exposed host gaps.
 
+**同一个图，满批能跑，为什么请求陆续结束后才报错？** 沿 [SAGE ACLGraph 的动态元数据问题](https://workbench.sage.org.ai/#/topics/aclgraph?view=analysis&problem=p2)，看 [Ascend #22156](https://github.com/vllm-project/vllm-ascend/pull/22156) 的 A5 DFlash2 反例：5 个活请求占 6 个图槽，builder 为 Q 尾部补了一个虚拟请求。草稿端重写的 6 段 Q 已覆盖尾部，KV 长度却还剩 7 项。[FIA 修复](https://github.com/vllm-project/vllm-ascend/blob/2f41be5d8f579cab1cf6c1b09b1b1c55ccea8eb1/vllm_ascend/worker/v2/spec_decode/dflash/speculator.py#L274-L290)将 KV 长度与块表同时截到 **6 而非 5**。固定图档，让活请求数先降再升，逐步核对 Q 分段、KV 长度和块表行对应谁；不用这套约定的后端要另查。
+
+**“等数据就绪”和“允许覆盖数据”是两条不同的依赖。** [SAGE 流水线剖析](https://workbench.sage.org.ai/#/topics/pipeline-reordering?view=analysis) 给出两类不同生命周期：[ShardQ #66052](https://github.com/vllm-project/vllm/pull/66052) 中，CPU 已开始构造下一步，DMA 却还没读本步的 pinned 索引。只换 GPU 目标照样挂；[回归测试](https://github.com/vllm-project/vllm/blob/12eb1d4eec9288b21f5d6d0ac31ffe84f47d91da/tests/v1/attention/test_shardq.py#L172-L223)延迟拷贝，连续构造两步，再查第一步的索引和区间是否被改写。[DeepEP HT #60735](https://github.com/vllm-project/vllm/pull/60735) 则是另一端：通信完成后专家可以开始读，但读完前另一微批不能拿走同一块显存。`record_stream` 告诉分配器还有哪个流在用它，不能替代等待通信完成的事件。
+
 | Mechanism | First-party reading route | Trade-off |
 |---|---|---|
 | Capture/replay and buckets | [vLLM-Ascend graph mode](https://docs.vllm.ai/projects/ascend/en/main/user_guide/feature_guide/graph_mode.html) · [DeepInfer main runner](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/worker/cuda_graph_runner.py) | Actual rows vs bucket padding, graph memory and fallback; replay does not fuse kernels. |
