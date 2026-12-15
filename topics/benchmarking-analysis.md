@@ -74,6 +74,8 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ### 先分清变慢的三种原因，再开 profiler
 
+[SAGE「推理优化定位」](https://workbench.sage.org.ai/#/topics/inference-diagnosis)在这里归入测量与归因：从负载和症状选观测点、区分竞争解释，再指出该回到哪个技术专题。它不是固定平台实验手册，部署命令、原始 trace 和真实 A/B 仍留在对应研究项目。
+
 [SAGE 推理优化定位 · 问题三、四、七](https://workbench.sage.org.ai/#/topics/inference-diagnosis?view=analysis) 的关键是**不同假设用不同对照**：
 
 | 现象 | 对照与判据 |

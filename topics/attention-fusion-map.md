@@ -61,33 +61,15 @@ Treat semantic approximation, arithmetic precision and physical execution as sep
 
 ## 3. Read existing papers by technical question
 
-These names point into existing canonical sections; they do not create new bibliography entries. The following two tables cover the 36 Attention & Sparse Kernels and 24 Fusion, Pipelines & Megakernels rows of the Nov 21 inventory, using each paper's existing mechanism description. Use these as problem-oriented reading routes; the complete paper descriptions and sources remain in the main Kernel topic.
+The [Kernel topic's problem index](kernels-compilers.md#问题速查) is the canonical paper classification. This map keeps execution boundaries and upstream paths, not a second inventory.
 
 ### Attention kernel reading paths
 
-| Question | Existing papers (36 total) |
-|---|---|
-| Exact attention dataflow, parallelism, reuse | FlashDecoding++, Hydragen, FastTree, LeanAttention, PAT, TyphoonMLA, PackInfer, FlashAttention-4, Reorienting the Vector Axis |
-| Concurrent prefill/decode | POD-Attention |
-| Sparse attention execution and routing | LightningMoBA (Accelerating Mixture of Block Attention), CompactAttention, FlashPrefill V2, FSA, BLASST, Accelerating Sparse Transformer Inference on GPU (STOF) |
-| Indexer/scoring/selection | AttentionIndex, DTS, HISA, IndexCache, Guess-Verify-Refine, MISA, LiteTopK, DoSA |
-| Low-precision or approximate attention execution | AscMLA, SageAttention, SageAttention2, TurboAttention, BitDecoding, TriAttention, FOSCAR |
-| Composable attention programming | FlexAttention, Flashlight, SAS |
-| Adjacent sparse matrix kernels (not token-selective attention) | GeneralSparse, SpInfer |
-
-[Full paper records and sources](kernels-compilers.md#attention--sparse-kernels-37). Start with foundational FA/FA2/FA3 and FlashInfer in the [Kernel foundations](kernels-compilers.md#foundations). GeneralSparse and SpInfer concern SpMM/weight or matrix sparsity; their current placement is an adjacency issue, not evidence of a new attention algorithm. Defer canonical migration until the broader kernel catalog is reviewed.
+Start with FA/FA2/FA3 and FlashInfer in the [Kernel foundations](kernels-compilers.md#foundations). GeneralSparse and SpInfer concern SpMM or matrix sparsity; they are not token-selective attention mechanisms.
 
 ### Fusion and execution-boundary reading paths
 
-| Question | Existing papers (24 total) |
-|---|---|
-| Algebraic, epilogue and operator fusion | CODA, LightSeq, FuTransformer, ZipFusion |
-| Larger fusion scope and dependency representation | ClusterFusion, FlashFuser, MonoMoE, MPK, Event Tensor, MeldKernel |
-| Fine-grained scheduling, pipeline and overlap | PipeThreader, Twill, DynaFlow, KOSMOS, MegaOps, SubGPU |
-| Graph/static execution and shape specialization | GraCE, LLMFolder, Taming Dynamic Diffusion LLM Inference through Virtual Static Execution, XY-Serve |
-| Boundary selection, controls, alternative runtime and interference | One Megakernel is Not Enough, Understanding GPU Megakernels, BaseRT, MorphX |
-
-[Full paper records and sources](kernels-compilers.md#fusion-pipelines--megakernels-24). Some entries concern general DNN execution, TTS, diffusion or training-heavy workloads; use their mechanism as context, not as proof of text-serving improvement.
+Use the [Kernel problem index](kernels-compilers.md#问题速查) for fusion and pipelining papers. General DNN, TTS, diffusion or training-heavy workloads offer mechanism context, not proof of text-serving improvement.
 
 Fusion can remove materialization, redundant reductions, launch/synchronization or idle gaps. It can also increase registers/UB pressure, reduce occupancy or create new dependencies. PDL and tile-level overlap can improve the critical path without combining launches. Do not infer a larger fusion scope is necessarily better.
 
@@ -102,7 +84,7 @@ Fusion can remove materialization, redundant reductions, launch/synchronization 
 | Multi-token verification and recurrent-state semantics | [Decoding Acceleration](decoding-acceleration.md), Tree & Parallel Verification and Adaptive Speculation |
 | Mixed prefill/decode scheduling | [Runtime & Scheduling](runtime-scheduling.md), with POD-Attention and XY-Serve as execution-layer links |
 
-**Coverage gap:** the 36-row Attention & Sparse Kernels section has no clearly dedicated GDN/KDA kernel paper in its current mechanism summaries. Read [GDN](https://arxiv.org/abs/2412.06464) and [Kimi Linear/KDA](https://arxiv.org/abs/2510.26692) as architecture context, then the FLA/FlashKDA/FLA-NPU and engine implementations above. The recurrent-state quantization/cache topics are not substitutes for native operator coverage.
+**Recurrent-kernel entry:** Read [GDN](https://arxiv.org/abs/2412.06464) and [Kimi Linear/KDA](https://arxiv.org/abs/2510.26692) as architecture context, then the FLA/FlashKDA/FLA-NPU and engine implementations above. The recurrent-state quantization/cache topics are not substitutes for native operator coverage.
 
 ## 4. Recent PRs as mechanism probes (Nov 18–24)
 

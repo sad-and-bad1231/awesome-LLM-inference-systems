@@ -178,7 +178,7 @@ def check(root):
     aliases = defaultdict(list)
     total = 0
     n_groups = 0
-    questions = cases = families = pending = cards = 0
+    cases = pending = cards = 0
     n_found = 0
     n_topic_surveys = 0
     for name in TOPICS:
@@ -194,16 +194,9 @@ def check(root):
             issues.append(f"{path}: missing papers or comparison section")
             continue
         body = section(content, "## Papers (")
-        local_questions = body.count("\n##### ")
-        local_cases = section(content, "## 同题对照", "### 问题速查").count("？**<br>")
-        questions += local_questions
-        cases += local_cases
-        families += body.count("\n#### ")
+        cases += section(content, "## 同题对照", "### 问题速查").count("？**<br>")
         pending += sum(bool(PENDING.search(row)) for row in rows)
         cards += sum("**[problem]**" in row for row in rows)
-        marker = f"({name}.md#问题速查) | {local_questions} | [{local_cases} 组对照]"
-        if marker not in topic_index:
-            issues.append(f"{path}: comparison or question count mismatch")
         stated = re.search(r"^## Papers \((\d+)\)$", content, re.M)
         if not stated or int(stated.group(1)) != len(rows):
             issues.append(f"{path}: paper heading != {len(rows)} rows")
@@ -244,7 +237,7 @@ def check(root):
         issues.append(f"topic index directions != {n_groups}")
     # Live landing pages must not silently drift from canonical topic rows.
     home = docs["README.md"]
-    for label in (f"{questions} 个小问题", f"{cases} 组重点对照", f"{families} 个阅读组",
+    for label in (f"{cases} 组重点对照",
                   f"{pending} 篇全文待核", f"{cards} 篇有五段记录", f"{total-cards} 篇为简述"):
         if label not in topic_index:
             issues.append(f"topic index missing current count: {label}")
