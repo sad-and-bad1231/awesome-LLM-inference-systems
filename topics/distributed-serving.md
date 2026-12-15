@@ -87,6 +87,10 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 
 **失败路径也会拖慢健康请求。** SGLang [#56602](https://github.com/sgl-project/sglang/pull/56602) 区分“清空待发送队列”和“后台线程已放下取出的 chunk”。[P 端释放前的等待](https://github.com/sgl-project/sglang/blob/68aa558e6e57f93a3cc73d1332d3cee48f73d28f/python/sglang/srt/disaggregation/prefill.py#L944-L984)占用调度线程，同一轮共享[默认 5 秒](https://github.com/sgl-project/sglang/blob/68aa558e6e57f93a3cc73d1332d3cee48f73d28f/python/sglang/srt/environ.py#L901-L909)预算；超时会告警并继续释放，不保证所有在途读都结束。固定有效请求和到达时间，只改变取消发生在取出前还是取出后，同时看 `drained/timeout`、健康请求排队和占页时长，才能区分调度被阻塞与带宽不足。
 
+## 组织资源 · 公开 MOD
+
+[Prefix Router](https://workbench.sage.org.ai/#/group-mods/prefix-router-migration) 决定续轮去哪一个副本；[PegaFlow 连接器](https://workbench.sage.org.ai/#/group-mods/pegaflow-vllm-connectors)决定外部 KV 如何送入宿主，不负责外部服务的扩容与恢复；[BetterScale](https://workbench.sage.org.ai/#/group-mods/betterscale) 优化的是多卡执行与状态调度。用上方 [P/D 请求路径](#follow-a-request-through-pd-route-reserve-transfer-admit) 分开测选路、容量与数据就绪。另见 [Prefill Microflow](https://workbench.sage.org.ai/#/group-mods/prefill-microflow)：组件降时不等于整模可用，公开记录仍有生成序列差异，先查跨段状态正确性。
+
 ## Industry practice & engineering developments
 
 **MiniMax M4 (Dec 2026; first-party report, §§3.3.1–3, 6.4.1).** [System map](../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04): separate indexer devices, DP-to-TP fused GEMM/communication, and AFD with EP16 microbatch aggregation and INT8 combine; Forge adds dynamic P/D roles, KV migration and RDMA checkpoint/teacher switching. Supernode and non-supernode designs have distinct constraints.
