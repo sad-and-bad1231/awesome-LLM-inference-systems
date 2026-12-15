@@ -67,6 +67,12 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 
 **控制面优化不等于链路提速。** [AscendStore scheduler lookup](#kv-transfer--communication-28) 将地址准备前置；下文只用同为 DRAM 命中的两组恢复前缀试验比较。
 
+### 切完上下文，每个 rank 真有两段 query 可算吗？
+
+[SAGE 分布式并行 · P4](https://workbench.sage.org.ai/#/topics/distributed-parallel-optimization?view=analysis&problem=p4&card=pr-ascend-22983) 的反例要用**本步新调度的 query 长度**来算。[Ascend MRv2，DCP > 1](https://github.com/vllm-project/vllm-ascend/blob/eccac8454d244e870029ee348674ca4491769aff/vllm_ascend/worker/v2/pcp_manager.py#L280-L326) 取 PCP=8、长度 225，若按宽度 15 切 16 段，最后一段从第 226 个 token 开始，必为空。保留每卡 15 个头段 token，余下 105 个只在尾段均分，七卡各算 28 行、一卡算 29 行，稀疏注意力仍按两个 15 行的块计。短请求也非越短越该复制：16 恰够每卡一头一尾；17 时头宽升到 2，尾部只剩 1 行，反而被标为 replicated，直到 [24 才重新切分](https://github.com/vllm-project/vllm-ascend/blob/eccac8454d244e870029ee348674ca4491769aff/vllm_ascend/utils.py#L89-L93)。
+
+**没有本地 query，也未必能跳过整个 forward。** [另一处回归测试](https://github.com/vllm-project/vllm-ascend/blob/b2c00a8284640713e585068fe975a43a97b26704/tests/ut/attention/test_attention_v1.py#L1089-L1116)给一个 rank 留 1 行输入、0 个有效 token：仍调用一次 PCP 写缓存路径，[进入 attention 后](https://github.com/vllm-project/vllm-ascend/blob/b2c00a8284640713e585068fe975a43a97b26704/vllm_ascend/attention/attention_v1.py#L1341-L1354)才清零返回，不调用 eager FIA。排查空卡时先分开看本地有效行、物理输入行和仍须参与的 KV 操作。
+
 ### 同叫 Mooncake，谁发起、少传哪一块、什么时候能释放？
 
 **先在两端记录 connector 的完整类名和版本。** 下列是三套独立上游实现。复用同一个传输库不代表控制协议相通，更不代表 P、D 可以任意混搭。
@@ -108,6 +114,14 @@ Use [DeepSeek’s Ascend stack](../organizations/DeepSeek.md#ascend-full-stack-r
 | Stage sizing and routing | [DeepSeek 生产路由](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md#L133-L161)：P 先按完整上下文分四档，组内按剩余时间额度分配，用已计算前缀与待算 query 长度拟合代价，DP 内取时间预算的 MIN；D 同时平衡运行请求数与总 KV 长度。即使两边各有八条请求，更长的历史也会改变每步 attention 成本。比较路由时固定到达、长度与前缀缓存状态。 |
 | Fleet lifecycle | [计划缩容与无预警掉卡](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md#L247-L265)是两条路径：收到终止通知后留 1 分钟给 decode 请求自然结束，再把残余请求及 KV 一次性交给其他引擎；大 EP 域任一卡故障则可能令整个实例不可用，重启时按健康卡数重新确定 EP 度。扩缩容（P 的非缓存 token、D 的运行请求数）不等于正常路由的双负载指标；不要拿有通知的迁移代替硬故障恢复实验。 |
 | Cache/routing | [KV case](kv-cache-memory.md#deepseek-production-kv-state-and-storage) shows how shared storage changes placement constraints. |
+
+### 多轮请求跑得更快，是放行时机变了，还是选对了副本？
+
+[SAGE 控制面](https://workbench.sage.org.ai/#/topics/distributed-inference-control-plane?view=scheduling)把“何时恢复”和“去哪里恢复”拆成两个实验。[35B C48 三臂回放](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/controller-35b-c48-budget-20261126)只有一个 Qwen3.5-35B-A3B BF16、TP2 热实例，物理 KV 容量仍是 913 × 2048，收紧的是调度预算（160 × 2048）。48 个 program 各跑三轮，续轮固定用直连组历史，每臂输出 36,046 tokens。直连、默认限流、收紧预算各跑一次，整批分别用 1514.55、1492.48、713.45 秒，实算 prefill 为 585 万、562 万、236 万 tokens。这里没有第二个副本可选。
+
+**同一报告里的 4.42× 不是整批加速。** 另一个 16 轮负载各自续接本臂输出，前 600 秒引擎成功步数从 50 到 221，但收紧预算后只有 18/48 个 program 完成首轮。要判定是否值得，除了固定历史的整批时间，还要报首轮覆盖率与未获服务者的等待。
+
+[双实例对照](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/controller-35b-two-devbox-20261125)反过来有两套 TP2，却没触发业务暂停或恢复，两臂前缀命中增量也都是零；单次 654.91 对 678.96 秒不能判定缓存亲和选路的价值。要测选路，就让 A 持有前缀、B 保持冷缓存，只逐档增加 A 的在跑 decode 流数；把相同续轮分别送往两边，核对实际复用量、工具返回到首 token 的时间及原有流的 P99 间隔，找出排队何时抵消少算的 prefill。
 
 ## A single-host experiment that separates bandwidth from capacity
 
