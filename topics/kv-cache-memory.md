@@ -116,6 +116,10 @@ Refreshed source walk: [vLLM main 5cff913](https://github.com/vllm-project/vllm/
 
 **把搬运加速和抢占计算拆开。** [SGLang HiCache #51062](https://github.com/sgl-project/sglang/pull/51062) 的 [CTA 配额](https://github.com/sgl-project/sglang/blob/68aa558e6e57f93a3cc73d1332d3cee48f73d28f/python/sglang/srt/mem_cache/pool_host/mha.py#L529-L557) 仅调整支持 JIT 的 CUDA MHA host pool 逐层回读，未设置或构建失败保留原配额，备份不变。作者在 VR200、`page_first`、384 页（24 MiB/层）、12 层 FP8 KV 与模拟 decode 的 BF16 矩阵乘并行时，4→16→32 CTA 对应回读中位数 2,598→884→923 µs，并行计算额外耗时 11→10→172 µs。应同时测首个消费层等了多久、并行计算慢了多少；这里没有真实请求的 ITL。
 
+## 组织资源 · 公开 MOD
+
+[KVCompress](https://workbench.sage.org.ai/#/group-mods/kvcompress-ascend) 改的是状态的保留和物理布局；[PegaFlow 连接器](https://workbench.sage.org.ai/#/group-mods/pegaflow-vllm-connectors) 改的是外部 save/load，存储服务本身由 [上游 PegaFlow](https://github.com/novitalabs/pegaflow) 提供；[BidKV](https://workbench.sage.org.ai/#/group-mods/bidkv) 改的是压力下暂停谁。三者分别看质量／实际可用容量、恢复能否覆盖重算、以及释放页与恢复代价。看 [同题对照](#同题对照) 时，不拿连接器吞吐解释压缩质量，也不拿缓存命中解释抢占收益。
+
 ## Industry practice & engineering developments
 
 **MiniMax M4 / MFlashKV (Dec 2026).** [M4 report §§2.1, 3.1, 3.3.2](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf): a trained indexer selects the blocks attention will use; only cache misses need SSD reads. Each 16-token block of shared 8-bit KV fits one 4 KiB page. This is **live decode history**, not cold prefix restoration. The [open MFlashKV transport](https://github.com/MiniMax-AI/MFlashKV/blob/d9abc9d4d152347b2ddcc4bfca6352596f69c326/README.md) supplies accelerator-issued submit/finish on supported CUDA or Ascend 950 paths, not the full M4 planner or a proven 910B2 path. Late data still stalls attention.
