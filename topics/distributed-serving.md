@@ -352,7 +352,12 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 多轮请求该跟随原状态还是搬迁？
 
-**同题辨析** · AMPD 区分首次和增量提示，PPD 查表决定留在 D 的轮次，ConServe 倾向保留会话。BRACE 的接收者前文已变，先核对哪些状态还能原样复用，再算搬迁代价。
+**同题辨析** · 先问**到哪个时点还能改派，接手方开工前必须拿到什么**。AMPD、PPD 选择整轮增量 Prefill 的位置，ConServe 倾向让后续轮留在 D；BRACE 改的是不同前文间的状态复用，不是同一会话的无损接管。
+
+[SAGE P/D 分离 · 多轮轮中交接](https://workbench.sage.org.ai/#/topics/pd-disaggregation?view=analysis&problem=multiturn-handoff) 把这几件事进一步拆开：
+
+- **派发时切同一轮的工作，不等于执行中改派。** [FluidPD §4.3.1](https://arxiv.org/html/2610.06917v2#S4.SS3.SSS1) 在队列里选 token 切点，D 用已传到的前缀 KV 计算后缀；D 端后续改变 chunk 大小，不等于能迁移已开始的 Prefill。[DepthPivot §§3.3–3.5](https://arxiv.org/html/2612.07221v1#S3.SS3) 派发时固定层切点；D 收到边界 hidden states 后即可跑后半层，P 的前半层 KV 可与之重叠传输，但进入全层逐 token Decode 前必须齐备。前者的依赖是历史 KV → 后缀注意力；后者是边界激活 → 后半层，前半层 KV 在 Decode 前汇合。
+- **前半轮已经落在 D₀，能不能让 D₁ 真正接手？** [FlowPrefill §4](https://arxiv.org/html/2602.16603v1#S4) 研究中途抢占，但暂停的 Prefill 在原 P 上恢复；它不能证明跨 D₀→D₁ 迁移已计算的增量 Prefill 有收益。用同一到达轨迹、同样 1P+2D 配额，给轮首固定、轮中改派（理想无交接成本）与轮中改派（真实交接）三组比较；同时量缺失 KV 字节、接手方首次可运行时间、已有流尾部 ITL 与联合 SLO goodput。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
