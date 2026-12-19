@@ -72,7 +72,11 @@
 
 ## 组织资源 · 公开 MOD
 
-[Ascend Quant Toolkit](https://workbench.sage.org.ai/#/group-mods/ascend-quant-toolkit) 核查权重产物与分片；[Quantized KV Cache](https://workbench.sage.org.ai/#/group-mods/quantized-kv-cache-migration) 改 KV 的精度与读写路径；[KVCompress](https://workbench.sage.org.ai/#/group-mods/kvcompress-ascend) 则是状态压缩／保留 provider，不能当作低位算术证据。对照上方量化后端的实际 dispatch，再分别测容量、算子与质量，不把产物验证或功能验证算作服务提速。
+| 改变的对象 | 公开项目 | 验证边界 |
+| --- | --- | --- |
+| 权重与模型结构 | [Ascend Quant Toolkit](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/tree/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d)、[SliceGPT](https://github.com/vLLM-HUST/vllm-hust-slicegpt/tree/dcdb60954a7b43da6b357e005428bb9dc2711412) | 分开低位制品、分片校验与旋转裁剪。加载后检查真实算术类型、质量及设备内存。 |
+| 递归状态 | [GDN State Codec](https://github.com/vLLM-HUST/gdn-state-codec/tree/be812c6c6acf0cb628c41be8e4a6941fc84107a5) | 复核编解码、跨步误差与首字开销。已测 TP2 eager AgentX 工况没有稳定收益。 |
+| 历史 KV | [KVCompress](https://github.com/vLLM-HUST/vllm-ascend-kvcompress-hust/tree/d6de5765fd992b5a130519d2086d12c4afca7885)、[PyramidKV](https://github.com/vLLM-HUST/vllm-ascend-pyramidkv-hust/tree/ea713133e92e8507b86c97212a18bdd9c8c917ed) | 状态筛选与低位读写分开评估，容量变化不能推断低位算子已经命中。 |
 
 ## Industry practice & engineering developments
 

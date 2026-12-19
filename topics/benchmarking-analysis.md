@@ -102,7 +102,11 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ## 组织资源 · 公开 MOD
 
-[TraceLoom](https://workbench.sage.org.ai/#/group-mods/traceloom) 用 scheduler step 对齐请求、worker 和 profiler 事件；这是组织侧的诊断参照，不把已有对齐数当作完整观测覆盖。配合上方 [SAGE 负载观测单位](#从真实负载挑对照先分观测单位再看相关性)，拿无采集性能轮与单独诊断轮对比，并报告配对覆盖、未关联记录和时钟域。
+| 观测对象 | 公开项目 | 读数边界 |
+| --- | --- | --- |
+| 多轮程序 | [AgentX Bench](https://github.com/vLLM-HUST/agentx-bench/tree/795554d052068ac9eb63f5a1d2cea468dbb48c50)、[SWE Prefix Reuse](https://github.com/vLLM-HUST/swe-prefix-reuse/tree/ef43ced21e870e2faa1122f89f831ddf39443bf6)、[EvoScientist](https://github.com/vLLM-HUST/EvoScientist) | 区分 256K 官方回放、闭环前缀复用和科研 Agent 应用。记录完整程序耗时、实际重算量与工具等待。 |
+| 引擎事件 | [Request Lifecycle Profiler](https://github.com/vLLM-HUST/vllm-hust-request-lifecycle-profiler/tree/8e10e1e55562360260c829f1a078d249d90b97e7)、[KV Transfer Observability](https://github.com/vLLM-HUST/vllm-hust-kv-transfer-observability/tree/95a8574df573eda32ffc6eb880246fd10dfe0052)、[Profiling](https://github.com/vLLM-HUST/vllm-hust-profiling) | 用请求 ID 对齐入队、搬运、首次执行和结束。另跑无采集对照，检查事件遗漏。 |
+| 统一评测 | [负载与证据库](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks)、[MMLU-Pro](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro)、[HLE-Verified](https://github.com/vLLM-HUST/hust-eval-client-hle-verified)、[FrontierScience](https://github.com/vLLM-HUST/hust-eval-client-frontierscience) | 固定题单、顺序与生成预算，分别报任务质量和输出吞吐，保留失败分母。 |
 
 ## Industry practice & engineering developments
 

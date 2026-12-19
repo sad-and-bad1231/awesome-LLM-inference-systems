@@ -88,7 +88,13 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 
 ## 组织资源 · 公开 MOD
 
-[OPset](https://workbench.sage.org.ai/#/group-mods/vllm-hust-opset) 正好连接上游 [清零、准备与融合](#少做一次准备还是换了一个算子)和组内实现：Persistent MatMul 去冗余清零与 Linear–SwiGLU 是不同开关，先确认 batch-invariant Graph/Triton 真的命中。完整范围看 [SAGE 算子专题](https://workbench.sage.org.ai/#/topics/operator-optimization)与[算子／运行时项目筛选](https://workbench.sage.org.ai/#/group-mods?category=%E7%AE%97%E5%AD%90%E4%B8%8E%E8%BF%90%E8%A1%8C%E6%97%B6%E4%BC%98%E5%8C%96)。RSInfer 是引擎演化与在线变更框架，不归入单算子项目；见 [RSI 前沿](../frontiers/README.md#autonomous-inference-optimization--rsi)。
+| 改动位置 | 公开项目 | 执行边界 |
+| --- | --- | --- |
+| GEMM 与递归层 | [OPset](https://github.com/vLLM-HUST/vllm-hust-opset/tree/b590ca1c6d9ead88c7b45988092bc6f81612e4f3)、[GDN Optimizations](https://github.com/vLLM-HUST/vllm-hust-gdn-optimizations/tree/31dc754bd53da92aa2d00cdf5f4a56e8dcd045a0) | 将去清零、Linear–SwiGLU、GDN 前后处理和状态更新分开，逐项确认实际 dispatch。 |
+| 前缀与注意力 | [FIA Shared Prefix](https://github.com/vLLM-HUST/vllm-ascend-fia-shared-prefix/tree/e4488783eb1150f030094058feec8feae5337082)、[Attention Optimizations](https://github.com/vLLM-HUST/vllm-ascend-attention-optimizations/tree/555cef0dcdad10cecc772884c53533e76e623d33) | 共享前缀主线限 Qwen3 BF16 单卡纯解码，另查掩码与页表隔离。后者保留候选准入检查，不能假定已启用。 |
+| 图更新与并行 | [SGLang Prepared Dispatch](https://github.com/vLLM-HUST/sglang-hust-prepared-dispatch/tree/27e296ffbb9515b9015609caf8fb7eafac7f4a23)、[Split Batch](https://github.com/vLLM-HUST/vllm-ascend-split-batch-hust/tree/4b2e34decf11a04806389eb2099a455af0b49aa2) | 对照 FIA 固定参数预封装与双流回放，核查动态长度、事件依赖和整步收益。 |
+
+对照[清零、准备与融合](#少做一次准备还是换了一个算子)、[SAGE 算子专题](https://workbench.sage.org.ai/#/topics/operator-optimization)与 [RSI 前沿](../frontiers/README.md#autonomous-inference-optimization--rsi)。
 
 ## Industry practice & engineering developments
 
