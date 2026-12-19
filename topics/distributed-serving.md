@@ -89,7 +89,13 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 
 ## 组织资源 · 公开 MOD
 
-[Prefix Router](https://workbench.sage.org.ai/#/group-mods/prefix-router-migration) 决定续轮去哪一个副本；[PegaFlow 连接器](https://workbench.sage.org.ai/#/group-mods/pegaflow-vllm-connectors)决定外部 KV 如何送入宿主，不负责外部服务的扩容与恢复；[BetterScale](https://workbench.sage.org.ai/#/group-mods/betterscale) 优化的是多卡执行与状态调度。用上方 [P/D 请求路径](#follow-a-request-through-pd-route-reserve-transfer-admit) 分开测选路、容量与数据就绪。另见 [Prefill Microflow](https://workbench.sage.org.ai/#/group-mods/prefill-microflow)：组件降时不等于整模可用，公开记录仍有生成序列差异，先查跨段状态正确性。
+| 分布式问题 | 公开项目 | 如何分开验证 |
+| --- | --- | --- |
+| 谁管理副本，续轮去哪 | [RIDE](https://github.com/vLLM-HUST/ride/tree/6c78b113a000a2267a07f16d4df7a9a40818fe05)、[Prefix Router](https://github.com/vLLM-HUST/vllm-hust-prefix-router/tree/ed2652c332c68d48fe37bfcc091ff88836e3050d)、[控制器示例](https://github.com/vLLM-HUST/ride-controller-demo)、[开发模板](https://github.com/vLLM-HUST/ride-controller-template) | 先固定路由测试扩容就绪和缩容排空，再固定副本测命中、排队与 TTFT。 |
+| 哪些状态已可用 | [PD KV Transfer Opt](https://github.com/vLLM-HUST/pd-kv-transfer-opt/tree/b80e1c3fec57f1450032b145a3a0b3b2c2cfa867)、[KV Transfer Observability](https://github.com/vLLM-HUST/vllm-hust-kv-transfer-observability/tree/95a8574df573eda32ffc6eb880246fd10dfe0052) | 沿 [P/D 路径](#follow-a-request-through-pd-route-reserve-transfer-admit) 对齐双侧 APC、跨机回读、首次解码与整批排空，区分真机和模拟。 |
+| 谁提供数据通路 | [PegaFlow](https://github.com/vLLM-HUST/pegaflow-hust/tree/adc7ccebf311001939e592e55007ba7269227f3a)、[Mooncake](https://github.com/vLLM-HUST/mooncake-hust) | 区分外部服务、宿主连接器与活跃请求交接。核查页面所有权和传输完成条件。 |
+| 哪个 rank 在等待 | [ADM](https://github.com/vLLM-HUST/ascend-distributed-metadata/tree/3b22853125d5d6a471209bdeb3ee80cae15caee9)、[Unified Communication](https://github.com/vLLM-HUST/vllm-hust-unified-comm/tree/b76ea8a25205edc7224f559eae384f3f079d2b39) | 前者压缩 DP2/4 调度元数据，后者复用宿主通信组。接口接通后仍需多卡实测。 |
+| 流水是否填满 | [Pipeline Microbatch](https://github.com/vLLM-HUST/vllm-hust-pipeline-microbatch/tree/4fe263f159faf7687316a6a334ac064791754764)、[Prefill Microflow](https://github.com/vLLM-HUST/vllm-hust-prefill-microflow/tree/e6abe9d7a980c63f53050b1a6940573d6300836d) | 分开 PP 微批与 GDN/FA 分片。固定并行拓扑或依赖底座，记录气泡、重放及完整生成序列。 |
 
 ## Industry practice & engineering developments
 

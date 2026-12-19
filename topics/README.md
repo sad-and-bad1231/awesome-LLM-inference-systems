@@ -37,8 +37,20 @@ The research inventory contains **1028 source-curated papers across 44 engineeri
 ### 三层怎么对照
 
 1. **上游资源**解释特定版本怎样执行：官方文档、源码、调用与回退。一个 PR 合并不代表固定实验平台已装上。
-2. **组织资源**分为已有公开成果和孵化课题。已有 MOD 看 [SAGE 组内 MOD](https://workbench.sage.org.ai/#/group-mods) 的项目卡、兼容条件与实验边界。孵化课题还包括 [IntelliStream](https://github.com/intellistream)、[vLLM-HUST](https://github.com/vLLM-HUST) 下尚未进入 MOD 目录的相关项目，以及虽已有原型或局部证据、但收益还不明显或尚未充分验证的研究。MOD 目录里的「孵化中」只是状态标签，不代表这整个范围。每个专题只链接与本题相关、已获准公开的材料，并注明还缺哪项验证。
+2. **组织资源**覆盖 [IntelliStream](https://github.com/intellistream) 和 vLLM-HUST 的公开实现、实验与孵化课题。先看方法与宿主条件，再核对实际触发和负结果。
 3. **研究问题**用对应专题的「同题对照／问题速查」检验机制与证据；没有同负载消融时保留为假设，不把 MOD 的局部或历史结果当上游基线。
+
+### vLLM-HUST 公开项目
+
+按问题读各专题的「组织资源」。先从[官网目录](https://vllm-hust.sage.org.ai/plugins.html)或 [SAGE 项目卡](https://workbench.sage.org.ai/#/group-mods)查适配条件，再沿[组织仓库](https://github.com/orgs/vLLM-HUST/repositories)核实现行代码。表内也收研究原型、负结果和评测工具。安装、路径触发和端到端收益分别核对。
+
+| 入口 | 公开资源 |
+| --- | --- |
+| 运行基座 | [vLLM](https://github.com/vLLM-HUST/vllm-hust)、[vLLM Ascend](https://github.com/vLLM-HUST/vllm-ascend-hust)、[SGLang](https://github.com/vLLM-HUST/sglang-hust)、[Production Stack](https://github.com/vLLM-HUST/production-stack-hust)、[Triton Ascend](https://github.com/vLLM-HUST/triton-ascend-hust)、[vLLM Metal](https://github.com/vLLM-HUST/vllm-metal-hust) |
+| 扩展接入 | [Extension Manager](https://github.com/vLLM-HUST/extension-manager)、[扩展模板](https://github.com/vLLM-HUST/extension-template)、[MOD 模板](https://github.com/vLLM-HUST/vllm-hust-mod-template)、[补丁模板](https://github.com/vLLM-HUST/patch-plugin-template)、[Ascend 环境管理](https://github.com/vLLM-HUST/ascend-runtime-manager) |
+| 实验与协作 | [负载与评测](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks)、[组织文档](https://github.com/vLLM-HUST/vllm-hust-docs)、[开发入口](https://github.com/vLLM-HUST/vllm-hust-dev-hub)、[工作台](https://github.com/vLLM-HUST/vllm-hust-workstation)、[推理引擎导读](https://github.com/vLLM-HUST/intro-to-llm-inference-engines) |
+
+多轮 Agent 可以沿 [程序准入](runtime-scheduling.md#组织资源--公开-mod) → [副本与交接](distributed-serving.md#组织资源--公开-mod) → [前缀恢复](kv-cache-memory.md#组织资源--公开-mod) → [任务回放](benchmarking-analysis.md#组织资源--公开-mod) 串读。
 
 ## 固定实验平台
 

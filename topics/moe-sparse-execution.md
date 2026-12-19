@@ -88,7 +88,7 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 ## 组织资源 · 公开 MOD
 
-[LatchMoE](https://workbench.sage.org.ai/#/group-mods/latchmoe) 是专家**权重卸载**参照，不是 dispatch/combine 优化。公开目录只支持受限单卡功能观察，并保留历史 TP4 吞吐回退。对照 [权重流量问题](#如何应对分组矩阵偏斜和权重流量)，拆开装得下多少专家、未驻留时等多久、搬运能遮住多少。
+[Weight Layout Research](https://github.com/vLLM-HUST/vllm-hust-weight-layout-research/tree/28e7e3e09053b3b1d5c5b8daf5d33a65bfb5f811) 保留了 Qwen3.5 双卡 TP2 与 TP2+EP2 的放置对照。固定路由后，分别查每卡常驻权重、专家分布、通信和最慢 rank。[Activation Sparsity](https://github.com/vLLM-HUST/vllm-hust-activation-sparsity/tree/7354d757dc455f2fa31dd2c030e9b6b74e26a984) 仅作历史方法对照，TEAL / LaRoSA 改变激活通道，不能据此判断专家负载均衡或服务收益。
 
 ## Industry practice & engineering developments
 

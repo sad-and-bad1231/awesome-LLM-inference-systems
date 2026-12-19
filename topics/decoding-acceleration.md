@@ -89,7 +89,11 @@ For a matched experiment, fix target, precision, topology, graph mode, arrival t
 
 ## 组织资源 · 公开 MOD
 
-[DiffSpec MOD](https://workbench.sage.org.ai/#/group-mods/diffspec)：用目标 query 检索历史块，构造紧凑草稿 KV；当前公开 910B2 TP4 PIECEWISE 证据是专项功能回归，不继承 [SC26 论文](#怎样从目标验证或检索结果更新草稿历史)的 H100 加速或旧 NPU 性能。对照上游 [草稿 KV 路径](#草稿-kv命中一块究竟承诺了什么)，固定验证端，再查选块、拒绝后缀与全请求输出。
+| 一轮中改变了什么 | 公开项目 | 对照重点 |
+| --- | --- | --- |
+| 草稿读取的历史 | [DiffSpec](https://github.com/vLLM-HUST/vllm-ascend-hust-diffspec/tree/ff87ed12432e58e676a4295de7b0b5624b478a39) | 用目标 query 检索历史块，固定验证端检查草稿 KV 和拒绝回滚。910B2 TP4 PIECEWISE 功能回归与 [SC26 论文](#怎样从目标验证或检索结果更新草稿历史)的 H100 性能分开读。 |
+| 验证深度与补位 | [vSpec](https://github.com/vLLM-HUST/vllm-hust-vSpec/tree/4f6dc9ce7236a2ef9d122382529fc7c2b6e26aaf)、[CUDA MTP](https://github.com/vLLM-HUST/vllm-hust-cuda-mtp/tree/f55b8bd73d16158829984d0d6c9e13fb22104b64) | 前者核查动态 MTP、无草稿步 GDN 历史和请求补位。后者检查 CUDA PP4 原生 MTP 可用性，不能替代昇腾对照。 |
+| 选词与提交 | [BF16 Greedy](https://github.com/vLLM-HUST/vllm-hust-greedy-bf16-native/tree/5930e2becfe295cfc1aad3f16756fdb2e2780ab4)、[Accepted State Fusion](https://github.com/vLLM-HUST/vllm-hust-accepted-state-fusion/tree/dbf0232c63c5c82b7a923f4b45260851f3fbcbae) | 前者保留完整词表，后者融合接受数写回。R10 融合微测变快，十题整模筛选回退，需同时看原生重复与续写正确性。 |
 
 ## Industry practice & engineering developments
 

@@ -124,6 +124,7 @@ def catalog():
             resources.append(dict(name=names[name]+' · '+heading, kind='专题', topic=i,
                                   html=render(section, path)))
     for name, body in [
+        ('vLLM-HUST 公开项目', index.split('### vLLM-HUST 公开项目')[1].split('\n## ')[0]),
         ('跨专题的六个判断', index.split('### 跨专题的六个判断')[1].split('### 同一问题')[0]),
         ('企业与上游对照', index.split('### 同一问题')[1].split('### 证据怎么读')[0].split('\n', 1)[1]),
         ('证据怎么读', index.split('### 证据怎么读')[1].split('[离线比较器')[0])
