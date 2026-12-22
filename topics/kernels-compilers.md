@@ -90,9 +90,11 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 
 | 改动位置 | 公开项目 | 执行边界 |
 | --- | --- | --- |
-| GEMM 与递归层 | [OPset](https://github.com/vLLM-HUST/vllm-hust-opset/tree/b590ca1c6d9ead88c7b45988092bc6f81612e4f3)、[GDN Optimizations](https://github.com/vLLM-HUST/vllm-hust-gdn-optimizations/tree/31dc754bd53da92aa2d00cdf5f4a56e8dcd045a0) | 将去清零、Linear–SwiGLU、GDN 前后处理和状态更新分开，逐项确认实际 dispatch。 |
-| 前缀与注意力 | [FIA Shared Prefix](https://github.com/vLLM-HUST/vllm-ascend-fia-shared-prefix/tree/e4488783eb1150f030094058feec8feae5337082)、[Attention Optimizations](https://github.com/vLLM-HUST/vllm-ascend-attention-optimizations/tree/555cef0dcdad10cecc772884c53533e76e623d33) | 共享前缀主线限 Qwen3 BF16 单卡纯解码，另查掩码与页表隔离。后者保留候选准入检查，不能假定已启用。 |
+| GEMM 与递归层 | [OPset](https://vllm-hust.sage.org.ai/plugins.html#vllm-hust-opset)、[GDN Optimizations](https://github.com/vLLM-HUST/vllm-hust-gdn-optimizations/tree/31dc754bd53da92aa2d00cdf5f4a56e8dcd045a0) | 将去清零、Linear–SwiGLU、GDN 前后处理和状态更新分开，逐项确认实际 dispatch。 |
+| 前缀与注意力 | [FIA Shared Prefix](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/17849854fd6c988ac2546d13f3d4dd24152701ff/reports/fia-gdn35-20261216/README.md)、[Attention Optimizations](https://github.com/vLLM-HUST/vllm-ascend-attention-optimizations/tree/555cef0dcdad10cecc772884c53533e76e623d33) | 共享前缀的公开双卡 Qwen3.5 FIA/GDN 归档有变长输出及短前缀负收益，需复核掩码、页表和质量；后者仍需候选准入。 |
 | 图更新与并行 | [SGLang Prepared Dispatch](https://github.com/vLLM-HUST/sglang-hust-prepared-dispatch/tree/27e296ffbb9515b9015609caf8fb7eafac7f4a23)、[Split Batch](https://github.com/vLLM-HUST/vllm-ascend-split-batch-hust/tree/4b2e34decf11a04806389eb2099a455af0b49aa2) | 对照 FIA 固定参数预封装与双流回放，核查动态长度、事件依赖和整步收益。 |
+| 注意力分段边界 | [Ascend Attention Boundary](https://vllm-hust.sage.org.ai/plugins.html#ascend-attention-boundary)、[Core Attention Boundary](https://vllm-hust.sage.org.ai/plugins.html#core-attention-boundary) · [Ascend 实现](https://github.com/xmdhb/vllm-hust-ascend-attention-boundary) · [Core 实现](https://github.com/xmdhb/vllm-hust-core-attention-boundary) | Ascend 在 split_decodes_and_prefills 中以 searchsorted 找首个 prefill，Core 计算 decode/extend/prefill 分段及 token 数；R10 初筛尚未把正式窗口内的真实触发和质量变化隔离，不能当作注意力 kernel 的单独加速。 |
+| 局部算子融合 | [OpFuse](https://vllm-hust.sage.org.ai/plugins.html#opfuse) | MoE 共享专家门控在小行数略快、大行数变慢；路由输出归并多数配对回退。两者仍是组件探索，未完成整模路径准入。 |
 
 对照[清零、准备与融合](#少做一次准备还是换了一个算子)、[SAGE 算子专题](https://workbench.sage.org.ai/#/topics/operator-optimization)与 [RSI 前沿](../frontiers/README.md#autonomous-inference-optimization--rsi)。
 

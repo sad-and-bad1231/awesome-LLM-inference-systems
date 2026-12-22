@@ -77,6 +77,7 @@
 | 权重与模型结构 | [Ascend Quant Toolkit](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/tree/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d)、[SliceGPT](https://github.com/vLLM-HUST/vllm-hust-slicegpt/tree/dcdb60954a7b43da6b357e005428bb9dc2711412) | 分开低位制品、分片校验与旋转裁剪。加载后检查真实算术类型、质量及设备内存。 |
 | 递归状态 | [GDN State Codec](https://github.com/vLLM-HUST/gdn-state-codec/tree/be812c6c6acf0cb628c41be8e4a6941fc84107a5) | 复核编解码、跨步误差与首字开销。已测 TP2 eager AgentX 工况没有稳定收益。 |
 | 历史 KV | [KVCompress](https://github.com/vLLM-HUST/vllm-ascend-kvcompress-hust/tree/d6de5765fd992b5a130519d2086d12c4afca7885)、[PyramidKV](https://github.com/vLLM-HUST/vllm-ascend-pyramidkv-hust/tree/ea713133e92e8507b86c97212a18bdd9c8c917ed) | 状态筛选与低位读写分开评估，容量变化不能推断低位算子已经命中。 |
+| KV 存储精度 | [Quantized KV Cache](https://vllm-hust.sage.org.ai/plugins.html#quantized-kv-cache-migration)、[Adaptive Quantized KV](https://vllm-hust.sage.org.ai/plugins.html#ascend-adaptive-quantized-kv) | 动态 per-channel INT8 与状态筛选不同。已有 Qwen2.5-14B 单卡功能回归；R10 的 Qwen3.5 几何单层试验张量容量约减半，但分页解码慢约 21–23%，冻结 CLI 未启用整模路径。自适应量化目前仅打包与发现。 |
 
 ## Industry practice & engineering developments
 
