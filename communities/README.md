@@ -1,8 +1,19 @@
 # Research labs & open-source communities
 
-An engineering-first **source map** of inference open-source communities, maintainers and research labs. **Updated 2026-11-24:** entries are grouped by execution boundary, not GitHub popularity. A runtime is not a laboratory; collaborative projects are not exclusively company-owned. This is navigation, **not an additional canonical paper bibliography**, and no benchmark is independently reproduced here.
+An engineering-first **source map** of inference open-source communities, maintainers and research labs. Entries are grouped by execution boundary, not GitHub popularity. A runtime is not a laboratory; collaborative projects are not exclusively company-owned. This is navigation, **not an additional canonical paper bibliography**, and no benchmark is independently reproduced here.
 
 [← Home](../README.md) · [Companies](../organizations/README.md)
+
+## 2026 社区年鉴
+
+从年度回顾找项目转折，再沿发布记录定位实现。统计截至各站披露日，个人回顾与项目汇总分开看。
+
+| 来源 | 从哪条线索往下查 | 口径 |
+|---|---|---|
+| [vLLM Yearbook](https://yearbook.vllm.ai/zh/) · [个人 Wrapped](https://yearbook.vllm.ai/wrapped/) | 在时间线对读 [Mamba 前缀复用 #30877](https://github.com/vllm-project/vllm/pull/30877)、[文件系统卸载 #41735](https://github.com/vllm-project/vllm/pull/41735) 和[对象存储 #41968](https://github.com/vllm-project/vllm/pull/41968)，分别追问恢复点能否使用、状态存放在哪一层。 | 截至 12 月 23 日的贡献者按各仓任意分支已合并 PR 的真人作者去重。加速器小时来自上报遥测的部署，含空闲时间。 |
+| [Mooncake Wrapped](https://kvcache.ai/wrapped/mooncake/2026/) · [发布记录](https://github.com/kvcache-ai/Mooncake/releases) | 选 Community recap，按首个包含该 PR 的稳定主线版本回查，再沿 [KV 传输](../topics/kv-cache-memory.md#跨副本如何定位状态并避免重复生产)核对消费者何时能读取。 | 个人回顾要求报告期内有合入 main 的 PR。Review 统计提交过评审的不同已合并 PR，重复评审同一 PR 只算一次。 |
+| [Linux Foundation 2026 Wrapped](https://insights.linuxfoundation.org/wrapped/) · [PyTorch](https://insights.linuxfoundation.org/wrapped/ptproject) · [vLLM](https://insights.linuxfoundation.org/wrapped/vllm) | 用同一平台找上下游共同活跃的项目，再回到各自的 release 与合并记录确认依赖变化。 | LFX 的 contributions、贡献者人数、首次贡献者是三种统计量，不能与前两站的合并 PR 数直接相除。 |
+| [SGLang Summit 2026 回顾](https://www.lmsys.org/blog/2026-11-17-sglang-summit-recap) | 从 v1.0 的混合状态管理与长时间 agent 会话进入[恢复点选择](../topics/kv-cache-memory.md#如何分开管理完整历史与循环检查点)与[会话准入](../topics/runtime-scheduling.md#如何限制活跃会话避免缓存拥塞扩散)。 | 11 月峰会的技术回顾，适合找演讲、路线图与参与团队，落地版本另查。 |
 
 ## How to read this source map
 
