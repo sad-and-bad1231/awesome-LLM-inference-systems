@@ -161,7 +161,7 @@ Six directions organize the full bibliography; use the short reading routes belo
 | [Attention & Sparse Kernels](#attention--sparse-kernels-38) | 38 | Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。 |
 | [GEMM & Low-Bit Kernels](#gemm--low-bit-kernels-12) | 12 | 矩阵计算、量化 GEMM 和硬件原生低比特执行。 |
 | [Kernel DSL & Compilers](#kernel-dsl--compilers-22) | 22 | Triton/TileLang 等编程模型、IR、Layout 与代码生成。 |
-| [Fusion, Pipelines & Megakernels](#fusion-pipelines--megakernels-25) | 25 | 减少 Launch/中间物化，优化跨算子流水与动态执行。 |
+| [Fusion, Pipelines & Megakernels](#fusion-pipelines--megakernels-26) | 26 | 减少 Launch/中间物化，优化跨算子流水与动态执行。 |
 | [Communication, Memory & I/O](#communication-memory--io-19) | 19 | 数据搬运、跨卡通信、设备内存层级和异构执行。 |
 | [Kernel Automation & Tools](#kernel-automation--tools-28) | 28 | 自动搜索/调优、Profiling、Correctness 和诊断。 |
 | **Total** | **144** | |
@@ -215,7 +215,7 @@ Architecture background and engineering artifacts above are reading references, 
 - **Attention & Sparse Kernels** · [短 query 如何分摊 tile 并控制归并代价？](#短-query-如何分摊-tile-并控制归并代价)（5） · [共享前缀、树和私有后缀怎样分开算？](#共享前缀树和私有后缀怎样分开算)（4） · [不同阶段或长度的任务怎样填满同一批？](#不同阶段或长度的任务怎样填满同一批)（2） · [如何组织索引和稀疏块以减少不规则访问？](#如何组织索引和稀疏块以减少不规则访问)（5） · [能否少做打分或复用旧选择？](#能否少做打分或复用旧选择)（6） · [找第 K 个阈值需要读完所有分数吗？](#找第-k-个阈值需要读完所有分数吗)（3） · [如何把不同 mask 和稀疏结构降成高效内核？](#如何把不同-mask-和稀疏结构降成高效内核)（6） · [低位 attention 怎样兼顾尺度、布局和累加误差？](#低位-attention-怎样兼顾尺度布局和累加误差)（7）
 - **GEMM & Low-Bit Kernels** · [矩阵形状改变后怎样选量化 GEMM 与流水？](#矩阵形状改变后怎样选量化-gemm-与流水)（5） · [非均匀码本能否绕开逐元素解码？](#非均匀码本能否绕开逐元素解码)（5） · [整数和稀疏权重路径分别受什么执行限制？](#整数和稀疏权重路径分别受什么执行限制)（2）
 - **Kernel DSL & Compilers** · [算子语义给定后，编译器如何搜索调度和布局？](#算子语义给定后编译器如何搜索调度和布局)（6） · [改写计算图时，哪些中间结果能省掉或跨步复用？](#改写计算图时哪些中间结果能省掉或跨步复用)（3） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
-- **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（5） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（4） · [动态图、形状变化与共驻任务怎样避免反复启动？](#动态图形状变化与共驻任务怎样避免反复启动)（5）
+- **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（5） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（4） · [动态图、形状变化与共驻任务怎样避免反复启动？](#动态图形状变化与共驻任务怎样避免反复启动)（6）
 - **Communication, Memory & I/O** · [跨设备 tile 何时就绪并允许下游开算？](#跨设备-tile-何时就绪并允许下游开算)（7） · [如何减少访存、页映射与 I/O 控制开销？](#如何减少访存页映射与-io-控制开销)（5） · [如何在受限设备间划分计算和数据？](#如何在受限设备间划分计算和数据)（4） · [循环状态何时写回、缓存或重放？](#循环状态何时写回缓存或重放)（3）
 - **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存、数值与批不变性各需什么检查？](#访存数值与批不变性各需什么检查)（5） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（5） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（6） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（4）
 
@@ -227,7 +227,7 @@ Architecture background and engineering artifacts above are reading references, 
 
 <a name="papers-143"></a>
 
-## Papers (144)
+## Papers (145)
 
 Performance and quality figures below are author-reported unless a linked review explicitly documents an independent reproduction. The 21 reading groups organize papers by the physical cost or engineering constraint they address. Five-line entries follow the [seven-question full-text review](../CURATION.md#seven-question-full-text-review); the remaining one-line entries are catalog summaries, not completed cards. Admission provenance remains in the [review records](../reviews/README.md).
 
@@ -461,7 +461,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 <a name="fusion-pipelines--megakernels-24"></a>
 
-### Fusion, Pipelines & Megakernels (25)
+### Fusion, Pipelines & Megakernels (26)
 
 减少 Launch/中间物化，优化跨算子流水与动态执行。
 
@@ -525,6 +525,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [PolyGraph: Plan-Buffered CUDA Graphs for Adaptive Speculative Decoding](https://arxiv.org/abs/2610.23861v1) | arXiv 2026 (preprint) | **[problem]** 投机步长随轮次变化，批量与步长的乘积会改变验证行数。<br>**[gap]** 穷举捕图拉长初始化，按需捕图把成本留到请求路径，最大尺寸补位还会执行无效 tile。<br>**[approach]** 固定最大网格和地址，回放前写入 28 字节计划，由定制 Triton 核跳过越界 tile。<br>**[evidence]** [表 3–4](https://arxiv.org/pdf/2610.23861v1#page=5) 单 H800、Qwen2.5-3B 形状、400 请求合成回放，64 图全捕与单图方案的步 P99 同为 18.4 ms，预构建从 3915 降到 93 ms；按需捕图为 62.0 ms。<br>**[takeaway]** 固定步长 1 时才显出相对补到 8 的大幅节省；这里没有生产调度器或分页 KV，不能把构图节省计入稳态吞吐。 |
 | 2026 | [BaseRT: Best-in-Class LLM Inference on Apple Silicon via Native Metal](https://arxiv.org/abs/2607.00501) | arXiv 2026 (preprint) | **[problem]** Apple Silicon 上通用可移植执行栈的 dispatch 和内存路径难贴合统一内存。<br>**[gap]** 沿用通用 kernel 在小模型、小 batch 容易由固定开销主导。<br>**[approach]** BaseRT 直接用 Metal 管执行、内存和融合流水，自主实现常见运算路径。<br>**[evidence]** M4 Pro、tg128 的 Q4/Q8 decode 对 llama.cpp 为 1.04–1.56×，但表 1 的 Gemma-4-26B-A4B Q4 对 MLX 只有 0.90×；模型、量化格式、Metal 后端须同时列出。<br>**[takeaway]** Metal 的收益不能外推到 PCIe GPU，也需核对模型量化是否对齐。 [全文](https://arxiv.org/pdf/2607.00501) |
 | 2026 | [GraCE: Unlocking CUDA Graphs with Compiler Support for ML Workloads](https://www.usenix.org/conference/osdi26/presentation/ghosh) | OSDI 2026 | **[problem]** CUDA Graph 降 launch 但动态 shape、输入重绑定和图结构容易使框架退回。<br>**[gap]** 给整段盲 capture 可能因动态数据、额外拷贝或重放成本胜不过 eager。<br>**[approach]** GraCE 编译识别图边界并用指针间接层更新动态绑定，尽量保留可 replay 部分。<br>**[evidence]** OSDI 测试相对 PyTorch2-CG 几何均值 +29%；XLNet inference 达 3.36×，因为该对照实际未能捕获任何图而 GraCE 使 413 个 kernel 经图执行，不是已捕获同一图的 replay 自身快 3.36×。<br>**[takeaway]** 区分 graph admission、数据迁移与 replay 速度，再诊断 host overhead。 [全文](https://www.usenix.org/system/files/osdi26-ghosh.pdf) |
 | 2026 | [Taming Dynamic Diffusion LLM Inference through Virtual Static Execution](https://doi.org/10.1145/3797905.3800520) | ICS 2026 | **全文待核。** [ICS 会议日程](https://dipsa-qub.github.io/ICS2026-webpage/program/program.html)与[作者出版记录](https://pacman.cs.tsinghua.edu.cn/~zjd/publication/generated/dblp-confics-zhu-wlwlz-26/)确认是 Prism：以物理 bucket 稳定形状、跨迭代预算平滑工作，并跳过 padding；这是动态图适配，不是单算子本身加速。当前只把这些机制作为阅读线索，未核到原文实验的硬件、baseline 与计时边界，不引用吞吐或延迟倍数。<br>**待核问题** 固定有效 token 数，分别关闭跨迭代平滑和跳过填充，剩余的图重放收益有多少？ |
