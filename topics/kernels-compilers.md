@@ -137,7 +137,7 @@ Automated kernel engineering is an optimization loop: define the operator and wo
 
 **ForgeKernel code lesson.** A task card defines reference, shapes, numerical judge and budget. The run separates the architecture/teacher loop from candidate implementation; the default harness guard reverts evaluator-path edits and overlays the card's evaluation files on remote jobs. This is a useful correctness design, not proof that all possible reward hacking is prevented. The public V1 quickstart explicitly targets CUDA/CuTe DSL on Hopper/Blackwell; published Ascend benchmark submissions do not establish the same harness is runnable on every NPU. ForgeKernel, JustGoal and Kernel Forge are different projects.
 
-**How to evaluate.** Compare against a strong library and a goal-only agent at matched search budget; hold out shapes and inputs, freeze the oracle, report compile/search cost and inspect generated code. A faster isolated operator may regress when composed into an engine ([FastKernels](https://fastkernels.github.io/)). Compare the detailed evidence in [Kernel Automation & Tools](#kernel-automation--tools-28). Whole-engine evolution is a separate [Frontier](../frontiers/README.md), not a second name for kernel tuning.
+**How to evaluate.** Compare against a strong library and a goal-only agent at matched search budget; hold out shapes and inputs, freeze the oracle, report compile/search cost and inspect generated code. A faster isolated operator may regress when composed into an engine ([FastKernels](https://fastkernels.github.io/)). Compare the detailed evidence in [Kernel Automation & Tools](#kernel-automation--tools-29). Whole-engine evolution is a separate [Frontier](../frontiers/README.md), not a second name for kernel tuning.
 
 ## Foundations
 
@@ -163,7 +163,7 @@ Six directions organize the full bibliography; use the short reading routes belo
 | [Kernel DSL & Compilers](#kernel-dsl--compilers-22) | 22 | Triton/TileLang 等编程模型、IR、Layout 与代码生成。 |
 | [Fusion, Pipelines & Megakernels](#fusion-pipelines--megakernels-26) | 26 | 减少 Launch/中间物化，优化跨算子流水与动态执行。 |
 | [Communication, Memory & I/O](#communication-memory--io-19) | 19 | 数据搬运、跨卡通信、设备内存层级和异构执行。 |
-| [Kernel Automation & Tools](#kernel-automation--tools-28) | 28 | 自动搜索/调优、Profiling、Correctness 和诊断。 |
+| [Kernel Automation & Tools](#kernel-automation--tools-29) | 29 | 自动搜索/调优、Profiling、Correctness 和诊断。 |
 | **Total** | **144** | |
 
 ## Research literature — core reading routes
@@ -178,7 +178,7 @@ The most useful papers explain an execution principle or offer an inspectable im
 | **DSL / compiler** | [TVM → Ansor → TensorIR → ThunderKittens → TileLang](#kernel-dsl--compilers-21) | Tensorization, scheduling/search, tile abstractions and compiler-managed layout/pipelines. Implement one GEMM/attention kernel from the examples before comparing frameworks. |
 | **Fusion / megakernels** | [Foundations](#foundations): NanoFlow → [LightSeq, MPK, XY-Serve, FlashFuser, MegaOps, SubGPU](#fusion-pipelines--megakernels-24) | Operation-level overlap, persistent execution, dynamic-shape handling and finer dependency scheduling. Not every method needs one launch or one persistent kernel. |
 | **Communication / memory** | [TileLink, ParallelKittens, mKernel, DeltaLog](#communication-memory--io-19) | Tile-level compute/communication overlap, inter-device synchronization and recurrent-state materialization. |
-| **Kernel agents** | [JustGoal → KDA → CAKE → ForgeKernel; CANNBot-CAKE / KOPE](#kernel-automation--tools-28) | Compare agent scaffolding, IR constraints, profiler-backed evidence, reuse and benchmark integrity rather than leaderboard rank. |
+| **Kernel agents** | [JustGoal → KDA → CAKE → ForgeKernel; CANNBot-CAKE / KOPE](#kernel-automation--tools-29) | Compare agent scaffolding, IR constraints, profiler-backed evidence, reuse and benchmark integrity rather than leaderboard rank. |
 
 Architecture background and engineering artifacts above are reading references, not additional catalog rows. [Attention & Fusion](attention-fusion-map.md#3-read-existing-papers-by-technical-question) provides the more granular attention/fusion cross-index.
 
@@ -217,7 +217,7 @@ Architecture background and engineering artifacts above are reading references, 
 - **Kernel DSL & Compilers** · [算子语义给定后，编译器如何搜索调度和布局？](#算子语义给定后编译器如何搜索调度和布局)（6） · [改写计算图时，哪些中间结果能省掉或跨步复用？](#改写计算图时哪些中间结果能省掉或跨步复用)（3） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
 - **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（5） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（4） · [动态图、形状变化与共驻任务怎样避免反复启动？](#动态图形状变化与共驻任务怎样避免反复启动)（6）
 - **Communication, Memory & I/O** · [跨设备 tile 何时就绪并允许下游开算？](#跨设备-tile-何时就绪并允许下游开算)（7） · [如何减少访存、页映射与 I/O 控制开销？](#如何减少访存页映射与-io-控制开销)（5） · [如何在受限设备间划分计算和数据？](#如何在受限设备间划分计算和数据)（4） · [循环状态何时写回、缓存或重放？](#循环状态何时写回缓存或重放)（3）
-- **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存、数值与批不变性各需什么检查？](#访存数值与批不变性各需什么检查)（5） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（5） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（6） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（4）
+- **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存、数值与批不变性各需什么检查？](#访存数值与批不变性各需什么检查)（5） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（5） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（6） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（5）
 
 <a name="papers-137"></a>
 
@@ -227,7 +227,7 @@ Architecture background and engineering artifacts above are reading references, 
 
 <a name="papers-143"></a>
 
-## Papers (145)
+## Papers (146)
 
 Performance and quality figures below are author-reported unless a linked review explicitly documents an independent reproduction. The 21 reading groups organize papers by the physical cost or engineering constraint they address. Five-line entries follow the [seven-question full-text review](../CURATION.md#seven-question-full-text-review); the remaining one-line entries are catalog summaries, not completed cards. Admission provenance remains in the [review records](../reviews/README.md).
 
@@ -591,7 +591,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 <a name="kernel-automation--tools-26"></a>
 
-### Kernel Automation & Tools (28)
+### Kernel Automation & Tools (29)
 
 自动搜索/调优、Profiling、Correctness 和诊断。
 
@@ -664,10 +664,11 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 单核优化如何进入引擎并持续验收？
 
-**同题辨析** · TKCC 低成本热换候选，EngineAgent 与 VibeServe 扩大修改范围，SEIS 跨轮保留结果。记录每轮完整引擎回归，防止局部进步覆盖旧形状退化。
+**同题辨析** · TKCC 低成本热换候选，EngineAgent 与 VibeServe 扩大修改范围，SEIS 跨轮保留结果，μSmith 允许从整步依赖图重新组织专用引擎。记录每轮完整引擎回归，防止局部进步覆盖旧形状退化。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [μSmith: An Agentic Factory for the Fastest Specialized LLM Serving Engines](https://arxiv.org/abs/2612.02898v1) | arXiv 2026 (preprint) | **[problem]** 模型、设备和交互目标固定后，单独优化算子仍会留下跨核中间张量和串行等待。<br>**[gap]** 已有引擎的参数搜索通常保留执行边界，无法同时改变分工、融合与重叠。<br>**[approach]** 从整步可编译的核依赖图生成专用引擎，按节点耗时提案，经核测试、真实权重试跑和整体验收后留用，记录失败方向。<br>**[evidence]** [图 2、4 与 §5.3](https://arxiv.org/pdf/2612.02898v1#page=9) 在 GB300 上，DeepSeek-V4.1-Flash 的最佳单用户 P90 交互速率为同卡数 InferenceX 已发布 SGLang 记录的 1.42 倍；[附录图 12](https://arxiv.org/pdf/2612.02898v1#page=20)另核对 GSM8K。<br>**[takeaway]** 对手是已发布配置，不能据此归因给某个核。固定硬件预算，从无补丁的另一模型重启，才能检验优化经验是否迁移。 |
 | 2026 | [Together Compiler: Continual Compilation for AI Inference](https://arxiv.org/abs/2611.14681) | arXiv 2026 (preprint) | **[problem]** 面向生产模型的 forward pass 需要持续重新编译，离线 kernel microbenchmark 又可能看不到 MoE 数据相关开销。<br>**[gap]** 每个候选启动一次生产引擎的成本太高，单算子测得足够快却丢掉整条执行链。<br>**[approach]** TKCC 用可热换 forward 的持久引擎和分层测量低成本预选，再以代价模型先挑并行配置。<br>**[evidence]** 图 7 各配置中峰值 TPS 提升最高 2.6×；NVIDIA/AMD 的 AgentX 把输入（缓存命中也全计）加输出按卡和墙钟归一，另报 1/P90 ITL，Trainium2 则用约 70K 输入的合成多轮负载。<br>**[takeaway]** 把候选测量吞吐（文中最高 252×）、含缓存输入的服务 TPS 和用户看到的逐 token 速度分开；不同指标不能共用一个“加速”数字。 [全文](https://arxiv.org/pdf/2611.14681) |
 | 2026 | [EngineAgent: Agentizing On-Device LLM Inference Engines with Inference Stack Hierarchy Awareness and Hardware Abilities](https://arxiv.org/abs/2611.14356) | arXiv 2026 (preprint) | **[problem]** 端侧引擎加入新模型往往需要同时改转换、计算图、算子和设备 backend。<br>**[gap]** 通用 agent 只按文件找改动，容易漏掉依赖或无法复现 host 到手机的部署失败。<br>**[approach]** EngineAgent 预建引擎层级索引与设备构建/执行能力，用 builder/auditor 按阶段验证导出、交叉编译和真机 logits。<br>**[evidence]** 表 3 的 12 项五小时适配，DeepSeek/GPT 两种配置均为 9/12；同为 GPT-5.6 Sol，Codex 为 4/12，EngineAgent/Codex 平均模型调用费为 11.29/14.90 美元，过关要求真机各模态 logits 对齐。<br>**[takeaway]** 衡量的是模型启用与移植工程，不是设备 kernel 性能或 serving goodput。 [全文](https://arxiv.org/pdf/2611.14356) |
 | 2026 | [VibeServe: Can AI Agents Build Bespoke LLM Serving Systems?](https://arxiv.org/abs/2605.06068) | arXiv 2026 (preprint) | **[problem]** 不同模型、请求形态和硬件存在通用 serving 栈不会默认利用的局部机会。<br>**[gap]** 仅在既有框架内做参数搜索可能留住不必要的抽象，单次生成则难以保证正确与稳态性能。<br>**[approach]** VibeServe 外层搜索系统设计，内层实现、对照正确性并在目标工作负载上实测。<br>**[evidence]** 4×MI300A、Qwen3.5-397B-A17B 多轮对话在 p95 TTFT≤10 s、TPOT≤250 ms 下，定制引擎/已移植调优 SGLang 的峰值分别在 96/48 个会话，goodput 比为 2.33×；附录 B 给现有 SGLang 同样 105 小时（含移植）后，为 2,242 对 1,637 tok/s，即 1.37×。<br>**[takeaway]** 适用条件和调参范围应和比较组一起读，定向生成的整栈结果不能泛化到其他模型或生产请求分布。 [全文](https://arxiv.org/pdf/2605.06068) |

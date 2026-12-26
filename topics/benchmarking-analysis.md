@@ -24,6 +24,14 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
 
+### 昇腾算子评测与整引擎验收
+
+| 要验证什么 | 可用证据 | 复查要点 |
+|---|---|---|
+| 生成的算子能否在目标卡执行 | [CANNBench 公开任务](https://cannbench.com/benchmarks/official-tasks) · [V1.1.2 变更](https://cannbench.com/updates/cann-bench-v1-1-2-launch) · [光明实验室 A3 实践](https://www.gml.ac.cn/kydt/1015.html) | V1.1.2 的 53 个算子、1060 个公开用例未变，新增 950DT 元数据含按带宽推导的代理基线。分别保留实测卡型、用例、参考实现和通过率，A3 榜单与该版推导值不能混排。 |
+| 厂商披露的能力覆盖哪些工作 | [DeepSeek V4.1-Flash-1214](https://api-docs.deepseek.com/zh-cn/news/news261214/) | Internal-Ascend-Kernel-Bench 针对 950DT 复杂算子，Internal-RSI-Infra-Bench 还含通信、容错和集群排障。两套均为内部评测，不能直接用公开 CANNBench 还原其分数。 |
+| 优化是否经独立服务验收 | [InferRSI 架构](https://github.com/InferMatrixLab/InferRSI/blob/754085548376e782ced33436595697913cb479a7/docs/architecture.md) · [状态管理](https://github.com/InferMatrixLab/InferRSI/blob/754085548376e782ced33436595697913cb479a7/src/inferrsi/harness/manager/_state.py) | 对启用服务评测的任务，沿 `_service_final_reason` 检查待处理尝试、轮次与截止时间；未完成规定轮次或已超时都不能直接交付搜索时的最高分。再用[整引擎基准](#系统优化-agent-的成绩能否在新流量上复现)对比固定负载与独立复验。 |
+
 ### 从压测的到达过程读起
 
 - **固定平台的客户端到达。** [到达生成器](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L454-L516)在不使用 trace 时间戳、有限固定速率、无 ramp 且累计间隔非零时，将末次计划到达缩放至请求数除以目标速率。`burstiness=1` 的原始间隔服从指数分布，仍要另存缩放后的计划时刻。[保存逐请求明细](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2380-L2397)用 `--save-result --save-detailed`；[`start_times - queue_times`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1290-L1298)逐项只能还原创建任务前的时刻。
@@ -138,7 +146,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-24) | 24 | Benchmark 定义、真实 Trace、Agent/多模态负载。 |
+| [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-25) | 25 | Benchmark 定义、真实 Trace、Agent/多模态负载。 |
 | [Performance & Efficiency Studies](#performance--efficiency-studies-31) | 31 | 端到端吞吐、尾延迟、能耗以及优化技术的独立评估。 |
 | [Profiling & Diagnosis](#profiling--diagnosis-8) | 8 | 性能分析器、Tracing、可观测性和异常定位。 |
 | [Models & Simulators](#models--simulators-19) | 19 | 性能建模、容量估计、仿真和边界分析。 |
@@ -173,7 +181,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Serving Benchmarks & Workloads** · [回放是否保留突发、会话和缓存身份？](#回放是否保留突发会话和缓存身份)（7） · [哪项延迟真正预示 SLO 或任务失败？](#哪项延迟真正预示-slo-或任务失败)（6） · [设备时间、等待占用和任务成本怎样分摊？](#设备时间等待占用和任务成本怎样分摊)（7） · [系统优化 agent 的成绩能否在新流量上复现？](#系统优化-agent-的成绩能否在新流量上复现)（4）
+- **Serving Benchmarks & Workloads** · [回放是否保留突发、会话和缓存身份？](#回放是否保留突发会话和缓存身份)（7） · [哪项延迟真正预示 SLO 或任务失败？](#哪项延迟真正预示-slo-或任务失败)（6） · [设备时间、等待占用和任务成本怎样分摊？](#设备时间等待占用和任务成本怎样分摊)（7） · [系统优化 agent 的成绩能否在新流量上复现？](#系统优化-agent-的成绩能否在新流量上复现)（5）
 - **Performance & Efficiency Studies** · [供给、调度和并行通信分别限制多少容量？](#供给调度和并行通信分别限制多少容量)（7） · [压缩、分片和访存如何改变实际瓶颈？](#压缩分片和访存如何改变实际瓶颈)（5） · [投机接受率何时无法预测速度？](#投机接受率何时无法预测速度)（5） · [如何界定采样窗口与设备能耗边界？](#如何界定采样窗口与设备能耗边界)（4） · [如何把能量分摊到有效输出和任务？](#如何把能量分摊到有效输出和任务)（5） · [端侧与异构设备的标称算力能兑现多少？](#端侧与异构设备的标称算力能兑现多少)（5）
 - **Profiling & Diagnosis** · [怎样隔离冷启动、硬件与软件栈差异？](#怎样隔离冷启动硬件与软件栈差异)（3） · [如何低扰动关联请求、主机和设备事件？](#如何低扰动关联请求主机和设备事件)（4） · [怎样追踪跨工具调用的完整等待？](#怎样追踪跨工具调用的完整等待)（1）
 - **Models & Simulators** · [设备与算子模型怎样预测执行时间？](#设备与算子模型怎样预测执行时间)（4） · [模拟器能否重现排队、缓存和动态吞吐？](#模拟器能否重现排队缓存和动态吞吐)（5） · [如何预测拓扑、分离或卸载的收益边界？](#如何预测拓扑分离或卸载的收益边界)（7） · [怎样给不确定负载下的容量和排队设界？](#怎样给不确定负载下的容量和排队设界)（3）
@@ -186,11 +194,11 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="papers-106"></a>
 
-## Papers (107)
+## Papers (108)
 
 <a name="serving-benchmarks--workloads-23"></a>
 
-### Serving Benchmarks & Workloads (24)
+### Serving Benchmarks & Workloads (25)
 
 把 benchmark 先按它想复现的生产现象区分，再核对到达、输出、设备与应用信号是否匹配。
 
@@ -245,11 +253,12 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 系统优化 agent 的成绩能否在新流量上复现？
 
-**同题辨析** · RSIBench-Infra、ServerBench 与 InferenceBench 的题目和评分边界不同。核对是否允许改配置、是否重验正确性、是否复用开发流量。
+**同题辨析** · RSIBench-Infra 检查交付后的引擎，Infrathon 在相同 GPU 小时下改变连续搜索时长。与 ServerBench、InferenceBench 比较时先固定验收端。核对是否允许改配置、是否重验正确性、是否复用开发流量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [RSIBench-Infra: Can Agents Optimize Their Own Training and Inference Infrastructure at Production Scale?](https://arxiv.org/abs/2611.24395) | arXiv 2026 (Nov preprint) | **[problem]** Agent 调优实验常只看玩具系统，难判断能否在真实算力栈交付正确的优化。<br>**[gap]** 微基准或自动评分不覆盖镜像集成、训练/推理质量约束与独立验收。<br>**[approach]** 用 20 个生产规模训练/推理任务、官方 baseline 和可移植 OCI layer，独立验证任务输出与性能。<br>**[evidence]** [全文](https://arxiv.org/pdf/2611.24395) §3.4 的 20 项包含 16 推理和 4 训练；表 2 中 86/130 是八小时预算内超 1.10× 的混合任务结果，Claude 的 8/10 与全量配置的 16/20 不是同一分母。<br>**[takeaway]** 把它当任务和验收方法，不把混合成功率解读成 LLM 推理部署的加速幅度。 |
+| 2026 | [Infrathon: Benchmarking Language Agents for Real-World, Long-Horizon AI Infra Optimization](https://arxiv.org/abs/2611.11995v2) | arXiv 2026 (preprint) | **[problem]** 同样的 GPU 小时数，连续调一个系统和独立重启多次可能得出相反的模型排序。<br>**[gap]** 只看最后提交或单核得分，会漏掉跨模块集成所需的连续试错时间。<br>**[approach]** [25 项任务](https://github.com/InfrathonX/Infrathon/tree/d5594fa2b261592c3fa5ce3878d084495c5d608b)区分从头实现与改造基线，独立评测端记录私有测试的历史最佳分数。<br>**[evidence]** [图 8 与附录 C](https://arxiv.org/pdf/2611.11995v2#page=10) 两个模型、六项训练和推理任务等 GPU 时长，四次短跑取最佳相对一次长跑的分数比几何均值，算子为 102.6%，模块为 96.9%，系统为 77.3%。<br>**[takeaway]** 算子长跑为 12 小时，其余为 24 小时。这组消融只覆盖六题，复测时应同时保存最早通过正确性的时间和后续增益。 |
+| 2026 | [RSIBench-Infra: Can Agents Optimize Training and Inference Infrastructure at Production Scale?](https://arxiv.org/abs/2611.24395v2) | arXiv 2026 (Nov preprint) | **[problem]** Agent 调优实验常只看玩具系统，难判断能否在真实算力栈交付正确的优化。<br>**[gap]** 微基准或自动评分不覆盖镜像集成、训练/推理质量约束与独立验收。<br>**[approach]** ByteDance Seed 与清华 AIR 等团队固定负载、精度与可运行基线，独立验收候选交付物，另公布[任务及评分](https://rsibench-infra.github.io/)。<br>**[evidence]** [v2 §3.4、表 2](https://arxiv.org/pdf/2611.24395v2#page=7) 16 项推理与 4 项训练，八小时预算内通过验收且严格超过 1.10× 的任务，GPT-6 Astra + Codex 为 16/20，Claude Opus 5.5 + Claude Code 为 8/10。<br>**[takeaway]** 两者覆盖不同；[公开 Lite 版](https://github.com/GenSI-THUAIR/RSIBench-Infra/tree/bb77cf14c9b1e122db8c28256936fdf8ba0f7d2f)只有 5 个单 H200 任务，重跑时按同一子集比较。 |
 | 2026 | [ServerBench: How can your coding agents design specialized LLM serving systems?](https://arxiv.org/abs/2611.06841) | arXiv 2026 (Nov 4 preprint) | **[problem]** 给 coding agent 一台机器调优 serving 时，提高并发会增加产出价值，却也可能把更多会话推过 SLO。<br>**[gap]** 只追峰值 tok/s、只定静态并发或只看提交代码，会错过容量与负载的耦合。<br>**[approach]** 用重建文本保留多轮会话的输入长度、共享前缀、并行子分支与轮间等待，后继收到前驱响应才发出；按时延达标的服务价值/GPU 成本评分，与完成多少 token 不同。<br>**[evidence]** [全文 §11.1、表 5](https://arxiv.org/html/2611.06841v1#S11.SS1) 的两个新共同 seed、2×L40、Qwen3.5-9B、16 会话、1800 秒，两版均通过正确性检查，v1→v6 的合格价值分别升 1.35×、1.15×；开发时 20 会话虽有更高毛价值，却仅 64% 合格。<br>**[takeaway]** 要分辨是服务策略还是回放窗口改变结论：固定实现、并发与会话后，300 秒窗口的分数仍可比 1800 秒高，应用足够长的共同 seed 复核。 |
 | 2026 | [InferenceBench: A Benchmark for Open-Ended LLM Inference Optimization by AI Agents](https://arxiv.org/abs/2607.20468) | arXiv 2026 | **[problem]** Agent 在有限机器和时间中能查出许多优化点，但最终服务器可能只改少量参数或交付不稳定。<br>**[gap]** 仅相对 naive PyTorch 提速不足以说明 agent 优于调参，正确性和 holdout 也不能省。<br>**[approach]** 每个场景单独给 agent 一张 H100 和两小时，按三对开发与留出种子验收；每种搜索方法对每个引擎也分场景独立跑两小时。<br>**[evidence]** [全文](https://arxiv.org/html/2607.20468) 表 2 单 H100、2 小时限额，以 naive PyTorch 为分母，四场景几何均值为最强 agent 8.08×、默认 vLLM 4.05×、SMAC 调 vLLM 11.53×；同一表的请求吞吐场景却是默认 vLLM 48.69×、该 agent 33.93×。<br>**[takeaway]** 失败种子按 1× 而非剔除；不能把多个独立预算的最好成绩当作一次两小时内自动选引擎的结果。 |
 | 2026 | [FleetRSI: Scaling Recursive Self-Improvement for LLM Serving via Agent-GPU Disaggregation](https://arxiv.org/abs/2612.16214v1) | arXiv 2026 (preprint; Dec 11 announcement) | **[problem]** 自动优化完整推理引擎时，长时间的 agent 决策与短时 GPU 实验绑在一起，候选合并和引擎冷启动又会卡住共享集群。<br>**[gap]** 专用卡让等待成为空转，普通裸卡池又不保留已加载权重，串行验证也跟不上并行试验的候选。<br>**[approach]** 将 GPU-free 探索与状态化租约拆开，兼容编辑复用驻留引擎；累积候选前缀并行验证，但按直接前驱逐个验收并取消失败后缀。<br>**[evidence]** [全文 §5.1–5.5](https://arxiv.org/html/2612.16214v1#S5)：64×H20、BF16 Qwen3.8-27B、64 并发固定 1536 入/192 出，128 agent 的系统用 22.3 分钟达到 285 tok/s/GPU，8 个静态 agent 的最快 worker 用 35.2 分钟；同资源的 FIFO 消融在一小时内通过 11 个 trunk 变更，投机前缀验证通过 21 个。<br>**[takeaway]** 等卡数的主对照未等 agent 数，55× 是 40 分钟内从 1 agent/8 卡扩到 128 agents/64 卡的验证次数比（3→165），不是 serving 加速；固定 greedy token 验收和短轨迹也不证明跨工作负载泛化或下一代优化器变强。 |

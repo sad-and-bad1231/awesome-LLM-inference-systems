@@ -4,19 +4,19 @@
 
 Eight technical topics connect principles, upstream implementations, engineering developments, industry practice and research literature. Each publication has one primary home; cross-links are encouraged.
 
-The research inventory contains **1033 source-curated papers across 44 engineering directions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
+The research inventory contains **1035 source-curated papers across 44 engineering directions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
 | Mechanism | Canonical entries | Sub-groups | Start with this question |
 |---|---:|---:|---|
-| [Kernels & Compilers](kernels-compilers.md) | 145 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
+| [Kernels & Compilers](kernels-compilers.md) | 146 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
 | [KV Cache & Context Memory](kv-cache-memory.md) | 186 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
 | [Decoding Acceleration](decoding-acceleration.md) | 109 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
 | [Quantization & Compression](quantization-compression.md) | 59 | 6 | Does a smaller format reduce bytes, or also change arithmetic? [Diagnose the execution path](quantization-compression.md#quantization-diagnosis). |
 | [MoE & Sparse Execution](moe-sparse-execution.md) | 101 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Diagnose a slow MoE layer](moe-sparse-execution.md#diagnose-a-slow-moe-layer). |
 | [Runtime & Scheduling](runtime-scheduling.md) | 173 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
 | [Distributed & Disaggregated Serving](distributed-serving.md) | 153 | 5 | Which phase owns the state, and who pays for moving it? [Locate the bottleneck](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy). |
-| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 107 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
-| **Total** | **1033** | **44** | |
+| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 108 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
+| **Total** | **1035** | **44** | |
 
 ## SAGE 剖析入口
 
@@ -121,7 +121,7 @@ The research inventory contains **1033 source-curated papers across 44 engineeri
 
 - **能直接比较**的首选是同一论文、同一测试床里只改变一项机制的消融。跨论文若模型、精度、输入与生成长度、并发、硬件、基线或统计窗口不同，只比较机制与适用条件。结果均沿用原条目的来源，未独立复现实验。
 - **研究、上游与生产各回答一层问题。** 论文支持指定条件下的实验或推导。代码支持某版本存在一条实现路径，还要查设备、模型、开关和回退。企业报告仅支持披露过的环境。服务 API、离线测试和生产流量不可互相替代。
-- **记录形式与全文状态分开看。** 1011 篇有五段记录，22 篇为简述。参见[12 月 12 日对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)，该批统计是历史记录。按[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)，32 篇全文待核或待重核，含全部 22 篇简述和 10 篇五段记录。本次补齐 DepCache 和 FlashGen 的标记。其摘要、制品和旧定位可供追查，暂不据其做性能排名。其余条目也应按证据栏核对版本。
+- **记录形式与全文状态分开看。** 1013 篇有五段记录，22 篇为简述。参见[12 月 12 日对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)，该批统计是历史记录。按[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)，32 篇全文待核或待重核，含全部 22 篇简述和 10 篇五段记录。本次补齐 DepCache 和 FlashGen 的标记。其摘要、制品和旧定位可供追查，暂不据其做性能排名。其余条目也应按证据栏核对版本。
 
 [离线比较器生成方式](../CURATION.md#离线同题比较) · [企业档案](../organizations/README.md) · [上游项目](../communities/README.md)
 
