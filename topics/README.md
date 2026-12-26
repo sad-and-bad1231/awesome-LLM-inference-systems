@@ -42,12 +42,12 @@ The research inventory contains **1028 source-curated papers across 44 engineeri
 
 ### vLLM-HUST 公开项目
 
-按问题读各专题的「组织资源」。先从[官网目录](https://vllm-hust.sage.org.ai/plugins.html)或 [SAGE 项目卡](https://workbench.sage.org.ai/#/group-mods)查适配条件，再沿[组织仓库](https://github.com/orgs/vLLM-HUST/repositories)核实现行代码。表内也收研究原型、负结果和评测工具。安装、路径触发和端到端收益分别核对。
+按问题读各专题的「组织资源」。先从[官网目录](https://vllm-hust.sage.org.ai/plugins.html)或 [SAGE 项目卡](https://workbench.sage.org.ai/#/group-mods)查适配、生命周期和证据，再沿可公开访问的[组织仓库](https://github.com/orgs/vLLM-HUST/repositories)核查代码；私有实现只链接正式公开卡片或报告。表内也收研究原型、负结果和评测工具。安装、路径触发和端到端收益分别核对。
 
 | 入口 | 公开资源 |
 | --- | --- |
 | 运行基座 | [vLLM](https://github.com/vLLM-HUST/vllm-hust)、[vLLM Ascend](https://github.com/vLLM-HUST/vllm-ascend-hust)、[SGLang](https://github.com/vLLM-HUST/sglang-hust)、[Production Stack](https://github.com/vLLM-HUST/production-stack-hust)、[Triton Ascend](https://github.com/vLLM-HUST/triton-ascend-hust)、[vLLM Metal](https://github.com/vLLM-HUST/vllm-metal-hust) |
-| 扩展接入 | [Extension Manager](https://github.com/vLLM-HUST/extension-manager)、[扩展模板](https://github.com/vLLM-HUST/extension-template)、[MOD 模板](https://github.com/vLLM-HUST/vllm-hust-mod-template)、[补丁模板](https://github.com/vLLM-HUST/patch-plugin-template)、[Ascend 环境管理](https://github.com/vLLM-HUST/ascend-runtime-manager) |
+| 扩展接入 | [Extension Manager](https://vllm-hust.sage.org.ai/plugins.html#vllm-hust-extension-manager)、[扩展模板](https://github.com/vLLM-HUST/extension-template)、[MOD 模板](https://github.com/vLLM-HUST/vllm-hust-mod-template)、[补丁模板](https://github.com/vLLM-HUST/patch-plugin-template)、[Ascend 环境管理](https://github.com/vLLM-HUST/ascend-runtime-manager) |
 | 实验与协作 | [负载与评测](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks)、[组织文档](https://github.com/vLLM-HUST/vllm-hust-docs)、[开发入口](https://github.com/vLLM-HUST/vllm-hust-dev-hub)、[工作台](https://github.com/vLLM-HUST/vllm-hust-workstation)、[推理引擎导读](https://github.com/vLLM-HUST/intro-to-llm-inference-engines) |
 
 多轮 Agent 可以沿 [程序准入](runtime-scheduling.md#组织资源--公开-mod) → [副本与交接](distributed-serving.md#组织资源--公开-mod) → [前缀恢复](kv-cache-memory.md#组织资源--公开-mod) → [任务回放](benchmarking-analysis.md#组织资源--公开-mod) 串读。
