@@ -149,10 +149,10 @@ Engineering directions organize the research literature by primary mechanism; re
 | Direction | Papers | What to work on |
 |---|---:|---|
 | [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-27) | 27 | Benchmark 定义、真实 Trace、Agent/多模态负载。 |
-| [Performance & Efficiency Studies](#performance--efficiency-studies-31) | 31 | 端到端吞吐、尾延迟、能耗以及优化技术的独立评估。 |
+| [Performance & Efficiency Studies](#performance--efficiency-studies-34) | 34 | 端到端吞吐、尾延迟、能耗以及优化技术的独立评估。 |
 | [Profiling & Diagnosis](#profiling--diagnosis-8) | 8 | 性能分析器、Tracing、可观测性和异常定位。 |
-| [Models & Simulators](#models--simulators-20) | 20 | 性能建模、容量估计、仿真和边界分析。 |
-| [Correctness & Reliability](#correctness--reliability-15) | 15 | 输出一致性、运行时 Bug、可靠性及数值语义检查。 |
+| [Models & Simulators](#models--simulators-21) | 21 | 性能建模、容量估计、仿真和边界分析。 |
+| [Correctness & Reliability](#correctness--reliability-16) | 16 | 输出一致性、运行时 Bug、可靠性及数值语义检查。 |
 | [Kernel Benchmarks](#kernel-benchmarks-10) | 10 | 单算子评测与自动生成 Kernel 的 Correctness/Speed 验收。 |
 | **Total** | **107** | |
 
@@ -184,10 +184,10 @@ Engineering directions organize the research literature by primary mechanism; re
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
 - **Serving Benchmarks & Workloads** · [回放是否保留突发、会话和缓存身份？](#回放是否保留突发会话和缓存身份)（8） · [哪项延迟真正预示 SLO 或任务失败？](#哪项延迟真正预示-slo-或任务失败)（6） · [设备时间、等待占用和任务成本怎样分摊？](#设备时间等待占用和任务成本怎样分摊)（7） · [系统优化 agent 的成绩能否在新流量上复现？](#系统优化-agent-的成绩能否在新流量上复现)（6）
-- **Performance & Efficiency Studies** · [供给、调度和并行通信分别限制多少容量？](#供给调度和并行通信分别限制多少容量)（7） · [压缩、分片和访存如何改变实际瓶颈？](#压缩分片和访存如何改变实际瓶颈)（5） · [投机接受率何时无法预测速度？](#投机接受率何时无法预测速度)（5） · [如何界定采样窗口与设备能耗边界？](#如何界定采样窗口与设备能耗边界)（4） · [如何把能量分摊到有效输出和任务？](#如何把能量分摊到有效输出和任务)（5） · [端侧与异构设备的标称算力能兑现多少？](#端侧与异构设备的标称算力能兑现多少)（5）
+- **Performance & Efficiency Studies** · [供给、调度和并行通信分别限制多少容量？](#供给调度和并行通信分别限制多少容量)（7） · [压缩、分片和访存如何改变实际瓶颈？](#压缩分片和访存如何改变实际瓶颈)（5） · [投机接受率何时无法预测速度？](#投机接受率何时无法预测速度)（6） · [如何界定采样窗口与设备能耗边界？](#如何界定采样窗口与设备能耗边界)（5） · [如何把能量分摊到有效输出和任务？](#如何把能量分摊到有效输出和任务)（5） · [端侧与异构设备的标称算力能兑现多少？](#端侧与异构设备的标称算力能兑现多少)（6）
 - **Profiling & Diagnosis** · [怎样隔离冷启动、硬件与软件栈差异？](#怎样隔离冷启动硬件与软件栈差异)（3） · [如何低扰动关联请求、主机和设备事件？](#如何低扰动关联请求主机和设备事件)（4） · [怎样追踪跨工具调用的完整等待？](#怎样追踪跨工具调用的完整等待)（1）
-- **Models & Simulators** · [设备与算子模型怎样预测执行时间？](#设备与算子模型怎样预测执行时间)（4） · [模拟器能否重现排队、缓存和动态吞吐？](#模拟器能否重现排队缓存和动态吞吐)（5） · [如何预测拓扑、分离或卸载的收益边界？](#如何预测拓扑分离或卸载的收益边界)（8） · [怎样给不确定负载下的容量和排队设界？](#怎样给不确定负载下的容量和排队设界)（3）
-- **Correctness & Reliability** · [缓存改变后怎样验证决策保持一致？](#缓存改变后怎样验证决策保持一致)（4） · [如何定位数值漂移并检验批不变性？](#如何定位数值漂移并检验批不变性)（6） · [运行时异常与恢复怎样做回归验证？](#运行时异常与恢复怎样做回归验证)（5）
+- **Models & Simulators** · [设备与算子模型怎样预测执行时间？](#设备与算子模型怎样预测执行时间)（5） · [模拟器能否重现排队、缓存和动态吞吐？](#模拟器能否重现排队缓存和动态吞吐)（5） · [如何预测拓扑、分离或卸载的收益边界？](#如何预测拓扑分离或卸载的收益边界)（8） · [怎样给不确定负载下的容量和排队设界？](#怎样给不确定负载下的容量和排队设界)（3）
+- **Correctness & Reliability** · [缓存改变后怎样验证决策保持一致？](#缓存改变后怎样验证决策保持一致)（4） · [如何定位数值漂移并检验批不变性？](#如何定位数值漂移并检验批不变性)（6） · [运行时异常与恢复怎样做回归验证？](#运行时异常与恢复怎样做回归验证)（6）
 - **Kernel Benchmarks** · [通过正确性后还有多少内核真正快于强基线？](#通过正确性后还有多少内核真正快于强基线)（5） · [新 ISA、DSL 和端侧后端如何检验泛化？](#新-isadsl-和端侧后端如何检验泛化)（4） · [通信怎样在同一拓扑同时验收正确性与性能？](#通信怎样在同一拓扑同时验收正确性与性能)（1）
 
 <a name="papers-100"></a>
@@ -196,7 +196,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="papers-106"></a>
 
-## Papers (111)
+## Papers (116)
 
 <a name="serving-benchmarks--workloads-23"></a>
 
@@ -256,20 +256,20 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 系统优化 agent 的成绩能否在新流量上复现？
 
-**同题辨析** · RSIBench-Infra 检查交付后的引擎，Infrathon 在相同 GPU 小时下改变连续搜索时长，SWE-Serve 则检验跨模块功能是否可重复交付。与 ServerBench、InferenceBench 比较时先固定验收端。核对是否允许改配置、是否重验正确性、是否复用开发流量。
+**同题辨析** · LMSysDojo 用同配置专家补丁标定可得收益，RSIBench-Infra 检查交付后的引擎，Infrathon 在相同 GPU 小时下改变连续搜索时长。功能交付另见 [SWE-Serve](#运行时异常与恢复怎样做回归验证)。与 ServerBench、InferenceBench 比较时先固定验收端。核对是否允许改配置、是否重验正确性、是否复用开发流量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [SWE-Serve: Benchmarking Agentic Engineering For Production Inference Serving](https://arxiv.org/abs/2609.26777v1) | [ICLR 2027 · Accept](https://openreview.net/forum?id=Q5X79cYBFQ&noteId=dBF3B3zG6N) | **[problem]** 在推理仓接入新特性时，模型、运行时和 API 往往要一起修改。<br>**[gap]** 单核速度和已有服务的吞吐无法检验跨文件功能是否正确，也容易漏掉旧行为退化。<br>**[approach]** 从 SGLang 变更构造 53 题，用空补丁和参考补丁校验隐藏测试，按题加入服务端回归或性能门槛。<br>**[evidence]** [表 2–3](https://arxiv.org/pdf/2609.26777v1#page=7) CPU 或单 H100、mini-SWE-agent，Claude Opus 5 与 GPT-5.6 Sol 平均 pass@1 都为 75%，三次全部通过的任务比例分别为 70% 与 68%。<br>**[takeaway]** 看任务能否稳定交付时要保留三次全过率。通过测试仍需核对接口兼容性，不能据此推断线上吞吐。 |
-| 2026 | [Infrathon: Benchmarking Language Agents for Real-World, Long-Horizon AI Infra Optimization](https://arxiv.org/abs/2611.11995v2) | arXiv 2026 (preprint) | **[problem]** 同样的 GPU 小时数，连续调一个系统和独立重启多次可能得出相反的模型排序。<br>**[gap]** 只看最后提交或单核得分，会漏掉跨模块集成所需的连续试错时间。<br>**[approach]** [25 项任务](https://github.com/InfrathonX/Infrathon/tree/d5594fa2b261592c3fa5ce3878d084495c5d608b)区分从头实现与改造基线，独立评测端记录私有测试的历史最佳分数。<br>**[evidence]** [图 8 与附录 C](https://arxiv.org/pdf/2611.11995v2#page=10) 两个模型、六项训练和推理任务等 GPU 时长，四次短跑取最佳相对一次长跑的分数比几何均值，算子为 102.6%，模块为 96.9%，系统为 77.3%。<br>**[takeaway]** 算子长跑为 12 小时，其余为 24 小时。这组消融只覆盖六题，复测时应同时保存最早通过正确性的时间和后续增益。 |
+| 2026 | [LMSysDojo: Building Scalable Analytical Agents for Optimizing LLM Serving Systems](https://arxiv.org/abs/2612.31405v2) | [ICLR 2027 · Accept](https://openreview.net/forum?id=QXGwEoZbbM&noteId=Jw56iKcJwU) | **[problem]** 优化推理仓时，原始系统离可实现性能有多远会影响补丁的表观收益。<br>**[gap]** 只比加速倍数会奖励起点较差的任务，也区分不了选错瓶颈和实现失败。<br>**[approach]** LMSysDojo 从 vLLM、SGLang 已合入的性能补丁重建隔离环境，同配置运行专家修复作为参照，先筛选瓶颈分析再实现。<br>**[evidence]** [作者稿 v2 表 1](https://arxiv.org/pdf/2612.31405v2#page=11) 8×H100 节点、Opus 5 与 Claude Code，在截止日期后的 35 项留出任务，直接优化、结构化分析后十选一、再加迭代检查的端到端归一化增益分别为 60.1%、77.3%、82.7%。<br>**[takeaway]** 100% 代表达到专家补丁收益。十选一增加分析预算，不能把分数差额当成服务吞吐增幅。 |
+| 2026 | [Infrathon: Benchmarking Language Agents for Real-World, Long-Horizon AI Infra Optimization](https://arxiv.org/abs/2611.11995v2) | arXiv 2026 (preprint) | **[problem]** 同样的 GPU 小时数，连续调一个系统和独立重启多次可能得出相反的模型排序。<br>**[gap]** 只看最后提交或单核得分，会漏掉跨模块集成所需的连续试错时间。<br>**[approach]** [25 项任务](https://github.com/InfrathonX/Infrathon/tree/d5594fa2b261592c3fa5ce3878d084495c5d608b)区分从头实现与改造基线，独立评测端记录私有测试的历史最佳分数。<br>**[evidence]** [图 8](https://arxiv.org/pdf/2611.11995v2#page=11) 与[附录 C](https://arxiv.org/pdf/2611.11995v2#page=28) 两个模型、六项训练和推理任务等 GPU 时长，四次短跑取最佳相对一次长跑的分数比几何均值，算子为 102.6%，模块为 96.9%，系统为 77.3%。<br>**[takeaway]** 算子长跑为 12 小时，其余为 24 小时。这组消融只覆盖六题，复测时应同时保存最早通过正确性的时间和后续增益。 |
 | 2026 | [RSIBench-Infra: Can Agents Optimize Training and Inference Infrastructure at Production Scale?](https://arxiv.org/abs/2611.24395v2) | arXiv 2026 (Nov preprint) | **[problem]** Agent 调优实验常只看玩具系统，难判断能否在真实算力栈交付正确的优化。<br>**[gap]** 微基准或自动评分不覆盖镜像集成、训练/推理质量约束与独立验收。<br>**[approach]** ByteDance Seed 与清华 AIR 等团队固定负载、精度与可运行基线，独立验收候选交付物，另公布[任务及评分](https://rsibench-infra.github.io/)。<br>**[evidence]** [v2 §3.4、表 2](https://arxiv.org/pdf/2611.24395v2#page=7) 16 项推理与 4 项训练，八小时预算内通过验收且严格超过 1.10× 的任务，GPT-6 Astra + Codex 为 16/20，Claude Opus 5.5 + Claude Code 为 8/10。<br>**[takeaway]** 两者覆盖不同；[公开 Lite 版](https://github.com/GenSI-THUAIR/RSIBench-Infra/tree/bb77cf14c9b1e122db8c28256936fdf8ba0f7d2f)只有 5 个单 H200 任务，重跑时按同一子集比较。 |
 | 2026 | [ServerBench: How can your coding agents design specialized LLM serving systems?](https://arxiv.org/abs/2611.06841) | arXiv 2026 (Nov 4 preprint) | **[problem]** 给 coding agent 一台机器调优 serving 时，提高并发会增加产出价值，却也可能把更多会话推过 SLO。<br>**[gap]** 只追峰值 tok/s、只定静态并发或只看提交代码，会错过容量与负载的耦合。<br>**[approach]** 用重建文本保留多轮会话的输入长度、共享前缀、并行子分支与轮间等待，后继收到前驱响应才发出；按时延达标的服务价值/GPU 成本评分，与完成多少 token 不同。<br>**[evidence]** [全文 §11.1、表 5](https://arxiv.org/html/2611.06841v1#S11.SS1) 的两个新共同 seed、2×L40、Qwen3.5-9B、16 会话、1800 秒，两版均通过正确性检查，v1→v6 的合格价值分别升 1.35×、1.15×；开发时 20 会话虽有更高毛价值，却仅 64% 合格。<br>**[takeaway]** 要分辨是服务策略还是回放窗口改变结论：固定实现、并发与会话后，300 秒窗口的分数仍可比 1800 秒高，应用足够长的共同 seed 复核。 |
-| 2026 | [InferenceBench: A Benchmark for Open-Ended LLM Inference Optimization by AI Agents](https://arxiv.org/abs/2607.20468) | arXiv 2026 | **[problem]** Agent 在有限机器和时间中能查出许多优化点，但最终服务器可能只改少量参数或交付不稳定。<br>**[gap]** 仅相对 naive PyTorch 提速不足以说明 agent 优于调参，正确性和 holdout 也不能省。<br>**[approach]** 每个场景单独给 agent 一张 H100 和两小时，按三对开发与留出种子验收；每种搜索方法对每个引擎也分场景独立跑两小时。<br>**[evidence]** [全文](https://arxiv.org/html/2607.20468) 表 2 单 H100、2 小时限额，以 naive PyTorch 为分母，四场景几何均值为最强 agent 8.08×、默认 vLLM 4.05×、SMAC 调 vLLM 11.53×；同一表的请求吞吐场景却是默认 vLLM 48.69×、该 agent 33.93×。<br>**[takeaway]** 失败种子按 1× 而非剔除；不能把多个独立预算的最好成绩当作一次两小时内自动选引擎的结果。 |
+| 2026 | [InferenceBench: A Benchmark for Open-Ended LLM Inference Optimization by AI Agents](https://arxiv.org/abs/2607.20468) | [ICLR 2027 · Accept](https://openreview.net/forum?id=Ns3mHOVa2R&noteId=td3fmjrzWW) | **[problem]** Agent 在有限机器和时间中能查出许多优化点，但最终服务器可能只改少量参数或交付不稳定。<br>**[gap]** 仅相对 naive PyTorch 提速不足以说明 agent 优于调参，正确性和 holdout 也不能省。<br>**[approach]** 每个场景单独给 agent 一张 H100 和两小时，按三对开发与留出种子验收；每种搜索方法对每个引擎也分场景独立跑两小时。<br>**[evidence]** [全文](https://arxiv.org/html/2607.20468) 表 2 单 H100、2 小时限额，以 naive PyTorch 为分母，四场景几何均值为最强 agent 8.08×、默认 vLLM 4.05×、SMAC 调 vLLM 11.53×；同一表的请求吞吐场景却是默认 vLLM 48.69×、该 agent 33.93×。<br>**[takeaway]** 失败种子按 1× 而非剔除；不能把多个独立预算的最好成绩当作一次两小时内自动选引擎的结果。 |
 | 2026 | [FleetRSI: Scaling Recursive Self-Improvement for LLM Serving via Agent-GPU Disaggregation](https://arxiv.org/abs/2612.16214v1) | arXiv 2026 (preprint; Dec 11 announcement) | **[problem]** 自动优化完整推理引擎时，长时间的 agent 决策与短时 GPU 实验绑在一起，候选合并和引擎冷启动又会卡住共享集群。<br>**[gap]** 专用卡让等待成为空转，普通裸卡池又不保留已加载权重，串行验证也跟不上并行试验的候选。<br>**[approach]** 将 GPU-free 探索与状态化租约拆开，兼容编辑复用驻留引擎；累积候选前缀并行验证，但按直接前驱逐个验收并取消失败后缀。<br>**[evidence]** [全文 §5.1–5.5](https://arxiv.org/html/2612.16214v1#S5)：64×H20、BF16 Qwen3.8-27B、64 并发固定 1536 入/192 出，128 agent 的系统用 22.3 分钟达到 285 tok/s/GPU，8 个静态 agent 的最快 worker 用 35.2 分钟；同资源的 FIFO 消融在一小时内通过 11 个 trunk 变更，投机前缀验证通过 21 个。<br>**[takeaway]** 等卡数的主对照未等 agent 数，55× 是 40 分钟内从 1 agent/8 卡扩到 128 agents/64 卡的验证次数比（3→165），不是 serving 加速；固定 greedy token 验收和短轨迹也不证明跨工作负载泛化或下一代优化器变强。 |
 
 <a name="performance--efficiency-studies-28"></a>
 
-### Performance & Efficiency Studies (31)
+### Performance & Efficiency Studies (34)
 
 将收益归因到具体机制：改变供给、字节、候选预算，还是完成任务的成本。对照条件不一致不能相互外推。
 
@@ -307,10 +307,11 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 投机接受率何时无法预测速度？
 
-**同题辨析** · SPEED-Bench 给出同接受长度不同速度的例子，预算扫描显示负载会改变收益。Qwen4 单卡还揭示生成契约的影响；记录每轮有效提交、验证位置和轮时的联合分布。
+**同题辨析** · SPEED-Bench 给出同接受长度不同速度的例子，预算扫描显示负载会改变收益，稀疏 MoE 的验证代价还取决于路由重叠和各核带宽。Qwen4 单卡还揭示生成契约的影响；记录每轮有效提交、验证位置和轮时的联合分布。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [Why Speculative Decoding Works Better Than Predicted on Sparse MoE Models](https://arxiv.org/abs/2610.38981v1) | [NeurIPS 2026 · Poster](https://neurips.cc/virtual/2026/poster/150811) | **[problem]** 按验证时激活的专家字节预测，部分细粒度 MoE 的实测验证代价却低得多。<br>**[gap]** 权重份额不等于设备时间份额，跨位置共用的专家还可能从缓存读到。<br>**[approach]** 固定草稿长度，分别测单 token 目标步与验证步耗时之比 TE、路由重叠、各核带宽和 L2 命中。<br>**[evidence]** [表 1](https://arxiv.org/pdf/2610.38981v1#page=5)与[表 5](https://arxiv.org/pdf/2610.38981v1#page=7) 在 H100、FP8 TP1、batch 1、K=3 下，Qwen3-30B 的预测与实测 TE 为 0.51 和 0.82，Mixtral-8x7B 为 0.43 和 0.49。<br>**[takeaway]** Qwen3-30B 的 MoE 占权重 66.7%，却只占 GPU 时间 33%。TE 不含起草，复测要另计草稿耗时和有效提交数。 |
 | 2026 | [Scaling Up, Speeding Up: A Benchmark of Speculative Decoding for Efficient LLM Test-Time Scaling](https://openreview.net/forum?id=DjOmnwX4wJ) | ICLR 2026 | **[problem]** test-time scaling 既有长推理输出内部的重复，也可能有多轮或多候选之间的重合。<br>**[gap]** 只在单回答的普通推理测 spec，会错过跨轮复用和高温采样下的失配。<br>**[approach]** 在 multi-round thinking、best-of-N 等框架下比较树、模型和历史提案，并按温度报告。<br>**[evidence]** [全文](https://arxiv.org/pdf/2509.04474) 表 3 的贪心多轮 EAGLE-3，从 Qwen3-8B 换到 R1-Distill-Llama-8B，组均 MAT 4.38→2.35、组均加速 2.91×→1.93×；Qwen 的 3.04× 是单项，不是前一组平均。<br>**[takeaway]** 高接受率不是推理框架的性质，draft/target 对齐和是否跨轮重用都会改变排名。 |
 | 2026 | [Speculative Decoding: Performance or Illusion?](https://proceedings.mlsys.org/paper_files/paper/2026/hash/554e056fe2b6d9fd27ffcd3367ae1267-Abstract-Conference.html) | MLSys 2026 | **[problem]** 投机解码把内存瓶颈的部分开销换成额外算术，随着并发增加会逼近验证瓶颈。<br>**[gap]** 单 batch、单数据集下的速度或平均接受长度不能表明高负载更快。<br>**[approach]** 对 reasoning 和非 reasoning 任务并排扫 batch、模型、proposal 方法，再将时间分到各阶段。<br>**[evidence]** [全文](https://arxiv.org/html/2601.11580) Fig. 1：Llama3.1-8B/GSM8K 中 EAGLE 相对非投机的吞吐提速随 batch 1→128 从 1.73× 降至 1.21×。<br>**[takeaway]** 表 1 中无投机的平均输出长度本身也随 batch 变动；比较总完成时间时还要报告实际生成 token 数，不能把整段变短一概归因于每步变快。 |
 | 2026 | [SPEED-Bench: A Unified and Diverse Benchmark for Speculative Decoding](https://proceedings.mlr.press/v306/abramovich26a.html) | ICML 2026 | **[problem]** 不同文本域、输入长度与负载对 spec 的提案准确率和速度影响不一样。<br>**[gap]** 只从单一 corpus 抽 prompt 或跨引擎直接拼数字，会掩盖 domain 和 backend 条件。<br>**[approach]** 用定性领域集和分桶吞吐集分别量接受长度与端到端收益，标注 engine 和 proposal depth。<br>**[evidence]** [全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/abramovich26a/abramovich26a.pdf) 正式版表 1（B32、draft length 3、T=0）中，Llama3.3-70B 的 vanilla/EAGLE3 平均 AL 都是 2.44，速度却为 1.60×/1.90×；n-gram 也接受了 token（AL 1.41），仍只有 0.88×。<br>**[takeaway]** 接受长度相同也可有不同执行代价，比较前核对一致的 target 和 engine。 |
@@ -321,14 +322,15 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 如何界定采样窗口与设备能耗边界？
 
-**同题辨析** · TokenPowerBench 对齐多种遥测，LLM-PowerTrace 区分训练和服务。说明采样周期、电源边界、空闲扣除与起止同步，避免将整机和板卡直接相除。
+**同题辨析** · TokenPowerBench 对齐多种遥测，LLM-PowerTrace 区分训练和服务，功率超分辨率研究用外置仪表验证两次采样之间的估计。说明采样周期、电源边界、空闲扣除与起止同步，避免将整机和板卡直接相除。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [Software-Defined Temporal Super-Resolution of GPU Power Sensing for LLM Inference](https://arxiv.org/abs/2612.38030v1) | arXiv 2026 (preprint) | **[problem]** 预填充和解码交替造成亚秒级功耗起伏，板载遥测的更新周期可能远长于执行阶段。<br>**[gap]** 反复轮询同一读数不能恢复窗口内的峰谷。<br>**[approach]** 用外置仪表离线标定小型网络，将 1 Hz NVML 和 vLLM 请求日志映射为 20 Hz 估计序列。<br>**[evidence]** [表 3](https://arxiv.org/pdf/2612.38030v1#page=7) 单 RTX A4000、1047 个测试窗口、五个种子，相对保持上一读数，功率 MAE 从 13.79 降至 4.05 W，能量误差从 15.89% 降至 2.10%。<br>**[takeaway]** [表 16](https://arxiv.org/pdf/2612.38030v1#page=12) 的混合并发 MAE 升至 6.47 W。重建频率不是传感器采样率，换设备或频率策略需要重新标定。 |
 | 2026 | [Beyond Throughput: Performance and Energy Insights of LLM Inference Across AI Accelerators](https://doi.org/10.1109/IPDPS65963.2026.00083) | IPDPS 2026 | [full-text pending] [作者实验仓](https://github.com/SPEAR-UIC/IPDPS26-LLM-Energy)和[作者发表列表](https://lanzhiling.github.io/publications/)可核对论文身份；未取得 IEEE 正文或作者全文，不从代码或摘要补性能倍数。<br>**待核问题** 设备遥测还是整机功耗？是否扣除空闲，并把失败、输入和有效输出用同一口径统计？ |
 | 2026 | [Characterizing Performance-Energy Trade-offs of Large Language Models in Multi-Request Workflows](https://doi.org/10.1145/3801489.3806907) | PACM/POMACS 2026 (SIGMETRICS Abstract) | **[problem]** 单个 LLM 调用的能源最优配置未必适用于有依赖的多请求 workflow。<br>**[gap]** 独立请求或单一 token 吞吐基准会漏掉 sequential chain、跨请求 prefix 与 CPU/DRAM 能量。<br>**[approach]** 在单张 A100-40GB 上固定 Llama-2-7B 与 16 个用户，比较四类 workflow 的依赖、batch 和功率限制，用 Zeus 分别计 GPU、CPU、DRAM 能量；不是整机插座读数。<br>**[evidence]** [作者全文](https://arxiv.org/html/2604.09611) Fig. 4：vLLM/A100-40GB 上，search 在 batch 8 的每输出 token 能效约提升 2.6×，链式摘要却随 batch 增加变差。<br>**[takeaway]** 这是依赖和 cache 行为差异，不宜据此给所有 workflow 设置同一 batch 或功率目标。 |
 | 2026 | [TokenPowerBench: Benchmarking the Power Consumption of LLM Inference](https://doi.org/10.1609/aaai.v40i38.40535) | AAAI 2026 (Full Paper) | **[problem]** 优化 LLM 的 TPS 不保证每次请求省电，能源取决于计算阶段、格式、batch 和节点拓扑。<br>**[gap]** 只读单张卡的瞬时功率，无法描述 host、跨卡或 prefill/decode 的总能量。<br>**[approach]** 把 GPU 遥测、CPU/DRAM 的 RAPL 和 IPMI/PDU 整机读数分层记录；这些是不同计量边界，不应相加成总能耗。<br>**[evidence]** [全文](https://arxiv.org/pdf/2512.03024) Fig. 6 的 Llama3-405B/H100 集群上，FP8 权重相对 FP16 的每 token 能耗约降 30%；最重负载的 45→32 kJ 是每批能量，不是单个请求。<br>**[takeaway]** 同时给出质量目标与计量边界；这只是当时的模型、格式和部署，不是通用 FP8 节能比例。 |
-| 2026 | [LLM-PowerTrace: A Dataset of Time-Resolved GPU Power Traces for AI Compute](https://arxiv.org/abs/2610.38315) | arXiv 2026 (preprint; submitted Oct 28) | **[problem]** 平均功率盖掉请求到达和 batch 切换导致的 power ramp，容量规划与功率控制因此缺真实时序。<br>**[gap]** 单一功率平均值不反映并发、模型、精度或跨卡负载的不均衡。<br>**[approach]** 把 1,788 次微调与 405 次 serving 分开；推理用 DCGM 的板卡功率（字段 155）与累计能量（156），所谓节点功率是参与 GPU 之和，不含主机及制冷。<br>**[evidence]** [全文](https://arxiv.org/html/2610.38315) Tables 9–10：推理功率由 DCGM 每 100 ms 采样；闭环并发扫描限制 in-flight 为 1–256，数据还包含区别于推理的训练配置。<br>**[takeaway]** 这些是功率轨迹而非逐 kernel 能量探针，粒度内事件或同步周期需独立测量。 |
+| 2026 | [LLM-PowerTrace: A Dataset of Time-Resolved GPU Power Traces for AI Compute](https://arxiv.org/abs/2610.38315) | [ICLR 2027 · Accept](https://openreview.net/forum?id=kEzHZvnAee&noteId=VlEcQFGZPo) · Oct 28 稿 | **[problem]** 平均功率盖掉请求到达和 batch 切换导致的 power ramp，容量规划与功率控制因此缺真实时序。<br>**[gap]** 单一功率平均值不反映并发、模型、精度或跨卡负载的不均衡。<br>**[approach]** 把 1,788 次微调与 405 次 serving 分开；推理用 DCGM 的板卡功率（字段 155）与累计能量（156），所谓节点功率是参与 GPU 之和，不含主机及制冷。<br>**[evidence]** [全文](https://arxiv.org/html/2610.38315) Tables 9–10：推理功率由 DCGM 每 100 ms 采样；闭环并发扫描限制 in-flight 为 1–256，数据还包含区别于推理的训练配置。<br>**[takeaway]** 这些是功率轨迹而非逐 kernel 能量探针，粒度内事件或同步周期需独立测量。 |
 
 ##### 如何把能量分摊到有效输出和任务？
 
@@ -346,10 +348,11 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 端侧与异构设备的标称算力能兑现多少？
 
-**同题辨析** · 移动 SoC 的算子回退、端侧小矩阵发射与 VLA 视觉链都可能压低有效利用率。分别测阶段和数据转换，保持模型格式及温度可比。
+**同题辨析** · 移动 SoC 的算子回退、端侧小矩阵发射与 VLA 视觉链都可能压低有效利用率。SiliconBench 还核对统一内存压力下的完成率与输出保真度。分别测阶段和数据转换，保持模型格式及温度可比。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [SiliconBench: Speed, Memory, and Fidelity for LLM Serving on Unified-Memory Desktops](https://arxiv.org/abs/2609.19169v1) | [NeurIPS 2026 · Poster](https://neurips.cc/virtual/2026/poster/139658) | **[problem]** 统一内存桌面上，服务进程能完成请求时，整机仍可能逼近物理内存上限。<br>**[gap]** 只记录配置中的缓存预算和成功数，会漏掉其他分配以及并发增加后的吞吐回落。<br>**[approach]** SiliconBench 对齐聊天与 agent 请求，联合记录完成数、整机峰值内存和吞吐，另以参考输出审查保真度。<br>**[evidence]** [图 5](https://arxiv.org/pdf/2609.19169v1#page=9) 64 GB Apple M5 Pro、Qwen3-0.6B BF16，agent 并发 8 时 mistral.rs 用到 59.3 GB，仅完成 13/100；sglang 与 vllm-mlx 各完成六组共 600 个请求，仍出现高内存占用。<br>**[takeaway]** 比较并发曲线时保留未完成请求，分别判定内存余量、可持续吞吐和输出保真度。 |
 | 2026 | [Performance Characterization and Optimization of LLM Inference on Tenstorrent AI Accelerators](https://doi.org/10.1007/978-3-032-35251-4_32) | Euro-Par 2026 (Springer LNCS imprint 2027) | [full-text pending] [Springer 正式条目](https://link.springer.com/chapter/10.1007/978-3-032-35251-4_32)与[高丽大学机构记录](https://pure.korea.ac.kr/en/publications/performance-characterization-and-optimization-of-llm-inference-on/)可核实身份；[实验室页面](https://csarch.korea.ac.kr/publication/npu_analysis_europar26/)的摘要与 PDF 实际是另一篇 SparsePIM，不能据此判断 Chip-Pipe 的设计与收益。<br>**待核问题** 先以 Springer 正文核对 Chip-Pipe 的阶段边界、设备与参考实现，再判断是通信还是计算收益。 |
 | 2026 | [When NPUs Are Not Always Faster: A Stage-Level Analysis of Mobile LLM Inference](https://arxiv.org/abs/2605.27435) | arXiv 2026 (preprint) | **[problem]** 移动端把整图迁到 NPU 时，不支持算子会回退，轻算子也可能被调用和格式转换成本主导。<br>**[gap]** 只看 NPU 微基准不会暴露 fallback、跨 backend 同步与更长执行时间。<br>**[approach]** 在同一移动 SoC 将 prefill/decode 拆到 op、调用与调度，再测系统电池消耗。<br>**[evidence]** [全文](https://arxiv.org/html/2605.27435) §IV-E：Snapdragon 8 Gen 3 的 Llama-3.2-3B 全 offload 相对 CPU-only 在约 321/641/1,281 token 输入时电池消耗增 22%/32%/51%。<br>**[takeaway]** 同一 Snapdragon 8 Gen 3 上，CPU 的 prefill 快 1.27–1.62×，轻算子的 NPU 调用耗时可为活跃计算的 8–22×；应按阶段分派，而非把整图卸载的电池结果外推到所有 NPU。 |
 | 2026 | [Evaluating the Applicability of LLM Inference Optimizations on Apple Silicon](https://arxiv.org/abs/2610.31479) | arXiv 2026 (preprint; submitted Oct 22) | **[problem]** Apple 统一内存上的 low-bit 和 small-M 路径不能照搬 CUDA 的优化排序。<br>**[gap]** 只测较少读权重或算术利用率，无法推断 speculative decode 一轮的依赖执行和前端边界成本。<br>**[approach]** 分别测量 MLX/GGUF 格式、依赖链带宽、launch 和小 M 实际时间，再把自定义小 M 路径接到投机。<br>**[evidence]** [全文](https://arxiv.org/pdf/2610.31479) Table 4：Qwen3-8B 4-bit + 0.6B 4-bit draft、k=7、生成 256 token 时，stock spec 为 51.9 tok/s、自定义核为 59.0 tok/s，普通 decode 52.4 tok/s，取两次中位。<br>**[takeaway]** k=8 时 verifier 的 M=9 已越过自定义路径，两种投机实现都降到 45.1 tok/s：表内 1.00× 表示自定义对 stock 持平，对普通 decode 却只有约 0.86×。 |
@@ -401,7 +404,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="models--simulators-18"></a>
 
-### Models & Simulators (20)
+### Models & Simulators (21)
 
 先定义预测对象：算子时延、请求级时序、最优策略排序或稳定性边界，不同对象需要不同实测控制。
 
@@ -411,10 +414,11 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 设备与算子模型怎样预测执行时间？
 
-**同题辨析** · LLMCompass 搜索映射，LLMServingSim 联接服务与硬件，Charon 用算子图，GTSim 细到 tile。以想改变的参数决定所需粒度，再验模拟开销。
+**同题辨析** · LLMCompass 搜索映射，LLMServingSim 联接服务与硬件，Charon 用算子图，GTSim 细到 tile，Dooly 识别跨模型可以复用的算子测量。以想改变的参数决定所需粒度，再验模拟开销。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [Dooly: Configuration-Agnostic, Redundancy-Aware Profiling for LLM Inference Simulation](https://arxiv.org/abs/2605.07985v3) | [NeurIPS 2026 · Poster](https://neurips.cc/virtual/2026/poster/153452) | **[problem]** 为推理模拟器逐模型、逐后端采集算子时延，配置越多，重复测量越多。<br>**[gap]** 整份模型配置不同并不意味着每个算子的输入维度都变了。<br>**[approach]** Dooly 在一次前向中跟踪维度来自模型还是请求，复用相同算子配置的测量，只扫描尚未覆盖的请求维度。<br>**[evidence]** [表 3](https://arxiv.org/pdf/2605.07985v3#page=9) 12 个模型、三种注意力后端，逐配置采集需 26.54 GPU 小时，按架构参数复用需 15.97，Dooly 需 11.58。<br>**[takeaway]** 节省 56.4% 的分母是从头测量。预测精度另见[图 3](https://arxiv.org/pdf/2605.07985v3#page=8)，换图模式或内核调度后需重验可复用范围。 |
 | 2024 | [LLMCompass: Enabling Efficient Hardware Design for Large Language Model Inference](https://ieeexplore.ieee.org/abstract/document/10609604) | ISCA 2024 | **[problem]** 在 TPU/GPU 设计尚未可用时，推理硬件探索又需要跨多种 tile/互联映射估算 latency。<br>**[gap]** 只用峰值算力和带宽的 roofline 难解释实际 operator shape 与映射差。<br>**[approach]** LLMCompass 分开描述硬件、算子、映射和互联，并搜索不同 tile 执行策略。<br>**[evidence]** [作者全文](https://arxiv.org/html/2312.03134) §III-C/Fig. 5：A100、MI210、TPUv3 的测试中，平均算子误差 10.4%；阶段均值 4.1% 背后，prefill 为 0.69%、decode 达 7.5%。<br>**[takeaway]** 适合比较架构设计点，不应直接拿其误差填运行时 queue/SLO 的可信区间。 |
 | 2024 | [LLMServingSim: A HW/SW Co-Simulation Infrastructure for LLM Inference Serving at Scale](https://doi.org/10.1109/IISWC63097.2024.00012) | IISWC 2024 | **[problem]** 硬件模拟器可以精细计算算子，却很难负担请求级队列或长时间并发生产服务。<br>**[gap]** 只做模型单次前向无法看到 continuous batching、并行策略或 KV 资源政策。<br>**[approach]** 将 serving 层与可复用的计算、内存和互联后端联立，并缓存相同算子形状结果。<br>**[evidence]** [作者全文](https://arxiv.org/html/2408.05499) §VI/Fig. 6–7：将 128×128、1 GHz 的模拟 NPU 配到近似 RTX 3090，对照 TP1/4 的真实 vLLM 吞吐，报告平均误差约 14.7%；另一组 8.88% 是与 NeuPIMs 模拟器的几何平均误差。<br>**[takeaway]** 能追踪批次不等于还原 GPU kernel：作者将高负载生成吞吐的偏差部分归因于模型里没有 FlashAttention；模拟耗时也不能当成服务加速。 |
 | 2026 | [Charon: A Unified and Fine-Grained Simulator for Large-Scale LLM Training and Inference](https://proceedings.mlsys.org/paper_files/paper/2026/hash/dbc8ce0fdfcd55172d73fb05dbae07fc-Abstract-Conference.html) | MLSys 2026 | **[problem]** 模型的训练和推理执行图都涉及 launch、依赖与 collective overlap，简单串行成本相加会失真。<br>**[gap]** 只看端到端误差可能掩盖偏差在 operator 层相互抵消。<br>**[approach]** 用 op DAG 连接计算和带宽约束的通信后端，分别对照框架 trace 与关键路径。<br>**[evidence]** [MLSys 全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/dbc8ce0fdfcd55172d73fb05dbae07fc-Paper-Conference.pdf) Table 2(b)：Qwen3-8B、Hopper TP1 的 prefill attention 实测 3,923 μs、预测 3,906 μs，但 decode 同项 58.206 对 72.1 μs。<br>**[takeaway]** 同一张表里 decode attention 高估约 24%，prefill 却不到 1%；基线亦经修补和重校准，万卡 3.74% 对应训练时间，不是未校准推理尾延迟。 |
@@ -463,7 +467,7 @@ Engineering directions organize the research literature by primary mechanism; re
 | 2026 | [Dissecting the Carbon-SLO Tension in Geo-Distributed LLM Serving](https://arxiv.org/abs/2610.14571) | arXiv 2026 (preprint; submitted Oct 10; [authors' simulation code](https://github.com/topcuburak/carbon-slo-at-geoscale)) | **[problem]** 跨区路由去更清洁电网时可能造成局部排队，碳减排与请求 SLO 不能分别贪心。<br>**[gap]** 同一时刻的能耗与平均服务能力无法阻止多个 scheduler 作相同的负载决定。<br>**[approach]** 用实测 GPU step/power 校准模型，把碳强度、PUE 和多实例流量放进跨区回放。<br>**[evidence]** [全文](https://arxiv.org/html/2610.14571) Fig. 6(c) 对 Llama3.1-8B 的模型决策：scheduler 数翻倍时碳节省相近，SLO 违约率约 10.3%→19.4%。<br>**[takeaway]** 端到端实机验证仅覆盖单节点 A100/Llama-3.1-8B，重放时锁定到达、路由及实际输出长度；临近饱和 TTFT 误差仍有 28.5%，多轮前缀亲和性与跨区实际碳减排都不在这次验证内。 |
 | 2026 | [On the Fundamental Limits of Prefill-Based Decoding Length Prediction](https://arxiv.org/abs/2610.40541) | arXiv 2026 (preprint; Oct 29; author code linked in paper) | **[problem]** 随机解码时同一 prompt 可产生不同输出长度，prefill 结束时未必存在精确的长度标签。<br>**[gap]** 只给每 prompt 一个实测长度并训练回归器，会把随机方差误认为可学习偏差。<br>**[approach]** 从停止分布推导预测误差下限，再对单 prompt 多次采样检查长度方差与模型预测。<br>**[evidence]** [全文](https://arxiv.org/html/2610.40541) Fig. 3–4：Qwen3-32B/ShareGPT，300 prompt 各 200 次解码；MAE 与长度标准差的拟合斜率 0.774，接近正态假设下理论值 0.798。<br>**[takeaway]** 0.798σ 是条件正态模型的最优 MAE，不是所有 prompt 的硬界；且式 (9) 只推出“超出此基准的 MAE ≤ 到 oracle 均值的误差”，不能像 §5.3 那样把 38.6 tokens 反称为后者上界。 |
 
-### Correctness & Reliability (15)
+### Correctness & Reliability (16)
 
 先写出本次验收的参照物：与重算相比，答案还对吗、同一个候选还会被选中吗？与相同 seed 和固定执行路径相比，浮点值或 token 是否逐位相同？缓存生命周期与服务恢复另看资源合同和按时完成的会话，不用平均准确率替代。
 
@@ -499,10 +503,11 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 运行时异常与恢复怎样做回归验证？
 
-**同题辨析** · 历史缺陷统计给常见症状，Ekka 对齐中间激活，M2K 查调用约束，KVGuard 追页归属。回归验收须覆盖异常之后的下一次请求。
+**同题辨析** · 历史缺陷统计给常见症状，Ekka 对齐中间激活，M2K 查调用约束，KVGuard 追页归属。SWE-Serve 用参考补丁校验隐藏测试，比较跨模块功能能否重复交付。回归验收还须覆盖异常之后的下一次请求。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [SWE-Serve: Benchmarking Agentic Engineering For Production Inference Serving](https://arxiv.org/abs/2609.26777v1) | [ICLR 2027 · Accept](https://openreview.net/forum?id=Q5X79cYBFQ&noteId=dBF3B3zG6N) | **[problem]** 在推理仓接入新特性时，模型、运行时和 API 往往要一起修改。<br>**[gap]** 单核速度和已有服务的吞吐无法检验跨文件功能是否正确，也容易漏掉旧行为退化。<br>**[approach]** 从 SGLang 变更构造 53 题，用空补丁和参考补丁校验隐藏测试，按题加入服务端回归或性能门槛。<br>**[evidence]** [表 2](https://arxiv.org/pdf/2609.26777v1#page=4) 与[表 3](https://arxiv.org/pdf/2609.26777v1#page=7) CPU 或单 H100、mini-SWE-agent，Claude Opus 5 与 GPT-5.6 Sol 平均 pass@1 都为 75%，三次全部通过的任务比例分别为 70% 与 68%。<br>**[takeaway]** 看任务能否稳定交付时要保留三次全过率。通过测试仍需核对接口兼容性，不能据此推断线上吞吐。 |
 | 2026 | [A First Look at Bugs in LLM Inference Engines](https://doi.org/10.1145/3788873) | ACM TOSEM 2026 | **[problem]** 推理引擎的问题会在安装、转换、运行乃至服务负载变化时表现成不同症状。<br>**[gap]** 只统计 crash 或固定版本的 smoke test 会看不见错输出、性能下降和资源累积。<br>**[approach]** 对多个主流推理引擎的已修复记录分阶段标注症状、根因与维护成本。<br>**[evidence]** [期刊全文](https://chenzhenpeng18.github.io/papers/TOSEM26-LLMInference.pdf) 五个引擎共 929 条历史记录：表 3 中 setup 的 136 个症状有 132 个是 crash；表 4 的 158（21.3%）则属于 inference/serving 的算法实现根因标签，一条记录可有多个标签。<br>**[takeaway]** 从历史样本构建阶段分开的回归套件；所选项目的 issue 占比不是未来故障发生率。 |
 | 2026 | [Ekka: Automated Diagnosis of Silent Errors in LLM Inference](https://proceedings.mlr.press/v306/gu26q.html) | ICML 2026 | **[problem]** 推理框架常不崩溃却返回偏差，跨两个实现的张量命名和格式不一致让 root cause 难定位。<br>**[gap]** 只比较 final logits 或假定可按相同层名对应，不足以发现最早出现异常的组件。<br>**[approach]** 以近似等价实现为参考，映射组件、对齐中间激活，再将差异约束到嫌疑点。<br>**[evidence]** [会议全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/gu26q/gu26q.pdf) §5.1–5.2 的 17 个已知静默错误中，每次最多提名 3 个组件，单次正确归因率 80%，五次内 88%；表 3 的 0.84–0.88 则来自另一个 9 例子集的阈值实验。<br>**[takeaway]** pass@1 指一次诊断的候选集包含真实组件，不是“排第一”、修复成功或覆盖全部线上错误。 |
 | 2026 | [M2K: Making the Model-Kernel Interface Explicit for Reliable CUDA Kernel Verification](https://arxiv.org/abs/2603.24595) | SOSP 2026 (conference title M2K; early preprint Model2Kernel) | **[problem]** 高性能 CUDA kernel 在真实模型里的张量形状、stride 和 launch 约束跨越 Python、C++ 与设备边界。<br>**[gap]** 脱离 caller 给 verifier 随机 shape，容易遗漏真实路径或保留大量误报。<br>**[approach]** M2K 从 caller 抽取模型到 kernel 的输入合同，并在明确约束内做防御性静态验证。<br>**[evidence]** [全文](https://arxiv.org/pdf/2603.24595) 表 6 同一组 20 个已知缺陷，M2K 的 cuKLEE 后端在实际 vLLM kernel 上识别 15 个，换成简化程序则为 19 个；两列不能互称真实程序覆盖率。<br>**[takeaway]** CI 应连同验证结果保存调用方约束与可覆盖范围；简化程序上的成功不证明原系统安全。 |
@@ -538,7 +543,7 @@ Engineering directions organize the research literature by primary mechanism; re
 | 2026 | [KernelCraft: Benchmarking for Agentic Close-to-Metal Kernel Generation on Emerging Hardware](https://proceedings.mlr.press/v306/nie26c.html) | ICML 2026 | **[problem]** 新 ISA/加速器的内存与执行指令不像 CUDA，Agent 容易在组合 kernel 与工具链处卡住。<br>**[gap]** 只给熟悉 GPU 的高层 API 测试，无法知道 Agent 是否学会真实硬件约束。<br>**[approach]** 在 PLENA、AMD NPU、Coral NPU 及 CPU 上给 ISA/工具接口和分级变体，限预算验证可执行输出。<br>**[evidence]** [全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/nie26c/nie26c.pdf) ICML Table 5：GPT-5.2 在 PLENA、AMD NPU、Coral NPU 通过 56/100、19/110、35/75 个变体；同一 Softmax 题的五个变体分别过 5、0、4 个。<br>**[takeaway]** 各 ISA/工具链支持的题目不同，分母并不相等；应在共有算子与形状上比较，不能从总通过率推断哪块硬件算得更快。 |
 | 2026 | [TritonGym: A Benchmark for Agentic LLM Workflows in Triton GPU Code Generation](https://proceedings.mlr.press/v306/guan26d.html) | ICML 2026 | **[problem]** Triton agent 的比较容易混入不同的工具、验证脚本和反馈预算。<br>**[gap]** one-shot 代码生成并不测接收正确性、profiling 后如何迭代；PyTorch 与专家 Triton 参照也需分开。<br>**[approach]** 提供同一组函数调用和任务规范，按标准集、OOD、DSL 扩展报告编译/正确性与相对 oracle 的时延。<br>**[evidence]** [全文](https://raw.githubusercontent.com/mlresearch/v306/main/assets/guan26d/guan26d.pdf) ICML Table 1：跨任务 one-shot 的平均 Pass@1/Perf@1 为 32.8%/0.292，AlphaEvolve 流程为 42.3%/0.346；后者在交付候选前已用多轮搜索反馈。<br>**[takeaway]** Perf@K 取 K 个候选中最快正确解的「参考时长/候选时长」，全错记零；总均值不等于成功子集的平均速度，比较生成策略还要同时报搜索预算。 |
 | 2026 | [AscendKernelGen: LLM-Driven Kernel Generation for NPUs](https://aclanthology.org/2026.findings-acl.1533/) | ACL Findings 2026 (NOT ACL Main) | **[problem]** 低层 Ascend kernel 不仅要编译，还要正确处理 tiling、存储与动态 shape 后才有速度。<br>**[gap]** 用通用代码模型或只给编译反馈不够保证数值正确，也可能看不见复杂算子的吞吐。<br>**[approach]** NPUKernelBench 分难度和静/动态 shape；SFT/RL 组合把正确与工程反馈纳入生成评估。<br>**[evidence]** [全文](https://aclanthology.org/2026.findings-acl.1533.pdf) Findings Table 2：在 Qwen3-32B 经 SFT+RL、相同 pass@10 预算下，Level 2 的编译/执行通过率为 95.49%/64.28%，Level 3 则为 61.12%/1.67%。<br>**[takeaway]** Level 2 对厂商基线报 1.86×，但 Level 3 对应栏为 0.00×；高编译率尚未跨过执行门槛，不是复杂 Ascend 算子已普遍超过库实现。 |
-| 2026 | [EdgeKernelBench: Unified LLM-Driven Kernel Generation for Edge Backends](https://arxiv.org/abs/2610.24648) | arXiv 2026 (preprint; Oct 17; [benchmark/source](https://github.com/pillor9/EdgeKernelBench)) | **[problem]** 边缘 CPU、CUDA、OpenCL 设备的编译和并行约束不同，高层语义相同不表示后端都能生成有效 kernel。<br>**[gap]** 只与一个 untuned reference 比，会把 TVM 搜索能力或者设备差异错归 Agent。<br>**[approach]** 用相同语义任务跨三个 backend，固定一轮生成并对 tuned TVM、MNN、TensorRT 分别报表。<br>**[evidence]** [全文](https://arxiv.org/pdf/2610.24648) Table 1 相对 tuned TVM 的最高 Fast@1 从 L1 的 51.0%（GPT-5.6-sol/CUDA）变为 L2 的 16.2%（Gemini-3.7-Flash/OpenCL）、L3 的 4.0%（CUDA），且各后端可运行题集不同。<br>**[takeaway]** 这是一组按层级选出的最佳值，并非同一模型、设备一路退化的受控曲线；跨架构泛化应在共同可运行的任务上分别报编译、正确和加速。 |
+| 2026 | [EdgeKernelBench: Unified LLM-Driven Kernel Generation for Edge Backends](https://arxiv.org/abs/2610.24648) | [ICLR 2027 · Accept](https://openreview.net/forum?id=ANZI83pUJW&noteId=aiqMeSQa1h) · [benchmark/source](https://github.com/pillor9/EdgeKernelBench) · Oct 17 稿 | **[problem]** 边缘 CPU、CUDA、OpenCL 设备的编译和并行约束不同，高层语义相同不表示后端都能生成有效 kernel。<br>**[gap]** 只与一个 untuned reference 比，会把 TVM 搜索能力或者设备差异错归 Agent。<br>**[approach]** 用相同语义任务跨三个 backend，固定一轮生成并对 tuned TVM、MNN、TensorRT 分别报表。<br>**[evidence]** [全文](https://arxiv.org/pdf/2610.24648) Table 1 相对 tuned TVM 的最高 Fast@1 从 L1 的 51.0%（GPT-5.6-sol/CUDA）变为 L2 的 16.2%（Gemini-3.7-Flash/OpenCL）、L3 的 4.0%（CUDA），且各后端可运行题集不同。<br>**[takeaway]** 这是一组按层级选出的最佳值，并非同一模型、设备一路退化的受控曲线；跨架构泛化应在共同可运行的任务上分别报编译、正确和加速。 |
 
 #### 通信正确性与性能必须在同一拓扑验收
 

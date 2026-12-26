@@ -77,7 +77,7 @@ Fusion can remove materialization, redundant reductions, launch/synchronization 
 
 | If the question is about… | Canonical reading entry |
 |---|---|
-| Sparse token selection, quality and conditional compute | [Sparse Attention & Conditional Compute](moe-sparse-execution.md#sparse-attention--conditional-compute-27), e.g. MInference, Kascade, LServe |
+| Sparse token selection, quality and conditional compute | [Sparse Attention & Conditional Compute](moe-sparse-execution.md#sparse-attention--conditional-compute-28), e.g. MInference, Kascade, LServe |
 | State residency, prefix reuse, sparse KV retrieval | [KV Cache & Context Memory](kv-cache-memory.md), e.g. Marconi, HYPIC and Sparse KV Retrieval |
 | KV/recurrent-state precision and error | [Quantization & Compression](quantization-compression.md), KV Cache Quantization and Recurrent State Quantization |
 | Attention parallelism and collective coordination | [Distributed Serving](distributed-serving.md#parallelism--scale-up-26), e.g. RingAttention, Context Parallelism, TPLA, SPLASH |
