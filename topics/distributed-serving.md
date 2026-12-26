@@ -172,8 +172,8 @@ Engineering directions organize the research literature by primary mechanism; re
 | Direction | Papers | What to work on |
 |---|---:|---|
 | [Parallelism & Scale-Up](#parallelism--scale-up-27) | 27 | TP/PP/EP/CP、超节点/机架拓扑与扩展效率。 |
-| [Disaggregated Compute Stages](#disaggregated-compute-stages-37) | 37 | P/D、Attention–FFN 与多阶段资源解耦。 |
-| [KV Transfer & Communication](#kv-transfer--communication-29) | 29 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
+| [Disaggregated Compute Stages](#disaggregated-compute-stages-38) | 38 | P/D、Attention–FFN 与多阶段资源解耦。 |
+| [KV Transfer & Communication](#kv-transfer--communication-30) | 30 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
 | [Fleet Scaling & Reliability](#fleet-scaling--reliability-31) | 31 | 实例编排、弹性扩容、故障恢复及 Live Migration。 |
 | [Heterogeneous & Edge Serving](#heterogeneous--edge-serving-29) | 29 | 多种 GPU/NPU、CPU-GPU、边缘及跨设备推理。 |
 | **Total** | **153** | |
@@ -208,8 +208,8 @@ Engineering directions organize the research literature by primary mechanism; re
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
 - **Parallelism & Scale-Up** · [如何沿序列切分长上下文并动态调节分片？](#如何沿序列切分长上下文并动态调节分片)（6） · [流水线微批如何减少阶段空泡？](#流水线微批如何减少阶段空泡)（4） · [怎样在线切换并行布局而不做完整重启？](#怎样在线切换并行布局而不做完整重启)（7） · [如何减少张量并行通信或匹配互连？](#如何减少张量并行通信或匹配互连)（7） · [视频流水提高帧率时，首帧也会更早吗？](#视频流水提高帧率时首帧也会更早吗)（3）
-- **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（6） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（6） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（4） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（5） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
-- **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（7） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（6） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（6） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（5） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
+- **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（6） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（7） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（4） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（5） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
+- **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（7） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（6） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（6） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（6） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
 - **Fleet Scaling & Reliability** · [怎样让权重与执行图尽快进入可服务状态？](#怎样让权重与执行图尽快进入可服务状态)（7） · [集群怎样按成本、功耗和资源可用性放置请求？](#集群怎样按成本功耗和资源可用性放置请求)（7） · [如何保存和迁移已提交的请求状态？](#如何保存和迁移已提交的请求状态)（5） · [如何缩短进程恢复与备用实例接管时间？](#如何缩短进程恢复与备用实例接管时间)（5） · [部分 rank 故障后怎样修复通信和并行组？](#部分-rank-故障后怎样修复通信和并行组)（4） · [外部环境状态和策略权重怎样在集群中流动？](#外部环境状态和策略权重怎样在集群中流动)（3）
 - **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（7） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（5） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（4）
 
@@ -223,7 +223,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="papers-152"></a>
 
-## Papers (153)
+## Papers (155)
 
 <a name="parallelism--scale-up-29"></a>
 
@@ -320,7 +320,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 <a name="disaggregated-compute-stages-34"></a>
 
-### Disaggregated Compute Stages (37)
+### Disaggregated Compute Stages (38)
 
 先认清切开的是哪条边：P/D 通常交接已算前缀的 KV，一次交接后可连续生成；attention/expert 分离在每个 MoE 层、每个 decode step 交换激活；音频或图像链可能交接 embedding、token 或 latent。前者要问“搬一次能换多少步”，后两者更怕每步小消息、阶段速率不匹配。多轮对话又改变边界：D 已有历史时，比较“在 D 上算新增后缀，对现有流的干扰”和“送去 P 所增加的排队与状态交接”，不要只比两张卡的峰值算力。
 
@@ -346,7 +346,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2025 | [Nexus: Proactive Intra-GPU Disaggregation of Prefill and Decode in LLM Serving](https://arxiv.org/abs/2507.06608) | arXiv 2025 (preprint) | **[problem]** 单 GPU 也会发生 P/D 干扰，机间分离在小部署下又需要单独设备和状态空间。<br>**[gap]** 固定 SM 配额不能适配 KV 压力变化，同一配额下带宽竞争仍会改变 Decode 时间。<br>**[approach]** 用独立阶段执行和按 KV 占用切换的 SM 分配控制器，在同设备上调整两阶段的资源份额。<br>**[evidence]** [§6.2.2/Fig. 10](https://arxiv.org/html/2507.06608) 同为 2×L20、Qwen2.5-14B、Mixed workload，吞吐对 vLLM 为 2.2×、对 SGLang 为 2×，但 P95 TTFT 略高于 SGLang。<br>**[takeaway]** 单卡复用更灵活不等同于尾延迟隔离；不可和异设备 P/D 推出相同的显存/链路代价。 |
-| 2025 | [Prefill-Decode Aggregation or Disaggregation? Unifying Both for Goodput-Optimized LLM Serving](https://arxiv.org/abs/2508.01989) | arXiv 2025 (preprint) | **[problem]** TTFT 与 TPOT 都受约束时，纯聚合和纯分离分别会在阶段干扰和固定资源分割上失效。<br>**[gap]** 只有一个全局 chunk 调节量或一个静态 P:D 比例，不能把余量给当前有违约风险的请求。<br>**[approach]** TaiChi 用可执行两个阶段的 P-heavy/D-heavy 实例及不同 chunk size，再用 flowing Decode 和按长度路由移动延迟预算。<br>**[evidence]** [§5/Fig. 16](https://arxiv.org/html/2508.01989) 8×A100-80GB、Qwen2.5-14B、长文摘要与 Poisson 到达下，90% SLO 达标的最大请求率比纯分离高 77%；§2 的 Vidur 仿真是另一组证据。<br>**[takeaway]** 部署时应随 TTFT/TPOT 目标扫资源划分，而不是把 77% 外推到低延迟目标或不同网络。 |
+| 2026 | [Prefill-Decode Aggregation or Disaggregation? Unifying Both for Goodput-Optimized LLM Serving](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap819.html) | SC26 | **[problem]** TTFT 与 TPOT 都受约束时，纯聚合和纯分离分别会在阶段干扰和固定资源分割上失效。<br>**[gap]** 只有一个全局 chunk 调节量或一个静态 P:D 比例，不能把余量给当前有违约风险的请求。<br>**[approach]** TaiChi 用可执行两个阶段的 P-heavy/D-heavy 实例及不同 chunk size，再用 flowing Decode 和按长度路由移动延迟预算。<br>**[evidence]** [2025 作者稿 v1 §5 图 16](https://arxiv.org/pdf/2508.01989v1) 8×A100-80GB、Qwen2.5-14B、长文摘要与 Poisson 到达下，90% SLO 达标的最大请求率比纯分离高 77%。[SC26 摘要](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap819.html)对先进聚合与分离系统报告最高 40%，未在摘要给出同点映射。<br>**[takeaway]** 按 TTFT、TPOT 目标重扫资源划分，核对两版基线和取最大值的范围后再比较。 |
 | 2025 | [semi-PD: Towards Efficient LLM Serving via Phase-Wise Disaggregated Computation and Unified Storage](https://arxiv.org/abs/2504.19867) | arXiv 2025 (preprint) | **[problem]** 独立 P/D 等于同时固定两份显存容量，阶段负载移位时 D 可缺 KV 而 P 的容量闲置。<br>**[gap]** 纯分离擅长隔离干扰，但切角色要迁移状态；纯聚合的独立 batch 又仍会争计算。<br>**[approach]** 在同实例中分离阶段执行、统一存储，用低开销 worker 切换和路由调整计算份额。<br>**[evidence]** [§7/Fig. 14](https://arxiv.org/html/2504.19867) 的 8×H200 TP8、DeepSeek-V3 FP8、MATH-500 对 SGLang，报告平均请求 E2E 时延改善 1.49–2.58×，部分 P90 TTFT 略高。<br>**[takeaway]** 共享存储减少迁移不代表没有计算干扰，且实例级 DistServe 对照的设备数不是相同预算。 |
 | 2025 | [WindServe: Efficient Phase-Disaggregated LLM Serving with Stream-based Dynamic Scheduling](https://dl.acm.org/doi/10.1145/3695053.3730999) | ISCA 2025 | **[full-text pending]** [ACM SIGARCH 作者报告](https://www.youtube.com/watch?v=Y5ejFkJWD2Q)可定位全局跨阶段调度、减少换出和 stream 并发；不能把这里的 stream 直接解释成 KV 逐层传输。正文图表未核，不列加速比。<br>**待核问题** stream 指执行队列还是具体传输单元？固定阶段比例后，减少换出和并发执行各贡献多少？ |
 
@@ -354,10 +354,11 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### attention 与专家分开后如何聚合和流水？
 
-**同题辨析** · MegaScale-Infer 用微批填流水，xDeepServe 让多个 DP 域轮流对接专家，Janus 还能单独调整两池卡数。固定两池配比后再比较每层最晚回传时间，才能分开调度和扩容的收益。
+**同题辨析** · MegaScale-Infer 用微批填流水，xDeepServe 让多个 DP 域轮流对接专家，Janus 还能单独调整两池卡数，EaaS 把专家独立为可缩放的服务。固定两池配比后再比较每层最晚回传时间，才能分开调度和扩容的收益。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [Expert-as-a-Service: Towards Efficient, Scalable, and Robust Large-Scale MoE Serving](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap132.html) | SC26 | **[problem]** MoE 负载下降时，专家和注意力绑在同一并行组，空闲设备也未必能退回。<br>**[gap]** 组内均衡能缓解热点，固定通信组和切分约束仍限制可选卡数。<br>**[approach]** 把专家独立成服务，按到达动态合批，借助 GPU 发起的点对点通信连接调用方和专家端。<br>**[evidence]** [作者稿 v1 §5.3 图 11](https://arxiv.org/pdf/2509.17863v1#page=11) Hopper 集群弱扩展实验中，请求数从 8192 降至 5120，SGL-EP 和 vLLM-EP 仍配 64 张解码卡，EaaS 可用 40 或 48 张维持相应吞吐。<br>**[takeaway]** 37.5% 是该例从 64 缩到 40 的解码卡数差额，复核时另计预填充、网络负载和调整期间的尾延迟。 |
 | 2025 | [Efficient MoE Inference with Fine-Grained Scheduling of Disaggregated Expert Parallelism (FinDEP)](https://arxiv.org/abs/2512.21487) | arXiv 2025 (preprint) | **[problem]** Attention 与专家分离后，按整阶段切分会让流水中的计算和网络空等。<br>**[gap]** PPPipe 扫整步配置，不能自由排布块级 Attention、GEMM 与 A2E/E2A。<br>**[approach]** FinDEP 对算子与网络作线性拟合，搜索分块粒度和重叠顺序。<br>**[evidence]** [§5.3/Table 3](https://arxiv.org/html/2512.21487) 中，DeepSeek-V2、Testbed C（单机 8×H20）、2048 长度，单改 Attention 微批参数 1→4 得 202.67→284.00 tok/s；论文 §5.4 将另组缩层实验写作 training iteration。<br>**[takeaway]** 可以复用其测量加搜索的做法，但不能把缩层迭代数字当在线 Decode 或服务 SLO。 |
 | 2025 | [Janus: Disaggregating Attention and Experts for Scalable MoE Inference](https://arxiv.org/abs/2512.13525) | arXiv 2025 (preprint) | **[problem]** MoE 的 Attention 需要随上下文和 KV 独立扩展，专家计算则随 token 负载扩展。<br>**[gap]** 用固定卡数比或把跨 rack 数据当均匀流量会浪费卡，简单逐 expert 跨节点发送也会放大 fanout。<br>**[approach]** 分拆两类实例，按需要做节点内聚合与节点间交换，并在专家池中批调度减轻长尾。<br>**[evidence]** [v4 §5 图 8](https://arxiv.org/html/2512.13525v4#S5) 在最多 4×8 H100 上按 TPOT 目标选配置，每卡吞吐相对 SGLang、重实现的 MegaScale-Infer 和 xDeepServe 分别最高 4.7×、2.2× 和 3.3×。<br>**[takeaway]** 两个拆分基线都在 Janus 上重建，xDeepServe 每次增配 4 张 GPU；3.3× 也包含扩容粒度差异，不是对昇腾超节点的实测。 |
 | 2025 | [MegaScale-Infer: Efficient Mixture-of-Experts Model Serving with Disaggregated Expert Parallelism](https://doi.org/10.1145/3718958.3750506) | SIGCOMM 2025 | **[problem]** 当稀疏专家与 Attention 共用同一组 GPU 时，权重驻留与通信要求限制两侧独立扩展。<br>**[gap]** 传统大规模 EP 仍要在同类设备上同时承载两个阶段，较小微批也难掩盖跨池传输。<br>**[approach]** 将 Attention 与专家分别部署，用双向 M2N 和 ping-pong 微批流水叠加两阶段计算与通信。<br>**[evidence]** [SIGCOMM Fig. 9](https://chaojin0310.github.io/files/papers/SIGCOMM25-MegaScale-Infer.pdf) 以 H20/L40S 跑 132B–317B MoE，按归一化购置价计 Decode 吞吐/成本最高为 H20 TensorRT-LLM 1.86×；这不是每卡吞吐。<br>**[takeaway]** 收益依赖传输短于计算及多微批充满流水，不能把 M2N 微基准乘进端到端结果。 |
@@ -445,7 +446,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 <a name="kv-transfer--communication-28"></a>
 
-### KV Transfer & Communication (29)
+### KV Transfer & Communication (30)
 
 先问要搬什么、谁等这次搬运、搬完何时可消费。远端 KV 命中可能比重算慢；collective microbench 的降幅也不等于请求快了同样多。
 
@@ -509,10 +510,11 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 集合通信怎样传达就绪并缩短同步？
 
-**同题辨析** · 分层归约改路径，flash-comm 在块上表达就绪，MSCCL++ 提供可编程原语。分别测试小消息启动、大消息饱和和跨 rank 一致性。
+**同题辨析** · 分层归约改路径，flash-comm 在块上表达就绪，MSCCL++ 提供可编程原语，Meta HCCL 可预先下发并等设备信号。分别测试小消息启动、大消息饱和和跨 rank 一致性。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [HCCL: Collective Communication for Meta Training and Inference Accelerators](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap493.html) | SC26 · adjacent | **[problem]** 小消息集合通信等计算结束后才下发时，调度开销容易暴露在推理关键路径上。<br>**[gap]** 仅统计通信流整个事件区间会把等待生产者的时间也算成传输。<br>**[approach]** Meta 在 MTIA 300 上预编译通信依赖，由设备端计算核发信号触发已就绪的通信工作。<br>**[evidence]** [作者稿 v1 §V-F 图 14–15](https://arxiv.org/pdf/2608.00358v1#page=9) 对比 eager 与设备触发，AllToAllvDynamic 示例在通信流显示 123 µs，沿计算流可见 31 µs，其余主要在等就绪。<br>**[takeaway]** 两段时间来自同一条轨迹，不能相除当加速比。可迁移的是跨流计时方法，Meta 的 HCCL 与昇腾同名通信库是不同实现。 |
 | 2026 | [Understanding and Improving Communication Performance in Multi-node LLM Inference](https://doi.org/10.1145/3786335.3813165) | CAIS 2026 | **[problem]** 多节点 TP decode 即使算力还有余量，小消息 AllReduce 也可能抵消横向扩卡。<br>**[gap]** NCCL 的现有协议在被测小消息与节点层级下不是最小延迟路径。<br>**[approach]** NVRAR 用 NVSHMEM 实现分层 recursive doubling，并与 TP/PP 选型及通信体积分析配合。<br>**[evidence]** [正式作者稿](https://arxiv.org/html/2511.09557v4) §5.2.1 Fig. 7 对 Perlmutter A100 上 Llama3.1-405B 的 YALIS decode-heavy 批次，相比 NCCL 的 TP 延迟改善 1.17–1.72×；vLLM 另测 70B。<br>**[takeaway]** 不能把 405B 的 YALIS 峰值归到 vLLM 或等价为线上 SLO 收益。 |
 | 2026 | [Every Microsecond Matters: Achieving Near Speed-of-Light Latency in GPU Collectives](https://arxiv.org/abs/2607.16100) | arXiv 2026 (preprint) | **[problem]** 长上下文 TP decode 的每层小 AllReduce 往往由固定协议延迟而非链路峰值决定。<br>**[gap]** 旧 NCCL kernel 的同步和通用路径离规模域的可达下限仍有差距。<br>**[approach]** 使用对称内存、NVLS 多播及轻量 LLBuffer 机制，按规模和消息大小选择 device-side one/two-shot。<br>**[evidence]** §VIII-A Fig. 13 在 GB200 NVL72、vLLM batch 8、100–200K 输入和 16K 输出，相对 NCCL legacy 的最优配置 ITL 在 TP4/TP8 分别降 7–13% / 9–11%。<br>**[takeaway]** 实验有特定互联与注册条件，不能由此推断任意集群或默认运行时都获益。 |
 | 2026 | [SiFAR: Synchronization-Free All-Reduce for Low-Latency LLM Inference](https://arxiv.org/abs/2607.08973) | arXiv 2026 (preprint) | **[problem]** 小 batch TP decode 中，多次 AllReduce 的跨 rank 等待把尾部同步成本写进每步。<br>**[gap]** 普通 one-/two-shot 要在操作前后维持共享缓冲区依赖。<br>**[approach]** 双缓冲拆掉退出等待，交换机内冗余拉取配合推测式归约和校验重试处理入口等待。<br>**[evidence]** §6 Fig. 21 在 8×H200 TP8、batch 1 的自研 Megakernel 对照中，Llama-3.1-8B 的 P50 TPOT 为基线的 81.4%，Qwen3.5-397B-17B 为 86.3%。<br>**[takeaway]** 对照不是裸 vLLM，优先看去同步在已有融合引擎上还能省多少。 |

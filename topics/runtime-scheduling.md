@@ -36,6 +36,8 @@ Runtime control spans four timescales: **one iteration** (which tokens enter a b
 
 以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。
 
+**多智能体任务先拆依赖还是先分资源？** [Grape](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap251.html) 的 SC26 摘要从 TaskFlow 拆出能并行推进的微任务，[CoreFlow](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap104.html) 则按上下文长度和复用差异分区并调整缓存位置。复核时先固定任务图和工具返回时间，分别记录可运行任务数、分区排队与跨区搬运。只有单条顺序工具链时，不能预设有可展开的并行分支。
+
 ### Upstream implementation
 
 **Code snapshots (2026-12-08):** [vLLM main](https://github.com/vllm-project/vllm/tree/cc5391ef5811f1f7efe7629a073b7f995bc43739) and [vLLM-Ascend main](https://github.com/vllm-project/vllm-ascend/tree/8c990b602b257a02f7e0c338619d615f44c12601) are separate source reads, not a tested pair. Ascend's [verified-main pin](https://github.com/vllm-project/vllm-ascend/blob/8c990b602b257a02f7e0c338619d615f44c12601/.github/vllm-main-verified.commit) is [vLLM bb3c77d](https://github.com/vllm-project/vllm/commit/bb3c77db33af7fe5117a125bbf138a38099f59bc); pin the actual pair, CANN/driver, model, device and feature combination before reproducing a path.
@@ -105,7 +107,7 @@ For two concrete production-code questions: [FastDeploy cache-aware routing](htt
 
 Execution graphs reuse a launch/dependency graph as request count, query length, KV slots and sampling state change. They are not compiler IR or fused device kernels. Track coverage, padding, metadata movement, memory-pool lifetime, replay correctness, startup and exposed host gaps. The [Ascend verification example](decoding-acceleration.md#decode-图回放了究竟跑了几行) separates prompt progress, captured row count and actual output tokens.
 
-**满预算的两步能共用一张图吗？** 先分清三个量。假设本步有 4056 行预填充和 40 行解码，下一步换成 4000 和 96，两步都是 4096 行。先核对请求槽、各段长度、后端支持的图模式和最终分派，再算零补位命中率。固定调度序列，比较只捕满预算档、调优多档与直接执行，分别记构图时间、常驻显存和稳态步耗时。目标与草稿分开记，尾块回退也计入分母。[SLOWeave](#如何切分-prompt-和批预算减少相互阻塞)改变送来的形状，[PolyGraph](kernels-compilers.md#动态图形状变化与共驻任务怎样避免反复启动)改变核如何执行给定形状。
+**满预算的两步能共用一张图吗？** 先分清三个量。假设本步有 4056 行预填充和 40 行解码，下一步换成 4000 和 96，两步都是 4096 行。先核对请求槽、各段长度、后端支持的图模式和最终分派，再算零补位命中率。先按[逐 token 回放](benchmarking-analysis.md#回放是否保留突发会话和缓存身份)固定工作量，再固定调度序列，比较只捕满预算档、调优多档与直接执行，分别记构图时间、常驻显存和稳态步耗时。目标与草稿分开记，尾块回退也计入分母。[SLOWeave](#如何切分-prompt-和批预算减少相互阻塞)改变送来的形状，[PolyGraph](kernels-compilers.md#动态图形状变化与共驻任务怎样避免反复启动)改变核如何执行给定形状。
 
 **同一个图，满批能跑，为什么请求陆续结束后才报错？** 沿 [SAGE ACLGraph 的动态元数据问题](https://workbench.sage.org.ai/#/topics/aclgraph?view=analysis&problem=p2)，看 [Ascend #22156](https://github.com/vllm-project/vllm-ascend/pull/22156) 的 A5 DFlash2 反例：5 个活请求占 6 个图槽，builder 为 Q 尾部补了一个虚拟请求。草稿端重写的 6 段 Q 已覆盖尾部，KV 长度却还剩 7 项。[FIA 修复](https://github.com/vllm-project/vllm-ascend/blob/2f41be5d8f579cab1cf6c1b09b1b1c55ccea8eb1/vllm_ascend/worker/v2/spec_decode/dflash/speculator.py#L274-L290)将 KV 长度与块表同时截到 **6 而非 5**。固定图档，让活请求数先降再升，逐步核对 Q 分段、KV 长度和块表行对应谁；不用这套约定的后端要另查。
 
@@ -149,12 +151,12 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Batching, Queues & SLOs](#batching-queues--slos-51) | 51 | Continuous Batching、Chunked Prefill、准入公平与 SLO。 |
+| [Batching, Queues & SLOs](#batching-queues--slos-53) | 53 | Continuous Batching、Chunked Prefill、准入公平与 SLO。 |
 | [Routing & Load Balancing](#routing--load-balancing-21) | 21 | 副本选择、Cache-aware Dispatch 和负载平衡。 |
 | [P/D Allocation & Autoscaling](#pd-allocation--autoscaling-24) | 24 | Prefill/Decode 资源分配、扩缩容与容量规划。 |
 | [Preemption & Multi-Tenancy](#preemption--multi-tenancy-29) | 29 | 抢占与恢复、模型/LoRA 驻留和资源竞争。 |
 | [Power & Energy Efficiency](#power--energy-efficiency-11) | 11 | 频率、热设计、功耗和 SLO 下的能效优化。 |
-| [Agent & Workflow Serving](#agent--workflow-serving-37) | 37 | 多轮 Session、RAG/Tool DAG、Agent 调度和跨阶段协同。 |
+| [Agent & Workflow Serving](#agent--workflow-serving-38) | 38 | 多轮 Session、RAG/Tool DAG、Agent 调度和跨阶段协同。 |
 | **Total** | **169** | |
 
 ## 同题对照
@@ -186,22 +188,22 @@ Engineering directions organize the research literature by primary mechanism; re
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Batching, Queues & SLOs** · [如何分配逐步余量避免断流？](#如何分配逐步余量避免断流)（5） · [如何把截止期或服务率化为队列优先级？](#如何把截止期或服务率化为队列优先级)（5） · [长度未知时怎样估计未来占用？](#长度未知时怎样估计未来占用)（5） · [怎样在优先短作业时保护老请求？](#怎样在优先短作业时保护老请求)（2） · [如何切分 prompt 和批预算减少相互阻塞？](#如何切分-prompt-和批预算减少相互阻塞)（7） · [在层边界或批之间让出执行权能省多少等待？](#在层边界或批之间让出执行权能省多少等待)（3） · [分词、约束和主机处理何时进入关键路径？](#分词约束和主机处理何时进入关键路径)（4） · [音频与有状态生成怎样按就绪时间推进？](#音频与有状态生成怎样按就绪时间推进)（3） · [去噪或循环深度变化时如何重组批次？](#去噪或循环深度变化时如何重组批次)（4） · [怎样通过重排共享输入或公共祖先？](#怎样通过重排共享输入或公共祖先)（5） · [怎样按缓存占用与长度形成可执行批？](#怎样按缓存占用与长度形成可执行批)（4） · [离线、多阶段和迭代任务如何协调资源？](#离线多阶段和迭代任务如何协调资源)（4）
+- **Batching, Queues & SLOs** · [如何分配逐步余量避免断流？](#如何分配逐步余量避免断流)（5） · [如何把截止期或服务率化为队列优先级？](#如何把截止期或服务率化为队列优先级)（5） · [长度未知时怎样估计未来占用？](#长度未知时怎样估计未来占用)（5） · [怎样在优先短作业时保护老请求？](#怎样在优先短作业时保护老请求)（2） · [如何切分 prompt 和批预算减少相互阻塞？](#如何切分-prompt-和批预算减少相互阻塞)（9） · [在层边界或批之间让出执行权能省多少等待？](#在层边界或批之间让出执行权能省多少等待)（3） · [分词、约束和主机处理何时进入关键路径？](#分词约束和主机处理何时进入关键路径)（4） · [音频与有状态生成怎样按就绪时间推进？](#音频与有状态生成怎样按就绪时间推进)（3） · [去噪或循环深度变化时如何重组批次？](#去噪或循环深度变化时如何重组批次)（4） · [怎样通过重排共享输入或公共祖先？](#怎样通过重排共享输入或公共祖先)（5） · [怎样按缓存占用与长度形成可执行批？](#怎样按缓存占用与长度形成可执行批)（4） · [离线、多阶段和迭代任务如何协调资源？](#离线多阶段和迭代任务如何协调资源)（4）
 - **Routing & Load Balancing** · [怎样纠正在途工作与容量失衡？](#怎样纠正在途工作与容量失衡)（5） · [如何同时计入缓存位置、就绪和队列？](#如何同时计入缓存位置就绪和队列)（5） · [怎样用请求状态预测副本执行成本？](#怎样用请求状态预测副本执行成本)（3） · [多模型与级联如何权衡质量和拥塞？](#多模型与级联如何权衡质量和拥塞)（5） · [跨节点与地域如何使用不完整的全局信息？](#跨节点与地域如何使用不完整的全局信息)（3）
 - **P/D Allocation & Autoscaling** · [何时允许两个阶段临时共用容量？](#何时允许两个阶段临时共用容量)（4） · [怎样分配设备内部执行资源？](#怎样分配设备内部执行资源)（4） · [请求形状与硬件差异怎样影响阶段放置？](#请求形状与硬件差异怎样影响阶段放置)（4） · [怎样跟随流量扩缩并回收闲置资源？](#怎样跟随流量扩缩并回收闲置资源)（4） · [怎样用画像或搜索确定部署组合？](#怎样用画像或搜索确定部署组合)（4） · [成本、隔离和功耗约束怎样进入容量决策？](#成本隔离和功耗约束怎样进入容量决策)（4）
 - **Preemption & Multi-Tenancy** · [资源紧张时暂停谁、保留什么、如何恢复？](#资源紧张时暂停谁保留什么如何恢复)（4） · [适配器冷加载与跨租户合批如何兼顾？](#适配器冷加载与跨租户合批如何兼顾)（4） · [多模型怎样共享常驻参数和显存？](#多模型怎样共享常驻参数和显存)（6） · [允许替换、降精度或共享组件时如何守住质量？](#允许替换降精度或共享组件时如何守住质量)（4） · [后台工作在哪个边界让出设备才能保住前台时限？](#后台工作在哪个边界让出设备才能保住前台时限)（5） · [推理每步还能容纳多少训练工作？](#推理每步还能容纳多少训练工作)（3） · [怎样分配异构算力和带宽避免干扰？](#怎样分配异构算力和带宽避免干扰)（3）
 - **Power & Energy Efficiency** · [怎样分别控制峰值功率和单位有效输出能耗？](#怎样分别控制峰值功率和单位有效输出能耗)（7） · [移动端如何在热限制下维持时延和质量？](#移动端如何在热限制下维持时延和质量)（4）
-- **Agent & Workflow Serving** · [引擎需要应用暴露哪些因果依赖？](#引擎需要应用暴露哪些因果依赖)（4） · [怎样对整个程序调度、预测后继并保障公平？](#怎样对整个程序调度预测后继并保障公平)（5） · [如何在等待期间提前做下游工作？](#如何在等待期间提前做下游工作)（5） · [工具回返如何影响任务放置与执行顺序？](#工具回返如何影响任务放置与执行顺序)（5） · [如何限制活跃会话避免缓存拥塞扩散？](#如何限制活跃会话避免缓存拥塞扩散)（7） · [检索、重排与生成怎样共享资源并守住答案质量？](#检索重排与生成怎样共享资源并守住答案质量)（7） · [端侧动作、语音和持续变化输入如何改变调度？](#端侧动作语音和持续变化输入如何改变调度)（4）
+- **Agent & Workflow Serving** · [引擎需要应用暴露哪些因果依赖？](#引擎需要应用暴露哪些因果依赖)（4） · [怎样对整个程序调度、预测后继并保障公平？](#怎样对整个程序调度预测后继并保障公平)（6） · [如何在等待期间提前做下游工作？](#如何在等待期间提前做下游工作)（5） · [工具回返如何影响任务放置与执行顺序？](#工具回返如何影响任务放置与执行顺序)（5） · [如何限制活跃会话避免缓存拥塞扩散？](#如何限制活跃会话避免缓存拥塞扩散)（7） · [检索、重排与生成怎样共享资源并守住答案质量？](#检索重排与生成怎样共享资源并守住答案质量)（7） · [端侧动作、语音和持续变化输入如何改变调度？](#端侧动作语音和持续变化输入如何改变调度)（4）
 
 <a name="papers-166"></a>
 
-## Papers (173)
+## Papers (176)
 
 <a name="batching-queues--slos-46"></a>
 
 <a name="batching-queues--slos-49"></a>
 
-### Batching, Queues & SLOs (51)
+### Batching, Queues & SLOs (53)
 
 **Inside one engine.** Start with Orca for iteration boundaries, Sarathi-Serve for prefill/decode interference, and JITServe or TIE for unknown request size. Separate queue waiting, actual batch execution and output streaming; a better average step does not prove better tail latency.
 
@@ -262,10 +264,12 @@ Change what shares the execution step, which stages overlap, or how host/device 
 
 ##### 如何切分 prompt 和批预算减少相互阻塞？
 
-**同题辨析** · SplitFuse 切长 prompt，PrefillOnly 利用只出一个 token 的约束。混跑时，HyGen 给在线延迟的增幅设限，用剩余预算多做离线工作；QoServe 的批处理也有完成期限。把它当作随时可停的后台任务，在线延迟可能达标，离线任务却会超时。
+**同题辨析** · P-PAS 看当前队列，DLFP 看上一轮间隔，SLOWeave 预测下一步能否赶上期限。固定到达与执行模式，分别报告 TTFT、ITL 和命中图档。另看 SplitFuse 的长输入切分和 PrefillOnly 的单 token 输出约束；在线离线混跑时，HyGen 保护在线延迟，QoServe 还得保证批任务期限。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [Decode-Latency Feedback Prefill: A Model-Free Controller and Its Generalization Limits](https://arxiv.org/abs/2609.38386v1) | arXiv 2026 (preprint) | **[problem]** 长预填充与解码同批时会拉长 token 间隔，孤立预填充却不需要限速。<br>**[gap]** 静态限额不随执行速度变化，调度器调用间隔在异步执行下也可能偏离设备完成时间。<br>**[approach]** DLFP 仅在有解码竞争的轮次启用保护，按观测周期相对目标间隔的偏差成比例调整下一轮块长。<br>**[evidence]** [表 1、§5](https://arxiv.org/pdf/2609.38386v1#page=3) 单 A100、BF16 Qwen3-0.6B、三组各 100 请求，相对基线 P99 ITL 平均降低 27.7%，P99 TTFT 平均增加 34.8%。<br>**[takeaway]** 论文在更大模型和两卡张量并行上未复现收益。复测时同时记录调度调用、设备完成和客户端收 token 三个时间点。 |
+| 2026 | [P-PAS: Prefill-Pressure Adaptive Scheduling for Long-Context LLM Serving](https://arxiv.org/abs/2608.15171v2) | arXiv 2026 (preprint) | **[problem]** 长输入、短输出的突发流量下，低负载偏好的大步预算会在并发升高时拖慢解码。<br>**[gap]** 单一固定上限无法兼顾孤立预填充和多个 prompt 同时挤占解码的时段。<br>**[approach]** [作者调度器](https://github.com/TimoSaemann/ppas-vllm/blob/3f0fd3eb348b818224d5bc75351e2e6fb66a044c/scheduler/scheduler_ppas.py#L501-L577)在分配前统计运行及等待的预填充，至少两个且有解码时降档；P-PAS+ 还检查单条大预填充与至少两条解码重叠。<br>**[evidence]** [v2 表 1](https://arxiv.org/pdf/2608.15171v2#page=5) RTX 5090、Qwen2.5-3B、25k 输入与 32 输出，跨突发速率按比值取几何均值，相对固定 16k，平均延迟改善 11.3%，平均 TTFT 却退化 18.5%。<br>**[takeaway]** 记录降档时的队列和实际新算行数。合成独立输入上的压力规则没有给出回返会话能命中多少前缀。 |
 | 2026 | [Deadline-Aware Adaptive Prefill Chunking for Efficient Large Language Model Serving](https://arxiv.org/abs/2609.07883v1) | arXiv 2026 (preprint) | **[problem]** 长 prompt 与逐 token 解码混跑时，大块会拖慢下一步，小块反复承担启动开销。<br>**[gap]** 固定块长无法区分同一批里最近的解码期限还有多少余量。<br>**[approach]** SLOWeave 先计入活跃解码，再对单调的步耗时估计做二分，选能赶上最早期限的最大预填充块。<br>**[evidence]** [§5 表 2](https://arxiv.org/pdf/2609.07883v1#page=6) 的 A100、8B 混合流量上，相对固定 1024，TTFT 与 TPOT 同时达标的吞吐从 52.7 升至 67.1 req/s，P99 TPOT 从 24.1 增至 24.8 ms。<br>**[takeaway]** 在图档切换处单独校验耗时预测，保留每步实际行数和补位量，才能判断增益是否依赖执行路径。 |
 | 2021 | [TurboTransformers: An Efficient GPU Serving System for Transformer Models](https://doi.org/10.1145/3437801.3441578) | PPoPP 2021 | **[problem]** 变长 Transformer 推理容易因填充、非 GEMM 小算子和临时内存压力降低 GPU 利用率。<br>**[gap]** 按固定形状合批会浪费 padding，通用运行时也很难复用不同形状的临时空间。<br>**[approach]** 结合序列长度感知 batch、分配器与融合 reduction kernel，按长度组织工作。<br>**[evidence]** 图 8 在变长序列工作上，按长度分批把响应吞吐从 48.50 提到 65.62 个/s；与 V100 上融合算子的独立计时不是同一实验。<br>**[takeaway]** 主要是早期 BERT 类推理运行时证据，不能直接作为现代 decoder-only serving 加速。 [全文](https://arxiv.org/pdf/2010.05680) |
 | 2024 | [DeepSpeed-FastGen: High-throughput Text Generation for LLMs via MII and DeepSpeed-Inference](https://arxiv.org/abs/2401.08671) | arXiv 2024 (preprint) | **[problem]** 大 prompt 与逐 token 生成混合会让相邻 GPU 步耗时差异大。<br>**[gap]** 完整 prefill 与 decode 不经整形就合批会阻塞原本在流式输出的用户。<br>**[approach]** Dynamic SplitFuse 将 prompt 工作切片，和生成 token 组合成相近总 token 量的步。<br>**[evidence]** 正文在 A100/H100 的 Llama2 13B/70B 等独立对照里报告 effective throughput 最高 2.3 倍、token tail 延迟改善最多 3.7 倍。<br>**[takeaway]** 其 effective throughput 只数同时满足首 token 时限（prompt 长度/512 秒）和流式速率门槛（EMA 2、4 或 6 tokens/s）的请求，不能用最大 tokens/s 复算。 [全文](https://arxiv.org/pdf/2401.08671) |
@@ -655,7 +659,7 @@ Coordinate shared clock, memory and thermal domains. Compare time and quality on
 
 <a name="agent--workflow-serving-33"></a>
 
-### Agent & Workflow Serving (37)
+### Agent & Workflow Serving (38)
 
 **With a workflow above the request.** Parrot and Pie expose dependencies and controls; Agentix schedules across an agent's lifetime; Stream2LLM and FlashAgents move prefill earlier when upstream inputs arrive while work is in flight. Distinguish whole-workflow latency, per-call TTFT, task quality and trace-simulated capacity.
 
@@ -680,10 +684,11 @@ Coordinate shared clock, memory and thermal domains. Compare time and quality on
 
 ##### 怎样对整个程序调度、预测后继并保障公平？
 
-**同题辨析** · DyOrc 预测后继，SPEX 提前探索，Agentix 和 Justitia 管程序级服务。提前执行的未用分支仍占卡时，公平性需按整个程序核算。
+**同题辨析** · DyOrc 预测后继，SPEX 提前探索，Agentix 和 Justitia 管程序级服务，ThunderAgent 还追踪工具环境的寿命。提前执行的未用分支仍占卡时，公平性需按整个程序核算。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
+| 2026 | [ThunderAgent: A Fast, Simple, and Program-Aware Agentic Inference System](https://proceedings.mlr.press/v306/kang26j.html) | ICML 2026 | **[problem]** 多轮程序在模型调用和工具执行之间反复切换，KV 负载和工具环境的寿命跨越单次请求。<br>**[gap]** 请求级分发看不到暂时在调用工具的程序，也难在整个程序终止时及时回收工具资源。<br>**[approach]** 用程序身份关联状态，按负载暂停或重分配处于工具阶段的程序，并将工具环境回收绑定到生命周期。<br>**[evidence]** [作者稿 v3 表 2](https://arxiv.org/pdf/2602.13692v3#page=11) 两个 H100 节点、GLM-4.6、144 个 rollout，相对 vLLM + Gateway，mini-SWEAgent 与 OpenHands 吞吐分别为 1.79× 和 3.92×。<br>**[takeaway]** [路由器暂停](https://github.com/ThunderAgent-org/ThunderAgent/blob/7ddc8610270e56d3b109eed8796b3a4360fc67c9/ThunderAgent/scheduler/router.py#L631-L669)只能说明路由分配变化，页是否已回收仍要到引擎核对。 |
 | 2025 | [DyOrc: Efficient Serving of Dynamic Machine Learning Workflows](https://doi.org/10.1145/3772052.3772218) | SoCC 2025 | **[problem]** 动态复合模型只在运行期间知道后续哪些组件会被激活。<br>**[gap]** 按最坏路径常驻耗资源，等前驱结束才调度又产生空档和传输延迟。<br>**[approach]** 用 Markov 模型预测后继组件，动态规划决定派往哪台 worker，兼顾批大小、排队、数据位置和冷启动；worker 可提前加载组件，真正执行仍要等输入。<br>**[evidence]** §5 的多种动态工作流对 Ray Serve/Triton 进行服务延迟比较，结果随工作流而变。<br>**[takeaway]** §5 Fig. 12 的路由预测看不到输入 prompt，因而较难预判按内容挑选的 knowledge card；扩大的投机窗口要同时记预测命中和被错占的执行资源。 [全文](https://i.cs.hku.hk/~cwu/papers/swzhang-socc25.pdf) |
 | 2026 | [Agentix: An Efficient Serving Engine for LLM Agents as General Programs](https://www.usenix.org/conference/nsdi26/presentation/luo) | NSDI 2026 | **[problem]** 按调用排队会让短 agent 程序在每次交互后反复等长程序的调用。<br>**[gap]** 调度单次请求不看已服务的程序总成本，也不理解一个程序内部的线程。<br>**[approach]** 单线程 PLAS 按整个程序已获服务调度，多线程 ATLAS 看已执行的最长依赖路径并协调并行调用；单个新请求很短，不意味着其所在程序也短。<br>**[evidence]** NSDI Fig. 12 的单引擎高负载、同 token latency 下，ShareGPT/BFCL 对普通 vLLM 的吞吐优势最多 8×，对开启优化的 vLLM-opt 为 2×，对调用级 MLFQ 仅 1.5×。<br>**[takeaway]** 原 vLLM 对照还缺 prefix cache；要判断程序级排序值多少，应看 vLLM-opt/MLFQ 而非 8× 峰值，并把 per-token latency 约束与程序 JCT 分开。 [全文](https://www.usenix.org/system/files/nsdi26-luo.pdf) |
 | 2026 | [Breaking the Reward Barrier: Accelerating Tree-of-Thought Reasoning via Speculative Exploration](https://www.usenix.org/conference/osdi26/presentation/zhong) | OSDI 2026 | **[problem]** Tree-of-Thought 搜索必须等 reward 才能决定扩展哪些节点。<br>**[gap]** 优化 token 生成并不能消除搜索决策的串行 barrier。<br>**[approach]** SPEX 提前生成可能被选中的后继 thought，按查询分预算并提早停止低回报探索。<br>**[evidence]** §6.2 Fig. 10 按每分钟完成的问题计吞吐，相对原搜索的平均倍率 DFS 1.8–3×、BFS 1.2–1.9×；REBASE-16 的 query batch 8 在投机前就可能发出 128 个分支请求。<br>**[takeaway]** 推测的是待奖励裁决的 thought 分支，不是 target 的下一个 token；额外分支可使单 token 延时稍增，batch 已饱和时额外可并行性也不再值钱。 [全文](https://www.usenix.org/system/files/osdi26-zhong.pdf) |
@@ -716,7 +721,7 @@ Predict or react to external readiness, active-state growth and stale KV. Accoun
 | 2026 | [HEXGEN-FLOW: Optimizing LLM Inference Request Scheduling for Agentic Text-to-SQL](https://doi.org/10.1109/ICDE65706.2026.00134) | ICDE 2026 | **[problem]** 多阶段 Text-to-SQL 请求有异构 shape 和依赖，静态放置会放大尾延迟。<br>**[gap]** 通用独立请求调度器不知道不同 workflow 的工作量和所属 GPU 服务能力。<br>**[approach]** Hexgen-Flow 将跨实例的 workload-balanced dispatch 与局部调度结合。<br>**[evidence]** §5 同构部署用完整 Text-to-SQL trace，P95 对 vLLM/VTC/QLM/LLF/Ray 的峰值依次低 32.6%/31.4%/28.6%/47.3%/19.2%；这些是不同调度对照，不是 SQL 答案准确率。<br>**[takeaway]** 这是 Text-to-SQL 流程级收益，不保证其它 agent DAG 同样有效。 [全文](https://arxiv.org/pdf/2505.05286) |
 | 2026 | [Pythia: Exploiting Workflow Predictability for Efficient Agent-Native LLM Serving](https://arxiv.org/abs/2604.25899) | arXiv 2026 (preprint) | **[problem]** 多轮 agent 的可预测后续调用未被使用，导致有用 KV 被驱逐与阶段突发撞在一起。<br>**[gap]** 普通 LRU 和请求级 FCFS 对将来的工作没有信息。<br>**[approach]** Pythia 用工作流预测协同缓存保留/预取、任务分配与队列调度。<br>**[evidence]** §7.1 Fig. 7 在各工作流峰值并发，平均 JCT 改善 1.38–2.9×；原工作负载的 frontier 模型在测试床上映射成 3B–14B 的 Qwen/Llama，保留工具与执行环境，不是原模型生产数据。<br>**[takeaway]** 低负载主要能提前取 KV，负载升高后调度还要保护 workflow 关键路径；平均 JCT 和论文以**输出 token/s**计的吞吐不能互相倒推。 [全文](https://arxiv.org/pdf/2604.25899) |
 | 2026 | [SMetric: Rethink LLM Scheduling for Serving Agents with Balanced Session-centric Scheduling](https://arxiv.org/abs/2607.08565) | arXiv 2026 (preprint) | **[problem]** 一条 session 的多次调用若每次单独分配，会失去前缀；只追 affinity 又可能挤爆热节点。<br>**[gap]** 按请求计数的最小负载不代表实际还要计算多少 token。<br>**[approach]** SMetric 同时估计会话复用位置与负载，供聚合和 P/D 分离部署决策。<br>**[evidence]** §5 的四类 trace：有全局缓存层的 P/D **共置**，SLO 内峰值 TPS 对最强基线高 9–15%；P/D **分离**的 9% 是峰值 *prefill* TPS，不是 decode 吞吐同幅提升。<br>**[takeaway]** 比较 routing 需要在相同缓存规模和 SLO 压力下看净收益。 [全文](https://arxiv.org/pdf/2607.08565) |
-| 2026 | [TAO: Tool-Aware Joint Scheduling for LLM-Based Agentic Serving](https://arxiv.org/abs/2610.37230) | arXiv 2026 (preprint; Oct 27) | **[problem]** 工具返回时机决定 agent 何时重新进入推理队列，未完成的工具等待和 KV 占用互相影响。<br>**[gap]** 独立调 LLM 与工具、只排序当前 prompt，会漏掉会话临界路径。<br>**[approach]** TAO 将工具回返与推理负载统一评价，联合决定会话和执行队列优先级。<br>**[evidence]** §4 Table 1 的 DeepSeek-V4-Flash、SWE-Lite、64 个 worker、2×4 H100：程序延迟 −26.8%、平均 TTFT −36.3%、decode 吞吐 +29.5% 恰在同一设置，但分别相对每一列最好的对手。<br>**[takeaway]** 同表的 DeepSeek/Terminal-Bench 在 16 个 worker 下，TAO 的时间指标仍改善，但 decode 吞吐比该列最强基线低 8.8%；更好的工具调度不必拥有最高 tok/s。 [全文](https://arxiv.org/pdf/2610.37230) |
+| 2026 | [TAO: Tool-Aware Joint Scheduling for LLM-Based Agentic Serving](https://arxiv.org/abs/2610.37230) | [ICLR 2027 · Accept](https://openreview.net/forum?id=53GnOvRv4K&noteId=7qo37rUuGW) | **[problem]** 工具返回时机决定 agent 何时重新进入推理队列，未完成的工具等待和 KV 占用互相影响。<br>**[gap]** 独立调 LLM 与工具、只排序当前 prompt，会漏掉会话临界路径。<br>**[approach]** TAO 将工具回返与推理负载统一评价，联合决定会话和执行队列优先级。<br>**[evidence]** §4 Table 1 的 DeepSeek-V4-Flash、SWE-Lite、64 个 worker、2×4 H100：程序延迟 −26.8%、平均 TTFT −36.3%、decode 吞吐 +29.5% 恰在同一设置，但分别相对每一列最好的对手。<br>**[takeaway]** 同表的 DeepSeek/Terminal-Bench 在 16 个 worker 下，TAO 的时间指标仍改善，但 decode 吞吐比该列最强基线低 8.8%；更好的工具调度不必拥有最高 tok/s。 [全文](https://arxiv.org/pdf/2610.37230) |
 
 ##### 如何限制活跃会话避免缓存拥塞扩散？
 
