@@ -44,7 +44,7 @@ The [topic index](topics/README.md) lists papers, foundations and focused survey
 
 ## Research Labs & Open-Source Communities
 
-[Research labs and communities](communities/README.md) — upstream runtimes, compilers, kernel libraries, communication systems and research teams.
+[2026 社区年鉴](communities/README.md#2026-社区年鉴) · [Research labs and communities](communities/README.md) — upstream runtimes, compilers, kernel libraries, communication systems and research teams.
 
 <a name="curation-policy"></a>
 
