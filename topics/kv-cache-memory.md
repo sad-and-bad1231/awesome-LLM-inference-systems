@@ -182,13 +182,13 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 | Direction | Papers | First problem to inspect |
 |---|---:|---|
-| [Prefix & Session Reuse](#prefix--session-reuse-47) | 47 | [P1](#p1-find-the-right-prefix-and-preserve-its-identity) · [P2](#p2-repair-a-moved-or-edited-context) · [P3](#p3-keep-sessions-and-workflow-state-between-calls) |
+| [Prefix & Session Reuse](#prefix--session-reuse-48) | 48 | [P1](#p1-find-the-right-prefix-and-preserve-its-identity) · [P2](#p2-repair-a-moved-or-edited-context) · [P3](#p3-keep-sessions-and-workflow-state-between-calls) |
 | [Eviction, Compression & Quantization](#eviction-compression--quantization-62) | 62 | [C1](#c1-size-the-retained-working-set) · [C2](#c2-encode-the-retained-state-cheaply) · [C3](#c3-recover-quality-or-change-the-workload-contract) |
-| [Sparse KV Retrieval](#sparse-kv-retrieval-26) | 26 | [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
-| [Offloading & Tiered Storage](#offloading--tiered-storage-35) | 35 | [O1](#o1-restore-reusable-state-on-the-first-token-path) · [O2](#o2-feed-live-decode-history-or-move-attention-near-storage) · [O3](#o3-retain-idle-state-without-stalls-or-wear) |
+| [Sparse KV Retrieval](#sparse-kv-retrieval-27) | 27 | [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
+| [Offloading & Tiered Storage](#offloading--tiered-storage-36) | 36 | [O1](#o1-restore-reusable-state-on-the-first-token-path) · [O2](#o2-feed-live-decode-history-or-move-attention-near-storage) · [O3](#o3-retain-idle-state-without-stalls-or-wear) |
 | [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-22) | 22 | [D1](#d1-reuse-state-across-replicas-and-model-variants) · [D2](#d2-place-and-move-state-for-an-active-request) |
 | [Paging & Cache Allocation](#paging--cache-allocation-7) | 7 | [A1](#a1-map-physical-pages-without-blocking-growth) · [A2](#a2-share-hbm-between-model-parameters-and-active-kv) |
-| **Total** | **199** | |
+| **Total** | **202** | |
 
 ## 同题对照
 
@@ -220,10 +220,10 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Prefix & Session Reuse** · [怎样暴露共享前缀并保持请求身份？](#怎样暴露共享前缀并保持请求身份)（4） · [如何识别拼接后需要补算的 token？](#如何识别拼接后需要补算的-token)（6） · [前文未知时能在离线构造阶段纠偏吗？](#前文未知时能在离线构造阶段纠偏吗)（1） · [如何延迟绑定位置或修正错位注意力？](#如何延迟绑定位置或修正错位注意力)（3） · [如何显式利用示例、子图和片段依赖？](#如何显式利用示例子图和片段依赖)（5） · [修改、删除或切换状态时旧影响如何处理？](#修改删除或切换状态时旧影响如何处理)（4） · [如何在预算内分配并执行修补？](#如何在预算内分配并执行修补)（7） · [能否训练模型适应非前缀复用？](#能否训练模型适应非前缀复用)（2） · [会话回流不确定时逐出谁？](#会话回流不确定时逐出谁)（4） · [会话状态放在哪层以及怎样恢复？](#会话状态放在哪层以及怎样恢复)（5） · [工作流如何暴露可保留或可丢弃的记忆？](#工作流如何暴露可保留或可丢弃的记忆)（6）
+- **Prefix & Session Reuse** · [怎样暴露共享前缀并保持请求身份？](#怎样暴露共享前缀并保持请求身份)（4） · [如何识别拼接后需要补算的 token？](#如何识别拼接后需要补算的-token)（6） · [前文未知时能在离线构造阶段纠偏吗？](#前文未知时能在离线构造阶段纠偏吗)（1） · [如何延迟绑定位置或修正错位注意力？](#如何延迟绑定位置或修正错位注意力)（3） · [如何显式利用示例、子图和片段依赖？](#如何显式利用示例子图和片段依赖)（5） · [修改、删除或切换状态时旧影响如何处理？](#修改删除或切换状态时旧影响如何处理)（4） · [如何在预算内分配并执行修补？](#如何在预算内分配并执行修补)（7） · [能否训练模型适应非前缀复用？](#能否训练模型适应非前缀复用)（2） · [会话回流不确定时逐出谁？](#会话回流不确定时逐出谁)（4） · [会话状态放在哪层以及怎样恢复？](#会话状态放在哪层以及怎样恢复)（5） · [工作流如何暴露可保留或可丢弃的记忆？](#工作流如何暴露可保留或可丢弃的记忆)（7）
 - **Eviction, Compression & Quantization** · [如何从近期注意力和连续片段选历史？](#如何从近期注意力和连续片段选历史)（6） · [被删内容再次变重要时如何补回？](#被删内容再次变重要时如何补回)（4） · [如何把总预算分到层、头和上下文？](#如何把总预算分到层头和上下文)（5） · [能否学习未来价值并在写入时筛选？](#能否学习未来价值并在写入时筛选)（6） · [如何减少观察窗口和位置偏差？](#如何减少观察窗口和位置偏差)（4） · [如何按输出扰动选择或补偿被删信息？](#如何按输出扰动选择或补偿被删信息)（5） · [位宽怎样随通道、位置或用途变化？](#位宽怎样随通道位置或用途变化)（7） · [如何消除跨层或低秩冗余？](#如何消除跨层或低秩冗余)（6） · [如何联合编码相关块和变换分量？](#如何联合编码相关块和变换分量)（4） · [如何把解码融入实际读取和乘法？](#如何把解码融入实际读取和乘法)（3） · [压缩表示如何支持查询时选择或重建？](#压缩表示如何支持查询时选择或重建)（3） · [如何验证压缩草稿或补偿被删文本？](#如何验证压缩草稿或补偿被删文本)（3） · [音视频或分块任务怎样利用时序冗余？](#音视频或分块任务怎样利用时序冗余)（6）
-- **Sparse KV Retrieval** · [如何以近似索引缩小检索范围？](#如何以近似索引缩小检索范围)（5） · [如何按几何界、页和语义段限制候选？](#如何按几何界页和语义段限制候选)（5） · [如何提前发现并调度下一步要读的历史？](#如何提前发现并调度下一步要读的历史)（3） · [哪些头可以共用检索下标？](#哪些头可以共用检索下标)（1） · [相邻查询何时能复用上一步的注意力结果？](#相邻查询何时能复用上一步的注意力结果)（1） · [稀疏检索与分层存储如何共享接口？](#稀疏检索与分层存储如何共享接口)（6） · [主 KV 还在时为什么仍要重算前缀？](#主-kv-还在时为什么仍要重算前缀)（1） · [如何把零碎召回变成连续传输并隐藏等待？](#如何把零碎召回变成连续传输并隐藏等待)（3） · [只做稀疏预填充能省多少工作？](#只做稀疏预填充能省多少工作)（1）
-- **Offloading & Tiered Storage** · [读压缩表示、恢复中间态还是直接重算？](#读压缩表示恢复中间态还是直接重算)（5） · [如何调度 SSD 和多层读回以赶上首 token？](#如何调度-ssd-和多层读回以赶上首-token)（8） · [哪些页应先取以及猜错怎么办？](#哪些页应先取以及猜错怎么办)（5） · [能否把部分 attention 移到数据旁？](#能否把部分-attention-移到数据旁)（3） · [如何组织设备直读、复用和流水缓冲？](#如何组织设备直读复用和流水缓冲)（4） · [超压时如何限制活跃集合与批量？](#超压时如何限制活跃集合与批量)（3） · [等待工具期间何时逐出或预取？](#等待工具期间何时逐出或预取)（3） · [如何给闪存写入和寿命定价？](#如何给闪存写入和寿命定价)（1） · [如何分开管理完整历史与循环检查点？](#如何分开管理完整历史与循环检查点)（3）
+- **Sparse KV Retrieval** · [如何以近似索引缩小检索范围？](#如何以近似索引缩小检索范围)（6） · [如何按几何界、页和语义段限制候选？](#如何按几何界页和语义段限制候选)（5） · [如何提前发现并调度下一步要读的历史？](#如何提前发现并调度下一步要读的历史)（3） · [哪些头可以共用检索下标？](#哪些头可以共用检索下标)（1） · [相邻查询何时能复用上一步的注意力结果？](#相邻查询何时能复用上一步的注意力结果)（1） · [稀疏检索与分层存储如何共享接口？](#稀疏检索与分层存储如何共享接口)（6） · [主 KV 还在时为什么仍要重算前缀？](#主-kv-还在时为什么仍要重算前缀)（1） · [如何把零碎召回变成连续传输并隐藏等待？](#如何把零碎召回变成连续传输并隐藏等待)（3） · [只做稀疏预填充能省多少工作？](#只做稀疏预填充能省多少工作)（1）
+- **Offloading & Tiered Storage** · [读压缩表示、恢复中间态还是直接重算？](#读压缩表示恢复中间态还是直接重算)（5） · [如何调度 SSD 和多层读回以赶上首 token？](#如何调度-ssd-和多层读回以赶上首-token)（8） · [哪些页应先取以及猜错怎么办？](#哪些页应先取以及猜错怎么办)（5） · [能否把部分 attention 移到数据旁？](#能否把部分-attention-移到数据旁)（3） · [如何组织设备直读、复用和流水缓冲？](#如何组织设备直读复用和流水缓冲)（4） · [超压时如何限制活跃集合与批量？](#超压时如何限制活跃集合与批量)（3） · [等待工具期间何时逐出或预取？](#等待工具期间何时逐出或预取)（3） · [如何给闪存写入和寿命定价？](#如何给闪存写入和寿命定价)（1） · [如何分开管理完整历史与循环检查点？](#如何分开管理完整历史与循环检查点)（4）
 - **Distributed KV Sharing & Transfer** · [跨副本如何定位状态并避免重复生产？](#跨副本如何定位状态并避免重复生产)（6） · [权重不同的模型凭什么共享历史？](#权重不同的模型凭什么共享历史)（3） · [链路上压多少才抵消编解码？](#链路上压多少才抵消编解码)（4） · [远端容量如何参与本次推理？](#远端容量如何参与本次推理)（6） · [首批数据该按块、热度还是层先发？](#首批数据该按块热度还是层先发)（3）
 - **Paging & Cache Allocation** · [怎样隔离异构页、地址映射与动态增长？](#怎样隔离异构页地址映射与动态增长)（4） · [权重与 KV 争用 HBM 时，哪些页值得让出？](#权重与-kv-争用-hbm-时哪些页值得让出)（3）
 
@@ -239,11 +239,13 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 <a name="papers-192"></a>
 
-## Papers (199)
+## Papers (202)
 
 <a name="prefix--session-reuse-45"></a>
 
-### Prefix & Session Reuse (47)
+<a name="prefix--session-reuse-47"></a>
+
+### Prefix & Session Reuse (48)
 
 #### P1 Find the right prefix and preserve its identity
 
@@ -370,7 +372,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 工作流如何暴露可保留或可丢弃的记忆？
 
-**同题辨析** · TokenCake 依赖显式 DAG，KEEP 跟踪记忆依赖，MORTIS 在编译期辨认稳定字段。比较要说明应用交给系统多少先验信息。
+**同题辨析** · TokenCake 依赖显式 DAG，KEEP 跟踪记忆依赖，MORTIS 在编译期辨认稳定字段。比较要说明应用交给系统多少先验信息。 KVBench 固定技能输入，允许后续轨迹分叉，用无技能与完整预填之间的奖励差衡量复用保留了多少收益。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -380,6 +382,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 | 2026 | [Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management (PBKV)](https://arxiv.org/abs/2605.06472) | NeurIPS 2026 ([official program](https://neurips.cc/virtual/2026/poster/151165); author manuscript) | **[problem]** 动态 Agent 执行图的未来分支未知，链路等待期间提前回收或恢复 KV 都可能做错。<br>**[gap]** LRU 不辨已经退役的状态和未来分支仍可能复用的状态。<br>**[approach]** PBKV 用 GraphSAGE 预测图上后继，以生命周期与复用分数驱逐，只用富余空间和纯 decode 批次的带宽预算做投机预取。<br>**[evidence]** §5 表 1 的 8×A6000 测试台、Qwen3-14B/32B、HoVer + LangChain、K=3 与 γ=0.7 下，相对 LRU 的工作流端到端延迟、单 Agent TTFT 分别最多改善 1.85×、2.03×。<br>**[takeaway]** 预测器需按工作负载训练，消息传递约定变了也要重新确认哪些状态能复用。 [全文](https://arxiv.org/html/2605.06472) |
 | 2026 | [Cache Engineering for Agents (AKV)](https://arxiv.org/abs/2610.28577) | arXiv 2026-10-20 (preprint) | **[problem]** 工具响应已失去价值时继续保留原轨迹会扩大 attention 读量，而改写文本会让前缀 KV 失效。<br>**[gap]** 文本总结改变 token 历史，会付重预填；普通滑窗也不能按 Agent 语义选择保留对象。<br>**[approach]** 保留逻辑轨迹，显式 drop 不需状态、repos 保留状态，Radix 树跟踪位置与操作历史。<br>**[evidence]** 附录图 12 的 SGLang v0.5.20、8×A800、GPT-OSS-120B BF16、同批大小对 Standard，全注意力耗时降 59.8%，整个 decode step 降 16.0%。<br>**[takeaway]** 这是主动改变模型可见的历史，不是无损 prefix cache；质量要按工具任务验收，不能外推到线性注意力模型。 [全文](https://arxiv.org/html/2610.28577) |
 | 2026 | [MORTIS: Compiler-Guided KV-Cache Management for LLM Agent Programs](https://arxiv.org/abs/2611.08638) | arXiv 2026 (Nov 5 preprint, cs.OS) | **[problem]** Agent 程序往往把静态规则和动态字段交错编排，文本前几处变化会切断本可复用的前缀。<br>**[gap]** 只用运行时访问统计看不到字段的复用范围，也不能把已经排错的输入布局变回稳定前缀。<br>**[approach]** 在 Jac/byLLM 编译时识别字段的稳定性，运行时重排 prompt 并对有价值的前缀预取和保护。<br>**[evidence]** [§4 图 5–6、表 3](https://arxiv.org/pdf/2611.08638v1) 的四个 Jac 工作负载、单 A40、Qwen3-32B-AWQ，对 SGLang 0.5.10.post1 的 HiCache + LRU，只调度、只改布局和两者合用的任务完成时间加速几何平均分别为 1.03×、1.30×、1.45×。<br>**[takeaway]** 混合负载下禁用预取至多损失 2.6% 吞吐。先确认布局能暴露稳定前缀且改序保留任务质量，再判断值不值得预测下一次调用。 |
+| 2026 | [KVBench: An Extensible Benchmark to Evaluate Approximate KV Cache Reuse](https://openreview.net/forum?id=doVwH1xfbE) | [ICLR 2027 · Accept](https://openreview.net/forum?id=doVwH1xfbE&noteId=rV2dWJSmSq) | **[problem]** Agent 首次调用复用预制技能后，首响应可以更快，后续工具轨迹和最终结果也会改变。<br>**[gap]** 固定文本的命中率和单步误差无法说明复用后保留了多少技能收益。<br>**[approach]** 静态任务固定目标请求；交互任务固定环境并允许轨迹分叉。各组都开精确前缀缓存，对比无技能、完整预填和不同修补方法。<br>**[evidence]** [匿名稿表 6](https://huggingface.co/datasets/ngocquanofficial/iclr2027-submissions/resolve/063d1e8e2404221fee796fbeb90058763265818e/pdfs/d/doVwH1xfbE.pdf#page=9) Qwen3.8-27B、2×RTX PRO 6000 96GB、SkillsBench 1.1 的 87 题，每配置每题一次。无技能/完整预填/HYPIC TRR 的平均奖励为 0.2215/0.4430/0.4054，保留增益 83.0%，LinearKV 为 57.9%。<br>**[takeaway]** [图 6](https://huggingface.co/datasets/ngocquanofficial/iclr2027-submissions/resolve/063d1e8e2404221fee796fbeb90058763265818e/pdfs/d/doVwH1xfbE.pdf#page=20) 中高复用请求的 HYPIC 首次 TTFT 约为完整预填的 20–30%，不含离线准备。83% 的分母是启用技能增加的奖励，不能解读为任务通过率。 |
 
 <a name="eviction-compression--quantization-61"></a>
 
@@ -558,7 +561,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 <a name="sparse-kv-retrieval-23"></a>
 
-### Sparse KV Retrieval (26)
+### Sparse KV Retrieval (27)
 
 #### S1 Choose what to retrieve under an accuracy budget
 
@@ -566,7 +569,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何以近似索引缩小检索范围？
 
-**同题辨析** · PQCache 付出聚类成本，Twindex 多级精排，Self-Indexing 让压缩键兼任索引。短回答先算索引构建能否摊销，长回答再看索引增长。
+**同题辨析** · PQCache 付出聚类成本，Twindex 多级精排，Self-Indexing 让压缩键兼任索引。短回答先算索引构建能否摊销，长回答再看索引增长。 Coarse Semantic Blocks 在当前 prompt 就用上新建的索引，还要把首次拟合和峰值显存算进去。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -575,6 +578,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 | 2026 | [RetroInfer: A Vector Storage Engine for Scalable Long-Context LLM Inference](https://doi.org/10.14778/3796195.3796212) | PVLDB 2026 | **[problem]** 历史 KV 作为向量检索时，长输入和大 batch 会把索引、跨 PCIe 数据与注意力读相互耦合。<br>**[gap]** 逐 token 精查或每步把全部候选搬回 GPU 会限制并发。<br>**[approach]** 将粗/细索引、检索与近似贡献计算分派给 CPU/GPU，并用 wave buffer 管关键页。<br>**[evidence]** PVLDB 定稿图 12 的 A100、Llama3-8B-1048K，30K/60K/120K 下峰值 decode 吞吐较 full attention 为 4.1×／4.4×／4.4×。<br>**[takeaway]** wave buffer 提升可用 batch，不能把峰值吞吐当作单请求延迟或所有候选都回查。 [全文](https://www.vldb.org/pvldb/vol19/p1016-lu.pdf) |
 | 2026 | [Self-Indexing KVCache: Predicting Sparse Attention from Compressed Keys](https://doi.org/10.1609/aaai.v40i33.39988) | AAAI 2026 | **[problem]** 检索索引与 KV 各存一份会重复占显存，低比特缓存又容易失去相似性关系。<br>**[gap]** 全量点积筛选读量大，外加高精度索引让压缩打折。<br>**[approach]** 用旋转后的 sign-bit 表示兼作检索索引，查表近似打分并只对选中 token 做稀疏 attention。<br>**[evidence]** §5 图 5 的 Llama3.1-8B、动态选 7.5% token 下，作者报告约 5× KV footprint 降幅；表 4 的 16K/batch 10 检索与内核数据单独测。<br>**[takeaway]** 表 4 的 16K、batch 10 中，以压缩 key 选块的检索为 0.039 ms（Quest 0.041），但都只读 7.5% 时自研 attention 为 0.116 ms，对照 paged attention 为 0.101 ms；索引收益与等预算内核收益可以异号。 [全文](https://arxiv.org/html/2603.14224) |
 | 2026 | [Seer: Efficient KV Cache Management for LLM Acceleration via Mitigating Semantic Search Inefficiency](https://aclanthology.org/2026.emnlp-main.1852/) | EMNLP 2026 Main ([code](https://github.com/Acaciasama/Seer)) | **[problem]** 近似语义索引即使能少读 KV，也可能在空簇、扫描范围或码本计算上浪费时间。<br>**[gap]** 全查具有高 IO，普通 PQ 检索可能给无有效 token 的簇分配预算。<br>**[approach]** 分组聚类后用有效簇过滤与查表局部打分来缩小搜索空间。<br>**[evidence]** ACL 定稿附录表 7 在 32K 的 attention 计时，Seer/PQ/full 为 0.17/0.51/0.90 ms；附录表 9 另用 LongBench 比搜索范围。<br>**[takeaway]** 算子计时不能写为请求延迟；扫描范围缩小会让质量和速度发生实际权衡。 [全文](https://aclanthology.org/2026.emnlp-main.1852.pdf) |
+| 2026 | [Coarse Semantic Blocks for Efficient Training-Free Sparse Attention](https://arxiv.org/abs/2611.04313v1) | [ICLR 2027 · Accept](https://openreview.net/forum?id=ep5HPEq9qV&noteId=sHDKYLB2lv) | **[problem]** 超长输入即便能放进显存，逐 query 全扫仍使建缓存和读缓存都很慢。<br>**[gap]** ClusterKV 在稠密 prefill 中为以后建立索引，当前输入本身仍付全扫成本。<br>**[approach]** 在每层每个 KV head 上按当前 prompt 的 key 聚成约 2048-token 大块，汇总同组查询头的质心打分。prefill 与 decode 都对入选块及最近的原始 KV 做因果注意力。<br>**[evidence]** [表 13](https://arxiv.org/pdf/2611.04313v1#page=22) Qwen3.5-4B、单 H200、BF16、B1、512K、预算 L/16。对同栈稠密路径，计建索引的整模 prefill 40.69→17.39 s，decode 8.69→4.41 ms/token。[表 2](https://arxiv.org/pdf/2611.04313v1#page=9) 同样选法改用通用文本拟合质心，MK-3 准确率从 92.7% 降至 1.0%（稠密 96.0%）。<br>**[takeaway]** 保留整份 KV，整段拟合还会提高峰值显存。选集缩小与可并发条数是两个问题，连续批处理待测。 |
 
 ##### 如何按几何界、页和语义段限制候选？
 
@@ -665,7 +669,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 <a name="offloading--tiered-storage-34"></a>
 
-### Offloading & Tiered Storage (35)
+### Offloading & Tiered Storage (36)
 
 #### O1 Restore reusable state on the first-token path
 
@@ -769,13 +773,14 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 ##### 如何分开管理完整历史与循环检查点？
 
-**同题辨析** · HiState 按预期重算成本调存点，Revisiting Execution 固定执行块改变存点步长，PREMIX 比较多个合法恢复点的回读与重算。固定 HBM 和主机池容量，分别改变执行块、存点步长和恢复策略。若等待中的页已经逐出，另看 [Obligo](runtime-scheduling.md#如何限制活跃会话避免缓存拥塞扩散) 是否仍为它保留恢复预算。
+**同题辨析** · HiState 按预期重算成本调存点，Revisiting Execution 固定执行块改变存点步长，PREMIX 比较多个合法恢复点的回读与重算。固定 HBM 和主机池容量，分别改变执行块、存点步长和恢复策略。再像 DASC 一样只缩单个检查点，检验多留恢复点能否抵消状态近似带来的质量损失。若等待中的页已经逐出，另看 [Obligo](runtime-scheduling.md#如何限制活跃会话避免缓存拥塞扩散) 是否仍为它保留恢复预算。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [HiState: Hierarchical Prefix Cache Management for Hybrid LLM Serving in Agentic Workloads](https://arxiv.org/abs/2610.41508) | arXiv 2026 (preprint; Oct 30 submission, Nov 2 listing) | **[problem]** 混合模型的重用需同时保存随长度增长的 attention KV 与位置固定的递归状态。<br>**[gap]** 每个前缀都按同一间隔和同一层级保存会挤压容量，只有末端状态又不能命中中间位置。<br>**[approach]** 对两类状态实施不对称分层，按可重用历史的期望重算成本动态调 checkpoint 密度。<br>**[evidence]** [§4.1–4.3、图 8、11](https://arxiv.org/pdf/2610.41508) 单 H100 80 GB、Qwen3.5-9B 回放 Weka 和 TraceLab，p99 TTFT 对仅用 GPU 的 vLLM-Marconi 最高加速 5.73×。改与同预算的 vLLM-Disk* 比，24 个并发合成会话中，发生上下文修改的请求平均 TTFT 降 18–21%。<br>**[takeaway]** 前者包含增加主机和磁盘容量的收益，后者才控制了容量。Weka 上 p50 对 vLLM-Disk* 略退，宜另报中间位置回退频率。 |
 | 2026 | [Premix: Towards Optimal Caching for Hybrid LLM Serving](https://arxiv.org/abs/2612.17776v1) | arXiv 2026 (preprint; Dec 14 announcement) | **[problem]** 混合模型被会话分叉或回退打断时，KV 最长命中点和循环状态检查点未必对得上。<br>**[gap]** 独立逐出会留下孤立块；即使两者都在，回读远端检查点也可能比从较早位置重算更慢。<br>**[approach]** PREMIX 把每个恢复点依赖的 KV、检查点或窗口连成 RadixGraph，最小化回读加重算时间，按丢失恢复点增加的代价给对象定价。<br>**[evidence]** [图 16](https://arxiv.org/pdf/2612.17776v1#page=11)、[§7](https://arxiv.org/pdf/2612.17776v1#page=12) Qwen3.8-27B、2×B200、三组 Agent 轨迹用合成 token 保留前缀关系并回放，在 P 端 p99 TTFT≤10 s 下，相对同预算、带 CPU 卸载的 vLLM 0.34，以已完成请求的输入 token/s 计，状态下沉、稀疏存点和成组逐出合用达 1.12–1.22×，全系统达 1.32–2.04×。<br>**[takeaway]** 先用三条规则评估改造缓存管理器的必要性；[图 11](https://arxiv.org/pdf/2612.17776v1#page=10) 的离线最优差距来自模拟的回读和重算成本，不是实测吞吐上限。 |
 | 2026 | [Revisiting Execution and Persistence Granularity for Hybrid LLM Prefill](https://arxiv.org/abs/2612.44169v1) | arXiv 2026 (preprint) | **[problem]** 流水预填用小块填满流水线时，混合模型每块都存循环状态，会过早挤掉后续要用的检查点。<br>**[gap]** SGLang 动态分块调整执行开销，若存点步长跟着块长走，减小执行块反会增加回流重算。<br>**[approach]** 逐步按队列和流水代价选执行块，另用较长窗口按状态池占用、逐出和复用调存点步长。<br>**[evidence]** [表 2、§3](https://arxiv.org/pdf/2612.44169v1#page=3) GLM-5.3-Flash、8×PCIe Pro6000D，主机 DRAM 卸载、4.94M token 轨迹、1 req/s。固定执行块 1,024，存点步长从 1,024 改为 4,096，重算从 4.42M 降至 1.13M token，p50 TTFT 从 40.24 降至 0.54 s。<br>**[takeaway]** 读回反从 0.52M 增至 3.81M token。该对照隔离的是容量压力下的存点密度，未测与 decode 混跑时的 TPOT。 |
+| 2026 | [DASC: Decay-Aware State Compression for Hybrid Linear-Attention Serving](https://arxiv.org/abs/2608.30386v3) | [ICLR 2027 · Accept](https://openreview.net/forum?id=5KBYAraeHy&noteId=U5JjZr7Dln) | **[problem]** 混合模型的长前缀要同时保存 token KV 和循环状态，后者可能先耗尽检查点槽位。<br>**[gap]** Marconi 决定哪些前缀留下，保留的单个检查点仍存整份循环状态。缩小 token KV 也不改变这一项。<br>**[approach]** 从权重估算衰减时间，KDA 按通道、GDN 按头打包长记忆单元。命中时缺项补零或重放短后缀恢复，卷积状态与全注意力 KV 保持完整。<br>**[evidence]** [图 4、§5.4](https://arxiv.org/pdf/2608.30386v3#page=9) SGLang、Kimi-Linear、8×Hopper TP8，在[等状态显存](https://arxiv.org/pdf/2608.30386v3#page=23)下回放 WildChat-1M 的 256 段四轮对话。对完整检查点，W16、不刷新且不做 TP 重排时，五个种子全请求平均 TTFT 降 42.0%，E2E 降 10.2%。<br>**[takeaway]** MMLU-Pro 相差 0.56 分来自另一次质量测试。窗口变大可能丢失长程依赖，启用后缀重放又要抵扣恢复时间；未验证纯线性模型。 |
 
 <a name="distributed-kv-sharing--transfer-18"></a>
 
