@@ -241,7 +241,7 @@ Cross-topic reading: [Decoding](decoding-acceleration.md) for verification polic
 
 ## Research directions (6)
 
-Engineering directions organize the research literature by primary mechanism; related work may cross topic boundaries.
+先按调度器能改变的范围找问题。单个请求迟迟没有首字，分开查入口排队、选副本和引擎内混批。多个租户一起超时，再查阶段分工、抢占和功率约束。工具调用会把同一任务多次送回队列，需从任务提交计到最后一次有效回复。
 
 | Direction | Papers | What to work on |
 |---|---:|---|
@@ -317,7 +317,7 @@ Order waiting or running work under heterogeneous lengths, SLOs and predictions.
 
 ##### 如何分配逐步余量避免断流？
 
-**同题辨析** · [SLO 执行](https://workbench.sage.org.ai/#/topics/slo-inference-execution)里，VelServe 给单请求的尾部迭代留余量，PACE 控制同时展开的分支数，Andes 从用户缓冲估算可容忍的停顿。先固定输出时间线，分别按首字、逐请求最慢间隔和缓冲耗尽计分，避免只看全局平均 TPOT。
+**同题辨析** · [流式输出](https://workbench.sage.org.ai/#/topics/slo-inference-execution)中，PACE 限制并行分支，Andes 看阅读缓冲能撑多久。[VelServe §III](https://arxiv.org/pdf/2611.18392v1#page=5) 区分请求内 P99 和最长出字间隔，前者达标仍可能长停顿。按两种门槛重算同一批时间戳，再查保证语音等下游不中断要多等多久才有首字。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -353,7 +353,7 @@ Order waiting or running work under heterogeneous lengths, SLOs and predictions.
 
 ##### 怎样在优先短作业时保护老请求？
 
-**同题辨析** · UniBoost 用年龄提高优先级，Fairway 同时考虑可复用工作和等待。在连续短请求流中追踪最老长请求的首次执行和完成时间。
+**同题辨析** · UniBoost 提升老请求优先级，Fairway 限制插队的预填量。[Fairway 表 5](https://arxiv.org/pdf/2611.02082v1#page=14) 的 SEC 长文问答从按绝对等待计分改为相对等待，整体首字 P99从 14.7 降至 14.3 s，长提示 P99 却升了 20%。这里只有单 token 输出，持续短流中还需追踪最老长请求何时完成。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -366,7 +366,7 @@ Change what shares the execution step, which stages overlap, or how host/device 
 
 ##### 如何切分 prompt 和批预算减少相互阻塞？
 
-**同题辨析** · P-PAS 看当前队列，DLFP 看上一轮间隔，SLOWeave 预测下一步能否赶上期限。Caesura 还问，暂缓 prefill 等解码释放 KV，是否反而能让更多请求按时启动。固定到达与执行模式，分别报告 TTFT、ITL 和命中图档。SplitFuse 针对长输入，PrefillOnly 假设只需单 token 判别。若空位用于验证候选，另看[投机预算](decoding-acceleration.md#怎样按负载选择开关和验证槽数)。
+**同题辨析** · P-PAS 看当前队列，DLFP 看上一轮间隔，Caesura 可暂缓预填。[DLFP §6.2](https://arxiv.org/pdf/2609.38386v1#page=3) 的双 A100、Qwen3-8B、0.25 请求/s 测试中，P99 出字间隔从 1.76 s 降到 707 ms，首字却变慢，联合达标从 2/20 降到 0/20。固定到达流，改变分块与[投机预算](decoding-acceleration.md#怎样按负载选择开关和验证槽数)，查等待转移到哪一步。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -381,7 +381,7 @@ Change what shares the execution step, which stages overlap, or how host/device 
 
 ##### 在线与离线请求如何共享空档并守住各自时限？
 
-**同题辨析** · HyGen 给在线请求划定最大干扰，再看能塞进多少离线 token。QoServe 还为批任务设置截止期。先固定在线到达、卡数和首字门槛，再比较离线完成量与逾期任务数。跨实例调整批任务配额另看 [ACDC](#离线多阶段和迭代任务如何协调资源)。
+**同题辨析** · HyGen 限在线干扰，QoServe 还为离线任务排截止期。[QoServe 表 4](https://www.microsoft.com/en-us/research/wp-content/uploads/2025/10/QoServe_CC_final_v2.pdf#page=9) 固定 10 张 A100、Llama3-8B、Az-Code 35 QPS，按 6/2/2 分池改为共池后，最宽松档 P99 从 4,678 降至 205 s，低于 1,800 s 时限。收紧该档，检验各档能否同时达标。跨实例配额见 [ACDC](#离线多阶段和迭代任务如何协调资源)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -400,7 +400,7 @@ Change what shares the execution step, which stages overlap, or how host/device 
 
 ##### 分词、约束和主机处理何时进入关键路径？
 
-**同题辨析** · Delta Tokenizer 复用输入，GraphTok 在设备端完成分词，XGrammar 生成约束 mask。固定前缀复用率和首步反解路径，再切换输入长度与是否约束。额外记录[图捕获与回退](https://workbench.sage.org.ai/#/topics/aclgraph)，区分 CPU 排队、GPU 空档和图外同步。
+**同题辨析** · Delta Tokenizer 减少重分词，余下输入未必值得上 GPU。[GraphTok §6.4](https://arxiv.org/pdf/2610.13325v1#page=12) 在 H100 NVL 测未重复片段，CPU 中位时延不高于图回放的输入上限随文本变化。以 ASCII 为主时是 16 KiB，非 ASCII 字符起始字节占比超 1/64 时降到 4 KiB（排版标点除外）。固定首步反解，另查 XGrammar 掩码与[图回退](https://workbench.sage.org.ai/#/topics/aclgraph)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -411,7 +411,7 @@ Change what shares the execution step, which stages overlap, or how host/device 
 
 ##### 音频与有状态生成怎样按就绪时间推进？
 
-**同题辨析** · [VoxServe](https://arxiv.org/abs/2602.00269) 看下一段音频最晚何时要播，RadixFlow 看前缀状态何时可读，RW-TTT 还要检查写入版本。若用户可以打断输出，沿[实时多模态](../frontiers/README.md#real-time-multimodal--interactive-inference)追到[多阶段交接](distributed-serving.md#如何表达多模态阶段图并传递中间结果)，另计失效音频和排队时长。
+**同题辨析** · [VoxServe](https://arxiv.org/abs/2602.00269) 看播放期限，RW-TTT 看写入版本。[RadixFlow 表 1](https://arxiv.org/pdf/2610.18143v1#page=6) 在 A800 上保留弹性准入，加状态感知遍历后，混合模型 Qwen3.5-4B 的客户端平均时延从 12.8 降至 10.0 s，全注意力 Qwen3-8B 则从 16.3 到 16.4 s。[实时交互](../frontiers/README.md#real-time-multimodal--interactive-inference)还需在[多阶段交接](distributed-serving.md#如何表达多模态阶段图并传递中间结果)时打断，统计排队和废弃音频。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -421,7 +421,7 @@ Change what shares the execution step, which stages overlap, or how host/device 
 
 ##### 去噪或循环深度变化时如何重组批次？
 
-**同题辨析** · TetriServe 改图像阶段并行度，LoopDuet 与 MixLoop 控制循环深度。[非自回归推理](../frontiers/README.md#beyond-autoregressive-inference)还要区分 [DWISE](https://arxiv.org/abs/2610.39852) 的去噪工作量和 [dLLM-Serve](#请求形状与硬件差异怎样影响阶段放置) 的 Refresh/Reuse 显存预算。固定去噪步数，分别检查重排、同轮混算和 logits 物化能省多少。
+**同题辨析** · [非自回归推理](../frontiers/README.md#beyond-autoregressive-inference)中，TetriServe 调图像并行度，[DWISE](https://arxiv.org/abs/2610.39852) 按去噪工作量排队，[dLLM-Serve](#请求形状与硬件差异怎样影响阶段放置) 限 logits 显存。[MixLoop 图 5](https://arxiv.org/pdf/2612.15467v1#page=8) 的 L4、W4、4 请求/s 下，只改调度后 TPOT 为 80 ms，再按深度分配 KV 才降至 58 ms。比较 LoopDuet 时先固定深度分布，再查改深度后的质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -436,7 +436,7 @@ Regroup work by cache reuse, pipeline compatibility or offline job goals. Compar
 
 ##### 怎样通过重排共享输入或公共祖先？
 
-**同题辨析** · 字段重排、全局前缀聚类和 beam 祖先局部性工作在不同层级。若输入顺序会改变答案，先固定语义，再计算重排节省的重复工作。
+**同题辨析** · 字段重排可制造相同前缀，离线聚类利用已有前缀，beam 调度则复用同一祖先。[Feather 图 20–21](https://arxiv.org/pdf/2605.06046v4#page=12) 在无共享前缀时与 vLLM FCFS 接近。保留长度分布、打散共享关系，再看 KV 读取和等批时间，可区分内容复用与[长度对齐](#怎样按缓存占用与长度形成可执行批)的收益。字段换序还须复查答案。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -448,7 +448,7 @@ Regroup work by cache reuse, pipeline compatibility or offline job goals. Compar
 
 ##### 怎样按缓存占用与长度形成可执行批？
 
-**同题辨析** · AlignedServe 按历史长度配对，BatchGen 移动执行状态，PKAS 前瞻页占用。FloodGate 先排长度再限制准入，须把改变排序和减少抢占分别消融。增加候选池会同时增加等批时间与主存压力。
+**同题辨析** · AlignedServe 配对长度，PKAS 预测页占用。[FloodGate 图 3](https://arxiv.org/pdf/2612.43420v1#page=7) 在单 A100、ShareGPT 已知长度下，准入阈值设为 KV 容量的 30% 后，长、短输出优先的整批耗时仅差 6 s，同一阈值却让 FCFS 慢了 1.9%。改用预测长度，查减少的重算能否抵消空批位。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -490,7 +490,7 @@ Place new requests using load, cache or expert locality, or move active work wit
 
 ##### 怎样纠正在途工作与容量失衡？
 
-**同题辨析** · 先确认谁在等谁。独立副本可自行推进，BalanceRoute 面对的同步 decode 组却要等最慢一员。Cap-and-Track 控制派发，EvoDP 在绑定前扣除在途占用，STAR 在解码中迁移，PackServe 主动集中负载。固定到达流，分别量同步等待、迁移成本与最终输出吞吐，三者的基线排名可能不同。
+**同题辨析** · EvoDP 扣除在途占用，STAR 在解码中迁移。同步组还要等最慢一员。[BalanceRoute 表 2](https://arxiv.org/pdf/2605.06113v3#page=9) 的 910C、私有重载轨迹、16 个解码 worker 下，按当前 KV 分配的 BR-0 达 1,118 token/s，常规策略最高 927。更快的 BR-H 用了未来真值。改用在线预测多次回放，再查同步节时能否抵消预测成本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -517,7 +517,7 @@ Place new requests using load, cache or expert locality, or move active work wit
 
 ##### 怎样用请求状态预测副本执行成本？
 
-**同题辨析** · ELDR 借专家兴趣选择副本，ServiceDebt 用在途请求形状估算干扰，BYSTANDER 预测异构时延且全文待核。单独计入元数据采集成本，再按负载判断预测是否失准。
+**同题辨析** · ELDR 预测专家复用，ServiceDebt 估在途干扰。细分长度比数请求和剩余 token 更有用吗？[ServiceDebt 附录 F.3](https://arxiv.org/pdf/2612.15521v1#page=23) 固定 4 个请求、余量合计 3,200 token，只改分布，20 轮配对未检出平均 TTFT 显著差异。提高并发后再与简化策略比尾延迟。BYSTANDER 全文待核。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -531,7 +531,7 @@ When routes change model, compare output quality; when routes cross regions or o
 
 ##### 多模型与级联如何权衡质量和拥塞？
 
-**同题辨析** · TokenRouter 可逐 token 路由，Cascadia 选择级联门槛，HELIOS 还能改变退出层。保持质量目标一致并核算失败后升级到大模型的重复工作。
+**同题辨析** · TokenRouter 逐 token 选模型，Cascadia 失败后升级，RouteBalance 同时选模型与副本。[RouteBalance 表 A11](https://arxiv.org/pdf/2606.17949v2#page=16) 在同等质量下，Gemma 3 池相对各基线的 P99 完成时间变化中位数从 12 请求/s 时的 +1% 变为 30 请求/s 时的 −24%。固定模型池，分开计路由、排队和重复生成。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -543,7 +543,7 @@ When routes change model, compare output quality; when routes cross regions or o
 
 ##### 跨节点与地域如何使用不完整的全局信息？
 
-**同题辨析** · PlanetServe 处理节点可用性，SkyWalker 传播近似前缀信息，Bedrock WLM 协调配额。拉长同步周期，观察过时视图导致的冲突与拒绝。
+**同题辨析** · SkyWalker 估远端缓存和负载，Bedrock WLM 还要防止跨区重复放行。[WLM 表 2](https://cdn.amazon.science/d8/67/af2829954194931426aa7fe5d206/scipub-approval152129-46502414-taming-inference-workloads-at-global-scale-foundation-model-serving-in-amazon-bedrock.pdf#page=9) 的双区受控测试在 1 秒内向 6 个决策点共提交 6 桶需求，允许短暂不同步时放行 5.92 桶，同步准入为 1.02 桶。长期配额不变，改变突发在同步窗口内的时刻，查随后限流多久。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -578,7 +578,7 @@ Change which phases share hardware or capacity. Separate SM isolation, one-devic
 
 ##### 怎样分配设备内部执行资源？
 
-**同题辨析** · Bullet 估算 SM 份额，RAPID-Serve 使用 AMD CU mask，MuxWise 在层内安排重叠。硬隔离执行单元后仍要量共享带宽争用。
+**同题辨析** · Bullet 估 SM 份额，MuxWise 在层内重叠，RAPID-Serve 用 CU mask 分区。[RAPID-Serve 图 11](https://arxiv.org/pdf/2601.11822v1#page=10) 在 8×MI300X 上比混排缩短 P95 出字间隔，跨卡分离还能把间隔平均再减半，代价是吞吐更低。固定到达与卡数，在同一完成率下查尾间隔和带宽争用。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -589,7 +589,7 @@ Change which phases share hardware or capacity. Separate SM isolation, one-devic
 
 ##### 请求形状与硬件差异怎样影响阶段放置？
 
-**同题辨析** · dLLM-Serve 限制 logits 空间，PLA-Serve 区分长度，ShuntServe 和 OServe 选择部署。固定请求形状后比较改变阶段归属的边际收益。
+**同题辨析** · PLA-Serve 按长度分流，ShuntServe 应对设备回收。[OServe §6.3](https://raw.githubusercontent.com/mlresearch/v306/main/assets/jiang26k/jiang26k.pdf#page=8) 在 8×H100、OPT-30B、Trace 1 上只把分类预测换成移动平均，吞吐就从 14.2 降到 10.1 请求/s。先固定预测只换放置，再缩短流量稳定期，查何时来不及摊销搬迁成本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -627,7 +627,7 @@ Choose the resource envelope, model placement, scale time or fleet policy. Keep 
 
 ##### 成本、隔离和功耗约束怎样进入容量决策？
 
-**同题辨析** · 部署成本与功耗模型受服务分布假设约束，PhOSv1 还处理隔离下共享。按相同隔离前提和业务到达检查可承载容量。
+**同题辨析** · 解析模型给出指定负载和功率预算下的配比，休眠模型能否共用上下文还取决于隔离要求。[PhOSv1 图 7](https://arxiv.org/pdf/2610.39999v1#page=9) 的单 A800、16 模型组，平均启动从冷启 24.41 s 到普通休眠 4.89 s，共享上下文后为 4.12 s。只在引擎互信时比较后两项，计入权重和唤醒峰值再算可驻留模型数。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -650,7 +650,7 @@ Compare fairness and urgency with the cost of interruption. Retaining live state
 
 ##### 资源紧张时暂停谁、保留什么、如何恢复？
 
-**同题辨析** · BidKV 看能腾出多少 KV 和恢复代价，TokenFlow 看暂停多久才会耗尽阅读缓冲。暂停后若仍保留全部状态，就让出了计算机会，却未必腾出可分配的页。
+**同题辨析** · TokenFlow 估阅读缓冲可撑多久，BidKV 决定回收谁的页。[BidKV §6.3](https://me.sage.org.ai/contents/research_papers/2026/2026_bidkv_sc_2026.pdf#page=7) 的混合流在 3.8 请求/s 时，P95 首字优于 Static-Random，300 ms 内首字达标率却低 0.9 个百分点。两者的抢占策略也不同。固定触发条件只换回收对象，查释放页数与重算耗时。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -665,7 +665,7 @@ Share, migrate, prewarm, merge or deduplicate model and adapter state. Quality-c
 
 ##### 适配器冷加载与跨租户合批如何兼顾？
 
-**同题辨析** · Punica 将不同 LoRA 放进同一批，dLoRA 动态合并，Toppings 借 CPU 掩盖第一次加载。热适配器吞吐不足以说明长尾冷启动。
+**同题辨析** · Punica 支持不同 LoRA 同批，dLoRA 可合并热适配器，Chameleon 用空闲显存缓存，Toppings 借 CPU 遮住首次加载。[Toppings 图 13](https://www.usenix.org/system/files/atc25-li-suyi-toppings.pdf#page=11) 从 128 扩到 512 个适配器时，到达率也升高。固定到达、rank 和可用显存，只改变热度分布，分别看冷请求首字与热请求最长停顿。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -689,7 +689,7 @@ Share, migrate, prewarm, merge or deduplicate model and adapter state. Quality-c
 
 ##### 允许替换、降精度或共享组件时如何守住质量？
 
-**同题辨析** · IC-Cache 借旧回答增强小模型，MorphServe 切换层精度，SANDHI 合并组件且全文待核。按请求配对检查最差任务，避免以降质换吞吐。
+**同题辨析** · IC-Cache 改输入，MorphServe 改层精度，SANDHI 合并权重。先查释放的空间能否多容纳一条活跃序列。SANDHI 全文待核，[作者勘误](https://github.com/VimaGupta345/sandhi-artifact/blob/2b24887e8cd2de9c3fdf8897bf91451be514c87b/CHANGES.md#L88-L94)要求跳过图 6b 双 Qwen 场景，该组没有同质量结论。固定显存增加并发，配对检查最差任务质量和首字分位数。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -706,7 +706,7 @@ Control overlap across kernels, CPU and GPU, tuning and inference, or mobile for
 
 ##### 后台工作在哪个边界让出设备才能保住前台时限？
 
-**同题辨析** · Berth 限制后台提交，LithOS 拆 kernel；在 Sereno 和 LEGO（全文待核）中，推理本身才是后台任务。比较前台最坏阻塞时，也要看推理为让出设备牺牲了多少生成速度或质量。
+**同题辨析** · Berth 限制后台提交，LithOS 拆核，Sereno 和 LEGO（全文待核）则让推理退到后台。[Sereno 图 6](https://www.usenix.org/system/files/osdi26-xin.pdf#page=11) 在 OnePlus 13 游戏场景从均衡切到严格保护，以无推理得分为基准，前台从 73% 升至 84%，后台生成从 10.56 降至 5.25 token/s。固定前台最低帧率，再查后台能否按时交付。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -730,7 +730,7 @@ Control overlap across kernels, CPU and GPU, tuning and inference, or mobile for
 
 ##### 怎样分配异构算力和带宽避免干扰？
 
-**同题辨析** · OmniServe 迁移低优先级注意力，DualPace 选择可隐藏的 CPU 窗口，Ripple 分配带宽。固定 CPU 与链路总预算再查干扰是否真正消失。
+**同题辨析** · DualPace 选 CPU 空档，Ripple 调带宽。[Ripple 表 7](https://arxiv.org/pdf/2611.01067v1#page=19) 的 GB10、Robotic1、Qwen3-8B 与 Qwen3-VL-30B-A3B-FP8 混合负载下，时限系数从 1.5 放宽到 2.0，Pause 的最差 CPU 任务漏期率从 84.20% 降至 1.08%，Ripple 均低于 2%。先查控制和视觉任务都达标，再比生成吞吐。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -782,7 +782,7 @@ Coordinate shared clock, memory and thermal domains. Compare time and quality on
 
 ##### 移动端如何在热限制下维持时延和质量？
 
-**同题辨析** · 短时调频可以利用 GPU 等待，却也会改变下一轮的初温。固定初温和输出量，分开记录单轮平均功率、多轮累计焦耳、触发热降频的时间和任务质量。[能耗评测](benchmarking-analysis.md#如何界定采样窗口与设备能耗边界)还要区分芯片与整机读数。
+**同题辨析** · EnerInfer 调频，PELM 还可缩短验证深度。[PELM 表 4](https://arxiv.org/pdf/2609.09662v1#page=10) 中，Jetson AGX Orin 的 13B 强散热档从 STSD 切到 PELM，每焦耳得分从 40.65 升到 48.82，任务平均分却从 16.49 降至 10.73。固定初温、质量下限和目标出字速度，计入过热中止的请求，再比多轮[整机能耗](benchmarking-analysis.md#如何界定采样窗口与设备能耗边界)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -838,7 +838,7 @@ Predict or react to external readiness, active-state growth and stale KV. Accoun
 
 ##### 如何在等待期间提前做下游工作？
 
-**同题辨析** · Aggron 借等待压缩历史，FlashAgents 流式预填，SmoothAgent 提前处理转换点。工具返回过早或改写输入时，重新计算量是主要风险。
+**同题辨析** · FlashAgents 流式预填，Aggron 趁等待压缩历史。[Stream2LLM 表 3](https://proceedings.mlsys.org/paper_files/paper/2026/file/3b3889d313ba9476c12c2d77ea66b24f-Paper-Conference.pdf#page=11) 的爬虫负载在 4 QPS、块间延迟放大 10 倍时，相对非流式，朴素流式加重算的首字中位数变快，P99 反而变慢。保留重算，改用论文的 FCFS 后尾部才改善。换成会改写旧输入的检索流，再查失效页和重算量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -917,7 +917,7 @@ Bound the work by its physical action, voice context, plan-cache or changed on-d
 
 ##### 端侧动作、语音和持续变化输入如何改变调度？
 
-**同题辨析** · AgenticCache 验证旧计划，VLASH 预测未来状态，语音和 GUI 方案改变输入复用。按真实动作成功、可听响应或界面一致性判断可用性。
+**同题辨析** · AgenticCache 验证旧计划，VLASH 预测动作后的状态。[VLASH 表 II](https://arxiv.org/pdf/2512.01031v2#page=7) 在 H100、50 Hz、每段 25 步时，同步与异步推理均耗时 23.2 ms，推算的最大反应时间却相差一整段的 500 ms。改变打断时刻，测首次正确动作和任务成功率。语音另查首段有效音频，GUI 查操作时的界面版本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
