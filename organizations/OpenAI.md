@@ -6,7 +6,9 @@ Only **publicly documented inference-relevant model designs, execution tooling a
 
 <a name="model-families-and-the-public-api-catalog-checked-2026-12-11"></a>
 
-## Model families and the public API (catalog checked 2026-12-14)
+<a name="model-families-and-the-public-api-catalog-checked-2026-12-14"></a>
+
+## Model families and the public API (catalog checked 2026-12-30)
 
 **Authority:** [OpenAI API model catalog](https://developers.openai.com/api/docs/models/all). These are **published product/model interfaces**, not a public specification of internal training, attention architecture or serving engines.
 
@@ -16,8 +18,8 @@ Only **publicly documented inference-relevant model designs, execution tooling a
 | GPT-5.x | Prior GPT-5.6 Sol / Terra / Luna and GPT-5.x entries remain useful when comparing dated runs; use the endpoint page, not the family name, to establish availability. | [Model catalog](https://developers.openai.com/api/docs/models/all) |
 | gpt-oss | **gpt-oss-120b; gpt-oss-20b** open-weight MoE; code/backends and checkpoint-level evidence distinct from closed GPT-6 internals | [Official model repository](https://github.com/openai/gpt-oss) |
 | GPT-Image | GPT-Image-2.6 Sunburst / Flare and 2.5 variants have their own generation interface; GPT-Image-2 is marked deprecated. Image generation is not a text-decode benchmark. | [Model catalog](https://developers.openai.com/api/docs/models/all) |
-| GPT-Live / Realtime / Audio | GPT-Live-1.1 and GPT-Realtime-2.1 serve interactive audio; GPT-Live-1 and GPT-Realtime-2 are marked deprecated. Audio turn latency is not text tokens/s. | [Model catalog](https://developers.openai.com/api/docs/models/all) |
-| Embeddings and specialized | text-embedding-3-large/small, GPT-5.6 Cyber, GPT-Rosalind and task-specific models | [Official model catalog](https://developers.openai.com/api/docs/models/all) |
+| GPT-Live / Realtime / Audio | [GPT-Live-1.2](https://developers.openai.com/api/docs/changelog) adds live video to WebRTC voice sessions. Fix `speech_eagerness` and whether delegation includes audio when timing a turn. Live 1.1 and Realtime 2.1 / mini remain separate interfaces. Live 1 and Realtime 2 are marked deprecated. | [Model catalog](https://developers.openai.com/api/docs/models/all) |
+| Embeddings and specialized | text-embedding-3-large/small, GPT-6.2 Cyber (approved organizations), GPT-6 Cyber, GPT-5.6 Cyber, GPT-Rosalind and task-specific models | [Official model catalog](https://developers.openai.com/api/docs/models/all) |
 
 **Coverage limit:** the API supports many exact dated model strings and deprecations; the canonical model page is the complete live **endpoint registry**. Do not present consumer marketing names, alias IDs, publicly downloaded checkpoints or unpublished internal serving stacks as equivalent.
 
@@ -47,6 +49,18 @@ Only **publicly documented inference-relevant model designs, execution tooling a
 | **Triton** | GPU kernel language/compiler **originated at OpenAI**; now maintained as a wider open-source ecosystem project. | [GitHub](https://github.com/triton-lang/triton) |
 | **Harmony** | Public serialization/conversation format, relevant to inference I/O and tool interaction, **not** a scheduler. | [GitHub](https://github.com/openai/harmony) |
 | **tiktoken** | Tokenization library used in input processing and token budgeting. | [GitHub](https://github.com/openai/tiktoken) |
+
+### What did the Etched collaboration measure?
+
+[OpenAI's December 18 report](https://openai.com/index/faster-inference-with-etched/) describes model-assisted optimization **on Etched's architecture**. Separate development time, one kernel's utilization and the speed of a model phase.
+
+| Experiment | Reported comparison | What to check before reuse |
+|---|---|---|
+| Kimi-K3 Gated MLA | Starting from documentation, 28 hours to reach 97% of the kernel roofline with cosine similarity above 0.999. | The denominator is a compute/bandwidth ceiling. End-to-end utilization remains open. |
+| Kimi-K3 2.8T prefill | After 30 hours, 14.2% more throughput per chip over a baseline already optimized by engineers and agents. | Keep prompt shapes and precision fixed. The separate 21.25% gain at concurrency 8 concerns a KDA **decode kernel**. |
+| DeepSeek-V3.1 671B decode | Reported gains of 27%, 49% and 116% at concurrency 1, 16 and 256 respectively, each with KL divergence ≤0.015. | The report leaves the traffic mix, tail latency and exact output equivalence unresolved. |
+
+[Etched describes rack validation and traffic simulation](https://www.etched.com/progress/frontier-inference-clusters). These sources do not identify a production GPT endpoint on Etched. OpenAI's own [Jalapeño InferenceX tests](https://openai.com/index/jalapeno-first-results/) used GPT-OSS 120B, DeepSeek R1 and Kimi K2.5. Their power denominator is each chip's published rating (700 W for Jalapeño), distinct from measured sustained chip power (≤550 W in those tests) and wall power for a rack.
 
 ### When a cache hit still bills uncached input
 
