@@ -571,13 +571,16 @@
       group: "",
       full: false,
     };
-    function openResource(index) {
+    function openResource(index, heading = -1) {
       page(2);
       reset();
       layout();
       const entry = document.querySelector('details[data-r="' + index + '"]');
       entry.open = true;
-      entry.scrollIntoView({ block: "start" });
+      // Lazy rendering normally waits for the toggle event. A deep link needs its heading now.
+      if (heading >= 0) entry.ontoggle();
+      const target = heading >= 0 && entry.querySelectorAll(".resource h2, .resource h3")[heading];
+      (target || entry).scrollIntoView({ block: "start" });
       window.scrollBy(0, -70);
     }
     const chosen = new Set();
@@ -860,13 +863,13 @@
                 '<article class="case"><h3>' +
                 esc(c.name) +
                 "</h3><p>" +
-                esc(c.evidence) +
+                c.evidence_html +
                 "</p><p><b>判断边界</b>　" +
-                esc(c.gap) +
+                c.gap_html +
                 '</p><p class="plan"><b>' +
                 esc(c.scope) +
                 "</b>　" +
-                esc(c.plan) +
+                c.plan_html +
                 '</p><div class="actions">' +
                 button("preview:" + c.targets.map((v) => v[2]).join(","), "并排看证据", "primary") +
                 c.targets.map(([n, id]) => button("focus:" + id, n + " ↗", "link")).join("") +
@@ -1009,15 +1012,26 @@
     document.addEventListener("click", (e) => {
       const anchor = e.target.closest("a");
       if (anchor && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-        const url = new URL(anchor.href),
-          base = "/sad-and-bad1231/awesome-LLM-inference-systems/blob/main/";
+        let url;
+        try {
+          url = new URL(anchor.href);
+        } catch {
+          return;
+        }
+        const base = "/sad-and-bad1231/awesome-LLM-inference-systems/blob/main/";
         if (url.hostname === "github.com" && url.pathname.startsWith(base)) {
-          const path = url.pathname.slice(base.length),
+          const path = url.pathname.slice(base.length);
+          let section;
+          try {
             section = decodeURIComponent(url.hash);
+          } catch {
+            return;
+          }
           const src = R.findIndex((r) => r.path === path);
-          if (src >= 0 && !section) {
+          const heading = R[src]?.sections?.indexOf(section.slice(1)) ?? -1;
+          if (src >= 0 && (!section || heading >= 0)) {
             e.preventDefault();
-            openResource(src);
+            openResource(src, heading);
             return;
           }
           const topic = T.findIndex((t) => "topics/" + t.slug + ".md" === path);
@@ -1033,10 +1047,19 @@
             window.scrollTo(0, 0);
             return;
           }
-          if (topic >= 0 && ["#同题对照", "#问题速查", ""].includes(section)) {
+          if (topic < 0) return;
+          const resource = R.findIndex((r) => r.topic === topic && r.anchor === section.slice(1));
+          if (resource >= 0) {
+            e.preventDefault();
+            openResource(resource);
+            return;
+          }
+          const group = G.find((g) => g.topic === topic && g.anchors.includes(section.slice(1)));
+          if (group || /^#papers-\d+$/.test(section) || ["#同题对照", "#问题速查", ""].includes(section)) {
             e.preventDefault();
             page(section === "#同题对照" ? 1 : 0);
             reset();
+            if (group) state.group = String(group.id);
             state.topic = String(topic);
             layout();
             window.scrollTo(0, 0);
