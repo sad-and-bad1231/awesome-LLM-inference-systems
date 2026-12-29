@@ -245,13 +245,13 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Batching, Queues & SLOs](#batching-queues--slos-55) | 55 | 首字、最慢一步与整批截止期谁先违约？分开测入队顺序、每步预算和图回退。 |
+| [Batching, Queues & SLOs](#batching-queues--slos-56) | 56 | 首字、最慢一步与整批截止期谁先违约？分开测入队顺序、每步预算和图回退。 |
 | [Routing & Load Balancing](#routing--load-balancing-23) | 23 | 热副本省下的重算能否抵消排队？同时核对当前请求和后继请求的等待。 |
-| [P/D Allocation & Autoscaling](#pd-allocation--autoscaling-24) | 24 | 失衡持续多久才值得换角色？比较借用空档、改变分工和扩容就绪的时间。 |
+| [P/D Allocation & Autoscaling](#pd-allocation--autoscaling-25) | 25 | 失衡持续多久才值得换角色？比较借用空档、改变分工和扩容就绪的时间。 |
 | [Preemption & Multi-Tenancy](#preemption--multi-tenancy-29) | 29 | 腾出一页显存或一段计算时间，会把恢复开销转给哪个租户？ |
-| [Power & Energy Efficiency](#power--energy-efficiency-13) | 13 | 功率峰值、整批电量与达标输出能耗是否同向？把限额窗口外的排空也计入。 |
+| [Power & Energy Efficiency](#power--energy-efficiency-12) | 12 | 功率峰值、整批电量与达标输出能耗是否同向？把限额窗口外的排空也计入。 |
 | [Agent & Workflow Serving](#agent--workflow-serving-44) | 44 | 一次调用提速后，工作流能否更早完成？跟踪工具等待、回返、任务成功率与入口排队。 |
-| **Total** | **188** | |
+| **Total** | **189** | |
 
 ## 同题对照
 
@@ -274,7 +274,7 @@ Engineering directions organize the research literature by primary mechanism; re
 | **命中最多的副本一定最早出字吗？**<br>[Preble](#如何同时计入缓存位置就绪和队列) · [Simple Is Better](#如何同时计入缓存位置就绪和队列) · [Minimizing Queueing Externality](#如何同时计入缓存位置就绪和队列) | Preble 对数据并行 SGLang 的平均延迟改善 1.5–14.5×。LMetric 在 ChatBot(Qwen) 上固定负载项为 batch size，将 `1 − 命中率` 换成未缓存 token 数，P95 TTFT 降低 42.8%。QuadDrift 另计新工作带来的后续排队。 | 比较少做的 prefill 与多等的排队。保留相同缓存内容，只切换路由，观察热点副本的活跃 decode。<br>**代理实验** · 用两个相同副本预置不同热度，外部重放相同请求，逐步加重热副本排队。找到首次输出优势消失的交点，再评估在线路由。 |
 | **应固定拆池还是随负载换角色？**<br>[Libra](#何时允许两个阶段临时共用容量) · [FluidPD](#何时允许两个阶段临时共用容量) | Libra 对 vLLM 共置、分离的达标生成 token/s 最高各增 91%、61%。FluidPD 对最佳固定配比，分阶段 ShareGPT 40 RPS 联合达标率 45.0%→92.8%，混合 Azure 50 RPS 却为 73.9%→58.8%。 | 按流量相位持续时间计入在途排空、迁移和权重重分片。M4 Forge 把切换成本纳入预测，仍要看预测错误时的尾部。<br>**额外条件** · 需要能改变角色的部署控制器。在相同阶段配比下，计入切换期间未完成请求、重建状态与恢复到稳态的时间，静态分离只提供参照。 |
 | **多租户高吞吐能保证公平吗？**<br>[Fairness in Serving Large Language Models](#如何把截止期或服务率化为队列优先级) · [Punica](#适配器冷加载与跨租户合批如何兼顾) | Punica 在 8×A100 上跨 LoRA 达到 441–446 tok/s，同 adapter 的旧 vLLM 底座对照为 457。VTC 约束同时持续积压租户的累计服务差。跨 adapter 吞吐不能回答谁先获准入场。 | 租户没有请求在等、也没有请求在跑时，服务量为零不算饥饿。<br>**本版观测** · 固定总到达率和请求长度分布，按租户记录入队、准入和已处理的输入/输出 token。仅在双方始终有请求排队的区间比较加权服务量；间歇流另报回流后的等待。 |
-| **省电费与压峰值是否同一策略？**<br>[throttLL’eM](#怎样在保障输出节奏的同时减少整批能耗) · [Hardware Cliffs](#怎样分别控制峰值功率和单位有效输出能耗) | throttLL’eM 联合调频与扩缩容，零预测误差时对固定 TP4 的 Triton 节能 43.8%。Hardware Cliffs 在 H800 可行窗口中少了 89% 的超限焦耳，全程每轮只少 8.7%，交互达标率从 100% 降到 90%。 | 累计焦耳看积分，供电容量看同窗峰值。削峰可能拉长执行，需同步报超时和完成量。<br>**额外条件** · 需要对齐时间的整机或机架功率计以及供电、储能和计费参数。先对同一曲线积分并取窗口峰值，再分开估算电费与供电容量。 |
+| **省电费与压峰值是否同一策略？**<br>[throttLL’eM](#怎样在保障输出节奏的同时减少整批能耗) · [Beyond Utilization](#怎样分别控制峰值功率和单位有效输出能耗) | throttLL’eM 联合调频与扩缩容，零预测误差时对固定 TP4 的 Triton 节能 43.8%。Beyond Utilization 的 EnerTune 在低负载用 8 卡，对照用 9–12 卡。两组都应分开算减少设备和降低单卡功率的贡献。 | 累计焦耳看积分，供电容量看同窗峰值。削峰可能拉长执行，需同步报超时和完成量。<br>**额外条件** · 需要对齐时间的整机或机架功率计以及供电、储能和计费参数。先对同一曲线积分并取窗口峰值，再分开估算电费与供电容量。 |
 | **引擎需要知道应用的哪些依赖？**<br>[Parrot](#引擎需要应用暴露哪些因果依赖) · [Pie](#引擎需要应用暴露哪些因果依赖) | Parrot 在四应用混合下按应用共置，对不共享前缀的基线可承载 12× 请求率。Pie 对从客户端编排的同一 ReACT 流程，在 L4、1B、八次外部 I/O 下延迟最多低 15%，少于两次交互时差异消失。 | 分别关闭前缀共享和外部调用重叠。程序中不在关键路径上的分支变快，用户未必早拿到答案。<br>**代理实验** · 外部重放同一依赖图，对照串行与独立分支并发。分别统计占用的执行槽和关键链完成时刻，不据此断言引擎能自动识别依赖。 |
 | **工具返回后应优化哪一段？**<br>[Pythia](#工具回返如何影响任务放置与执行顺序) · [SmoothAgent](#如何在等待期间提前做下游工作) · [ORAS](#工具回返如何影响任务放置与执行顺序) | Pythia 在峰值并发下平均 JCT 改善 1.38–2.9×，测试床替换了原模型。SmoothAgent 的 11.9× 只对应摘要和重新预填的转换点。ORAS 等待 KV 时起草，长上下文的逐层验证会抵消部分收益。 | 保留真实工具时延和错误重试，分别报局部恢复、整任务时长与成功率。摘要改变状态时还要验后续决策。<br>**代理实验** · 固定程序、轮数、工具耗时分布和缓存预算，只改返回的集中程度。分开记工具完成至放行、入引擎至首次执行、命中与重算 token。对齐同期活跃解码的最长停顿和整程序完结时间，另报截至窗口结束尚未完成首轮的程序数。 |
 
@@ -282,18 +282,20 @@ Engineering directions organize the research literature by primary mechanism; re
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Batching, Queues & SLOs** · [如何分配逐步余量避免断流？](#如何分配逐步余量避免断流)（5） · [如何把截止期或服务率化为队列优先级？](#如何把截止期或服务率化为队列优先级)（5） · [长度未知时怎样估计未来占用？](#长度未知时怎样估计未来占用)（5） · [怎样在优先短作业时保护老请求？](#怎样在优先短作业时保护老请求)（2） · [如何切分 prompt 和批预算减少相互阻塞？](#如何切分-prompt-和批预算减少相互阻塞)（8） · [在线与离线请求如何共享空档并守住各自时限？](#在线与离线请求如何共享空档并守住各自时限)（2） · [在层边界或批之间让出执行权能省多少等待？](#在层边界或批之间让出执行权能省多少等待)（3） · [分词、约束和主机处理何时进入关键路径？](#分词约束和主机处理何时进入关键路径)（4） · [音频与有状态生成怎样按就绪时间推进？](#音频与有状态生成怎样按就绪时间推进)（3） · [去噪或循环深度变化时如何重组批次？](#去噪或循环深度变化时如何重组批次)（4） · [怎样通过重排共享输入或公共祖先？](#怎样通过重排共享输入或公共祖先)（5） · [怎样按缓存占用与长度形成可执行批？](#怎样按缓存占用与长度形成可执行批)（4） · [离线、多阶段和迭代任务如何协调资源？](#离线多阶段和迭代任务如何协调资源)（5）
+- **Batching, Queues & SLOs** · [如何分配逐步余量避免断流？](#如何分配逐步余量避免断流)（5） · [如何把截止期或服务率化为队列优先级？](#如何把截止期或服务率化为队列优先级)（5） · [长度未知时怎样估计未来占用？](#长度未知时怎样估计未来占用)（5） · [怎样在优先短作业时保护老请求？](#怎样在优先短作业时保护老请求)（2） · [如何切分 prompt 和批预算减少相互阻塞？](#如何切分-prompt-和批预算减少相互阻塞)（8） · [在线与离线请求如何共享空档并守住各自时限？](#在线与离线请求如何共享空档并守住各自时限)（2） · [在层边界或批之间让出执行权能省多少等待？](#在层边界或批之间让出执行权能省多少等待)（3） · [分词、约束和主机处理何时进入关键路径？](#分词约束和主机处理何时进入关键路径)（4） · [音频与有状态生成怎样按就绪时间推进？](#音频与有状态生成怎样按就绪时间推进)（3） · [去噪或循环深度变化时如何重组批次？](#去噪或循环深度变化时如何重组批次)（4） · [怎样通过重排共享输入或公共祖先？](#怎样通过重排共享输入或公共祖先)（5） · [怎样按缓存占用与长度形成可执行批？](#怎样按缓存占用与长度形成可执行批)（5） · [离线、多阶段和迭代任务如何协调资源？](#离线多阶段和迭代任务如何协调资源)（5）
 - **Routing & Load Balancing** · [怎样纠正在途工作与容量失衡？](#怎样纠正在途工作与容量失衡)（6） · [如何同时计入缓存位置、就绪和队列？](#如何同时计入缓存位置就绪和队列)（6） · [怎样用请求状态预测副本执行成本？](#怎样用请求状态预测副本执行成本)（3） · [多模型与级联如何权衡质量和拥塞？](#多模型与级联如何权衡质量和拥塞)（5） · [跨节点与地域如何使用不完整的全局信息？](#跨节点与地域如何使用不完整的全局信息)（3）
-- **P/D Allocation & Autoscaling** · [何时允许两个阶段临时共用容量？](#何时允许两个阶段临时共用容量)（4） · [怎样分配设备内部执行资源？](#怎样分配设备内部执行资源)（4） · [请求形状与硬件差异怎样影响阶段放置？](#请求形状与硬件差异怎样影响阶段放置)（4） · [怎样跟随流量扩缩并回收闲置资源？](#怎样跟随流量扩缩并回收闲置资源)（4） · [怎样用画像或搜索确定部署组合？](#怎样用画像或搜索确定部署组合)（4） · [成本、隔离和功耗约束怎样进入容量决策？](#成本隔离和功耗约束怎样进入容量决策)（4）
+- **P/D Allocation & Autoscaling** · [何时允许两个阶段临时共用容量？](#何时允许两个阶段临时共用容量)（4） · [怎样分配设备内部执行资源？](#怎样分配设备内部执行资源)（4） · [请求形状与硬件差异怎样影响阶段放置？](#请求形状与硬件差异怎样影响阶段放置)（4） · [怎样跟随流量扩缩并回收闲置资源？](#怎样跟随流量扩缩并回收闲置资源)（4） · [怎样用画像或搜索确定部署组合？](#怎样用画像或搜索确定部署组合)（5） · [成本、隔离和功耗约束怎样进入容量决策？](#成本隔离和功耗约束怎样进入容量决策)（4）
 - **Preemption & Multi-Tenancy** · [资源紧张时暂停谁、保留什么、如何恢复？](#资源紧张时暂停谁保留什么如何恢复)（4） · [适配器冷加载与跨租户合批如何兼顾？](#适配器冷加载与跨租户合批如何兼顾)（4） · [多模型怎样共享常驻参数和显存？](#多模型怎样共享常驻参数和显存)（6） · [允许替换、降精度或共享组件时如何守住质量？](#允许替换降精度或共享组件时如何守住质量)（4） · [后台工作在哪个边界让出设备才能保住前台时限？](#后台工作在哪个边界让出设备才能保住前台时限)（5） · [推理每步还能容纳多少训练工作？](#推理每步还能容纳多少训练工作)（3） · [怎样分配异构算力和带宽避免干扰？](#怎样分配异构算力和带宽避免干扰)（3）
-- **Power & Energy Efficiency** · [怎样分别控制峰值功率和单位有效输出能耗？](#怎样分别控制峰值功率和单位有效输出能耗)（4） · [怎样在保障输出节奏的同时减少整批能耗？](#怎样在保障输出节奏的同时减少整批能耗)（5） · [移动端如何在热限制下维持时延和质量？](#移动端如何在热限制下维持时延和质量)（4）
+- **Power & Energy Efficiency** · [怎样分别控制峰值功率和单位有效输出能耗？](#怎样分别控制峰值功率和单位有效输出能耗)（3） · [怎样在保障输出节奏的同时减少整批能耗？](#怎样在保障输出节奏的同时减少整批能耗)（5） · [移动端如何在热限制下维持时延和质量？](#移动端如何在热限制下维持时延和质量)（4）
 - **Agent & Workflow Serving** · [引擎需要应用暴露哪些因果依赖？](#引擎需要应用暴露哪些因果依赖)（4） · [怎样对整个程序调度、预测后继并保障公平？](#怎样对整个程序调度预测后继并保障公平)（7） · [如何在等待期间提前做下游工作？](#如何在等待期间提前做下游工作)（5） · [工具回返如何影响任务放置与执行顺序？](#工具回返如何影响任务放置与执行顺序)（6） · [突发结束后为什么仍会反复重算？](#突发结束后为什么仍会反复重算)（4） · [如何限制活跃会话避免缓存拥塞扩散？](#如何限制活跃会话避免缓存拥塞扩散)（6） · [检索、重排与生成怎样共享资源并守住答案质量？](#检索重排与生成怎样共享资源并守住答案质量)（6） · [工作流与模型池如何一起适应负载变化？](#工作流与模型池如何一起适应负载变化)（2） · [端侧动作、语音和持续变化输入如何改变调度？](#端侧动作语音和持续变化输入如何改变调度)（4）
 
 <a name="papers-166"></a>
 
 <a name="papers-177"></a>
 
-## Papers (188)
+<a name="papers-188"></a>
+
+## Papers (189)
 
 <a name="batching-queues--slos-46"></a>
 
@@ -301,7 +303,9 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="batching-queues--slos-53"></a>
 
-### Batching, Queues & SLOs (55)
+<a name="batching-queues--slos-55"></a>
+
+### Batching, Queues & SLOs (56)
 
 **Inside one engine.** Start with Orca for iteration boundaries, Sarathi-Serve for prefill/decode interference, and JITServe or TIE for unknown request size. Separate queue waiting, actual batch execution and output streaming; a better average step does not prove better tail latency.
 
@@ -444,7 +448,7 @@ Regroup work by cache reuse, pipeline compatibility or offline job goals. Compar
 
 ##### 怎样按缓存占用与长度形成可执行批？
 
-**同题辨析** · AlignedServe 按历史长度配对，BatchGen 移动执行状态，PKAS 前瞻页占用。增加候选池会同时增加等批时间与主存压力。
+**同题辨析** · AlignedServe 按历史长度配对，BatchGen 移动执行状态，PKAS 前瞻页占用。FloodGate 先排长度再限制准入，须把改变排序和减少抢占分别消融。增加候选池会同时增加等批时间与主存压力。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -452,6 +456,7 @@ Regroup work by cache reuse, pipeline compatibility or offline job goals. Compar
 | 2026 | [AlignedServe: Orchestrating Prefix-aware Batching to Build a High-throughput and Computing-efficient LLM Serving System](https://doi.org/10.1145/3802009) | PACMMOD 2026 | **[problem]** decode 同批的历史 KV 长度相差很大时，长行拖慢迭代，短行也只能等下一步。<br>**[gap]** 最长行造成的负载不均与「是否共享相同 token」无关；只平衡请求数或消除批间空泡仍会留下批内长尾。<br>**[approach]** 按历史 KV 长度相近合批，把更多在途 KV 放在 CPU 以扩大候选池，再用一张 GPU 为另一张预取，掩蔽交换时间。<br>**[evidence]** 图 8/10，8×H100 服务器测 FP16 OPT-2.7B 至 30B，比较 vLLM、DistServe 和 FastGen。LongBench、ShareGPT、Azure 三组 decode 吞吐最高分别为对照的 1.98/1.35/1.98 倍；Azure 的另一指标是 P99 TPOT 最高改善 7.4 倍。<br>**[takeaway]** 题名中的 prefix-aware 指长度对齐，两个文本完全不同但同长度的请求也可放一批；Feather 的共享内容局部性是另一问题。 [全文](https://arxiv.org/pdf/2605.23389v1) |
 | 2026 | [BatchGen: An Architecture for Scalable and Efficient Batch Inference](https://www.usenix.org/conference/osdi26/presentation/xu-tairan) | OSDI 2026 | **[problem]** 离线批生成的尾部少数长输出让剩余设备空闲，请求藏在固定 GPU 上难进一步分拆。<br>**[gap]** 普通分批和固定 PD 只能在开始时划分，之后不能适应尾部长短。<br>**[approach]** 将 sequence 变成可移动 coroutine，按运行态改变阶段和布置，针对批尾重新安排计算。<br>**[evidence]** OSDI 表 5：DeepSeek-R1、10K 请求、32–128×H20，相对 SGLang-Optimized，输入/输出 12K/4K 时完成整批快 1.71–1.82 倍，6.5K/2.8K 时为 2.2–2.3 倍。<br>**[takeaway]** 这组 SGLang 对照因大规模稳定性限制，由独立 16 卡组扩展；不能将差值都归给 coroutine，更不是在线流式延迟。 [全文](https://www.usenix.org/system/files/osdi26-xu-tairan.pdf) |
 | 2026 | [PKAS: Predictive KVCache-Aware Scheduling for Faster LLM and Transformer Inferences](https://doi.org/10.1145/3806645.3807819) | HPDC 2026 | **[problem]** 长输入让许多已接入请求的 KV 在后续 decode 中同时增长，超额后反复逐出和重算。<br>**[gap]** 当前还有空闲页不能说明未来一轮也放得下，按输出长度排序本身也不会检查预计的显存峰值。<br>**[approach]** PKAS 用已完成请求的输出长度统计预测，快进模拟分页 KV 的分配与释放，在每步进入 batch 前判断能否安全接入。<br>**[evidence]** 图 6 单 A100、Llama-3.1-8B 在 200 条长输入 codeU 上的吞吐峰值为 vLLM 的 7.34 倍、Ranking 的 1.83 倍；图 8 的 4 卡 MoE 在短 ShareGPT 上相对 vLLM 仅高约 3%。<br>**[takeaway]** 先检查重复计算的 token，而不是只看空闲页或把 7.34 倍当成排序收益；实现段和实测设置分别列 vLLM 0.8.4 与 0.8.5。 [作者全文 §§4–5](https://grc.iit.edu/papers/2026/ye-2026-pkas-predictive-kvcache-aware-scheduling-for-81cf.pdf) |
+| 2026 | [FloodGate: Request Reordering and Throttled Admission for Offline LLM Batch Inference](https://arxiv.org/abs/2612.43420v1) | arXiv 2026 (preprint) | **[problem]** 离线批次先清空短输出会在末尾留下少数长请求，长输出优先又可能让 KV 过早溢出。<br>**[gap]** 只重排请求仍会触发抢占重算。把抢占压到零又会因在途请求过少而拖长整批时间。<br>**[approach]** 按预计输出长度降序排队，给已占用 token 加上候选命中的前缀和本步新增量，超过阈值就停止本步准入。<br>**[evidence]** [算法 1、表 4](https://arxiv.org/pdf/2612.43420v1#page=9) 单 A100 40 GB、Llama-3.1-8B-Instruct BF16、vLLM 0.11.0、4 万条 ShareGPT。用真实长度排序，FCFS、仅降序、降序再以 KV 容量 30% 限流，整批墙钟分别为 2591、2375、2129 s，均不含引擎启动。<br>**[takeaway]** [图 3](https://arxiv.org/pdf/2612.43420v1#page=7) 同阈值下短作业优先和长作业优先的 GPU 时间只差 6 s（1830 对 1824）。预测有误或输入变长要重选阈值，不能据此承诺在线尾延迟。 |
 
 ##### 离线、多阶段和迭代任务如何协调资源？
 
@@ -543,7 +548,9 @@ When routes change model, compare output quality; when routes cross regions or o
 | 2026 | [SkyWalker: A Locality-Aware Cross-Region Load Balancer for LLM Inference](https://doi.org/10.1145/3767295.3769353) | EuroSys 2026 | **[problem]** 同一个会话在不同地域路由有 WAN 时延和吞吐价值，也可能把 prompt 送离已就绪 KV。<br>**[gap]** 最近地域或简单 global balancing 各自忽略跨区会话局部性与副本队列。<br>**[approach]** 以近似前缀视图做双层跨地域路由，并选择性地把未来可能用的前缀状态推到合适地点。<br>**[evidence]** 图 8a–b，美国、欧洲和亚洲最多 12 个 SGLang 副本，每副本单 L4 跑 Llama-3.1-8B-Instruct。ChatBot Arena、WildChat 多轮负载对 GKE Gateway 的吞吐为 1.43–1.62×，单负载均衡器组中 LL 已达 SkyWalker 吞吐的 97.38%。<br>**[takeaway]** 模型、跨区带宽、数据驻留规则和缓存的近期复用频率都决定何时值得跨区。 [全文](https://arxiv.org/pdf/2505.24095v2) |
 | 2026 | [Taming Inference Workloads at Global Scale: Foundation Model Serving in Amazon Bedrock](https://doi.org/10.1145/3830418.3843855) | SOSP 2026 | **[problem]** 平台在多个地域提供等级不同的服务，生成 token 的配额消耗只能逐步得知。<br>**[gap]** 每次同步协调会增加全球请求开销，完全本地派发又可能超总配额或失去 prompt 局部性。<br>**[approach]** Bedrock WLM 用本地快照做准入和路由，定期协调配额，以容量健康与局部性更新全局权重并用优先级排工作。<br>**[evidence]** §7.2 单个未具名生产模型、同一账号与负载的全天观测，暖前缀使客户端 TTFT 中位数从 1,583 降至 1,413 ms，P99 从 8,687 降至 3,397 ms；受控 quota 评估另列。<br>**[takeaway]** 不把暖缓存与全球调度的收益因果等同，吞吐、分享和故障时的时效分别验。 [全文](https://cdn.amazon.science/d8/67/af2829954194931426aa7fe5d206/scipub-approval152129-46502414-taming-inference-workloads-at-global-scale-foundation-model-serving-in-amazon-bedrock.pdf) |
 
-### P/D Allocation & Autoscaling (24)
+<a name="pd-allocation--autoscaling-24"></a>
+
+### P/D Allocation & Autoscaling (25)
 
 **Across phases and over time.** Compare fixed co-location (DuetServe/MuxWise), dynamic reallocation (Libra/FluidPD), and fleet capacity planning. A same-GPU SM partition is not a remote KV handoff; simulated sizing results are not deployment measurements.
 
@@ -605,7 +612,7 @@ Choose the resource envelope, model placement, scale time or fleet policy. Keep 
 
 ##### 怎样用画像或搜索确定部署组合？
 
-**同题辨析** · ExeGPT 仿真配置，MaverIQ 外推性能，BOute 联合选模型与放置。用未参与拟合的负载重测推荐配置，关注是否选错而非仅看误差。
+**同题辨析** · ExeGPT 仿真配置，MaverIQ 外推性能，BOute 联合选模型与放置。MARS 联合选机型、框架、精度和 TP。比较时先固定这些条件查调参收益，再开放跨栈搜索，分别按实际用卡和整机租价计费。用未参与拟合的负载重测推荐配置，关注是否选错而非仅看误差。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -613,6 +620,7 @@ Choose the resource envelope, model placement, scale time or fleet policy. Keep 
 | 2025 | [MaverIQ: Fingerprint-Guided Extrapolation and Fragmentation-Aware Layering for Intent-Based LLM Serving](https://doi.org/10.1145/3712285.3759867) | SC 2025 | **[problem]** 异构集群碎片与部署搜索使请求的延迟/成本意图执行昂贵。<br>**[gap]** 对每个模型及并行配置全面 profiling 浪费 GPU 时间，等层切分又放不进碎片。<br>**[approach]** 使用紧凑模型 fingerprint 和解析外推估计未测配置，按 GPU 可用资源做不均匀层放置。<br>**[evidence]** §8 图 9 在 8×RTX A6000 上比较并行与压缩配置的 profiling。相对 Vidur 和 AlpaServe，GPU-hours 降至 1/7–1/15，实际耗时降至 1/1.6–1/5。<br>**[takeaway]** 这里节省的是建模开销。同型号卡可复用 fingerprint，混用 A6000、A100、H100 仍要按设备校准，不能把节省的卡时当作 decode 加速。 [全文](https://ut-sysml.ece.utexas.edu/publications/prints/sc2025_liakopoulos.pdf) |
 | 2026 | [BOute: Cost-Efficient LLM Serving with Heterogeneous LLMs and GPUs via Multi-Objective Bayesian Optimization](https://proceedings.mlsys.org/paper_files/paper/2026/hash/ed1d3d4c64dc1b95332a8cde3f2a0bdf-Abstract-Conference.html) | MLSys 2026 | **[problem]** 不同 LLM 的质量和不同 GPU 的服务能力影响同一条流量路由。<br>**[gap]** 先固定路由再做资源部署会错过质量、成本和吞吐之间更优的折衷。<br>**[approach]** BOute 联合搜索模型路由与放置，用结构化 multi-objective Bayesian optimization 保持质量约束。<br>**[evidence]** §7 表 3 在 H100、RTX PRO 6000、5090、4090 组成的候选池部署 Llama3.1-8B/70B。GSM8K 质量门槛 87、P95 时延上限 8 s 时，RouteLLM、BOute-Homo、BOute 分别需 53.55、38.41、32.25 美元/小时。<br>**[takeaway]** 表 3 横跨 GSM8K、MTBench 四组门槛，平均对 RouteLLM 节省 38%。图 5 固定预算量的是 P95 时延，不能换算为吞吐增幅。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/ed1d3d4c64dc1b95332a8cde3f2a0bdf-Paper-Conference.pdf) |
 | 2026 | [Optimizing Deployment Configurations for LLM Inference](https://proceedings.mlsys.org/paper_files/paper/2026/hash/97dc07f1253ab33ee514f395a82fa7cc-Abstract-Conference.html) | MLSys 2026 | **[problem]** Llama 生产部署面对硬件、并行、batch 等组合爆炸。<br>**[gap]** 穷举真实试跑代价高，粗经验无法找到严格 TTFT/TTIT SLO 下的最大吞吐。<br>**[approach]** 用 kernel/profile 数据驱动的轻量模拟器筛百万级配置，再量测关键点和尾延迟。<br>**[evidence]** §3.4 图 8 对多种算子与并行方案逐一比较模拟和硬件实测时延，典型偏差在 ±5% 内。预测主要在已测点之间插值。<br>**[takeaway]** 均值或中位数可用于初筛。网络抖动影响 P99，文中的误差范围也没有覆盖无实机可测的未来硬件。 [全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/97dc07f1253ab33ee514f395a82fa7cc-Paper-Conference.pdf) |
+| 2026 | [Surrogate-Guided Measured Search for Cost-Efficient LLM Serving Configurations](https://arxiv.org/abs/2612.40066v1) | arXiv 2026 (preprint) | **[problem]** 挑选满足首字时限且每百万输出 token 成本最低的部署时，机型和并行度会改变引擎参数的优先级。<br>**[gap]** 只在固定栈调参看不到换机收益，按标称带宽和算力排出的跨栈顺序也可能错误。<br>**[approach]** MARS 先按 roofline 排序，首轮覆盖机型与框架组合，再用实测校准效率系数，逐轮选点并测满足服务端 P99 TTFT 的并发上限。<br>**[evidence]** [§5.1 表 1](https://arxiv.org/pdf/2612.40066v1#page=7) 用 ShareGPT 首轮、服务端 P99 TTFT ≤2 s、Gemma 4 31B BF16、vLLM。Protocol-Tuned 选 RTX PRO 6000 Blackwell TP1，MARS 选 H100 TP4，按所占卡数计费每百万输出 token 从 2.2909 降至 1.0296 美元，P99 TPOT 却从 75.0 升至 103.5 ms。<br>**[takeaway]** [附录 A](https://arxiv.org/pdf/2612.40066v1#page=11) 改用单副本所需的最小整机计价，MARS 的最便宜实测点变为 g7e TP1，1.832 对 1.860 美元，按文中容差持平。固定栈后，Qwen3 4B 上与 llm-tuna 的 NSGA-II 持平，Nemotron Nano 12B 上也与改用成本目标的 SCOOT 持平。FP8 可选时 Mistral Small 的 P99 TPOT 达 312 ms，质量未测。 |
 
 ##### 成本、隔离和功耗约束怎样进入容量决策？
 
@@ -729,7 +737,9 @@ Control overlap across kernels, CPU and GPU, tuning and inference, or mobile for
 
 <a name="power--energy-efficiency-11"></a>
 
-### Power & Energy Efficiency (13)
+<a name="power--energy-efficiency-13"></a>
+
+### Power & Energy Efficiency (12)
 
 **Under power or thermal constraints.** Compare server GPU clock control (throttLL’eM/BEAM), mobile CPU/GPU/DRAM frequency coordination (CORE), and agent-level phase prediction (KAIROS). Report energy and latency jointly; power cap, joules per output token, and hardware capital costs are different outcomes.
 
@@ -743,14 +753,13 @@ Distinguish iteration clocks, shared slice and placement policy, and peak provis
 
 ##### 怎样分别控制峰值功率和单位有效输出能耗？
 
-**同题辨析** · PPPR 关注供电峰值，Festina 和 EnerTune 改变共置方案，Hardware Cliffs 直接核对窗口内超限焦耳。固定整批任务，计入排空再除以达标输出量，并单列窗口内漏期数。若仅把工作推到限额结束，峰值改善仍可能伴随总耗能增加。
+**同题辨析** · PPPR 关注供电峰值，Festina 和 EnerTune 改变共置方案。[Hardware Cliffs](benchmarking-analysis.md#如何界定采样窗口与设备能耗边界) 量出可行窗口内超限焦耳少了 89%，全程每轮能耗却只少了 8.7%，交互达标率也下降。固定整批任务，计入排空再除以达标输出量，并单列窗口内漏期数。若仅把工作推到限额结束，峰值改善仍可能伴随总耗能增加。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Energy-Aware Scheduling for Serverless LLM Serving on Shared GPUs](https://arxiv.org/abs/2606.30391) | [SIGOPS ATC 2026](https://atc.sigops.org/2026/accepted.html) · Festina | **[problem]** 多个可单 GPU 驻留的模型在同一 GPU 上共享频率，但各自 prefill/decode 的最佳频率可能不同。<br>**[gap]** 只做吞吐或装箱优化会把频率需求不匹配的负载放一起。<br>**[approach]** Festina 联合模型放置、SM 分区、phase-aware 频率控制和 scale-in。<br>**[evidence]** §4.1–4.2 在 8×H100 上共置可单卡容纳的 3B–14B 模型，按 Poisson 到达抽取 ShareGPT，排除超过 8192 token 的请求。ServerlessLLM、MuxServe、Aegaeon 的总耗能最高分别为 Festina 的 1.56×、1.37×、1.31×。<br>**[takeaway]** 积分从首个到达到最后一次完成，能耗比的分母是 Festina。Festina+ 的动态 HBM 降频只做了模拟，H100 实机不能这样调。 [全文](https://arxiv.org/pdf/2606.30391v2) |
 | 2026 | [Phase-aware Peak Power Reduction for Minimizing the Capital Expense of LLM Inference](https://doi.org/10.1145/3797905.3815788) | ICS 2026 | **全文待重核。**<br>**[problem]** 机房容量受峰值而非平均功率约束：短暂的高功率 prefill 可能迫使机架按少数尖峰扩容。<br>**[gap]** GPU 限频会拖慢请求，不识别阶段的储能阈值又难决定何时放电、何时为下一个尖峰充电。<br>**[approach]** PPPR 利用 prefill/decode 功率差，用服务器超级电容吸收短尖峰，用机架电池平滑更长的聚合波动。<br>**[evidence]** [出版摘要](https://doi.org/10.1145/3797905.3815788)与既有 §§4–6 定位区分两类结果：双 V100 原型与补充 RTX 3090 测量支持硬件侧削峰，平均削峰量为三种对照的 1.29×；最高 3.53× 的 CapEx 节省额和 1.52× UPS 寿命来自 trace 仿真。<br>**[takeaway]** 1.29× 指削掉的功率相对对照，而非总功率减少 29%；机架投资取决于定价和负载假设，本轮未重新取得终稿。<br>**待核问题** 服务器削峰和机架投资分别用了什么采样窗口、电池参数和电价假设？硬件测量与仿真需分列。 |
 | 2026 | [Beyond Utilization: Energy-Conscious GPU Sharing for Inference Serving](https://doi.org/10.1145/3830418.3843913) | SOSP 2026 | **[problem]** 多模型共址时，实例数量、GPU 切片和频率一起决定耗电与可满足的延迟。<br>**[gap]** 只看 GPU 利用率不能判断资源分配的能效，也分不清减少卡数与同一卡数变快。<br>**[approach]** EnerTune 用解析模型估计不同切片、时钟与部署下的成本，在延迟约束内分配资源。<br>**[evidence]** [SOSP 正文 §7.1、Fig. 9](https://ut-sysml.ece.utexas.edu/publications/prints/sosp2026_sinha.pdf) 在 16×A100 上回放 MAF1，多模型含 GPT-J-6B。对 Usher、FGD、GPULets、ParvaGPU 和 Additive，报告能耗因子 1.4–2.3×、功率因子 1.3–2.6×；低负载使用 8 卡，对照使用 9–12 卡。<br>**[takeaway]** 这是部署与能耗结果，不是同卡数纯 LLM 推理的加速。 |
-| 2026 | [Hardware Cliffs and the Limits of State Exposure: Serving Multi-Turn LLM Agents under Connect-and-Manage Power Envelopes](https://arxiv.org/abs/2612.42181v1) | arXiv 2026 (preprint) | **[problem]** 多轮 agent 在限功率窗口暂缓执行，窗口结束时积压或 KV 重算可能把能耗推到后续轮次。<br>**[gap]** 只看平均板卡功率会漏掉窗口内超限量和恢复期，也无法判断交互任务有多少超时。<br>**[approach]** 固定任务与控制器增益，对比每个 worker 错开暂停和全局 5 s 周期门控，分别核算超限焦耳、排空后每轮能耗和交互达标率。<br>**[evidence]** §4 图 5、表 5，单 H800 NVL、Qwen3-4B、120 个三轮 agent，两轮重复。Staggered_PI_C8→SyncBurst_Shared，14 个可行窗口的超限能量 1812.0→198.9 J，全周期 126.3→115.2 J/轮。<br>**[takeaway]** 全程 60 个交互任务达标率却从 100% 降至 90%。六次超时均与另两个低于空闲功耗的探测窗口重叠。250 MW 场站另作建模，不能用板卡读数代替。 [全文](https://arxiv.org/pdf/2612.42181v1) |
 
 ##### 怎样在保障输出节奏的同时减少整批能耗？
 
