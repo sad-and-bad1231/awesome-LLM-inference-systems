@@ -86,7 +86,10 @@ def catalog():
                 groups.append(dict(id=group, topic=i, direction=direction,
                                    family=family, name=question, note='', ids=[]))
             elif line.startswith('**同题辨析** · '):
-                groups[group]['note'] = line.split(' · ', 1)[1]
+                note = line.split(' · ', 1)[1]
+                groups[group]['note'] = note
+                # Keep the source text searchable and render the single paragraph beside the label.
+                groups[group]['note_html'] = render(note, path).strip().removeprefix('<p>').removesuffix('</p>')
             elif ROW.match(line):
                 item = paper(line, path, group, len(papers))
                 groups[group]['ids'].append(item['id'])
