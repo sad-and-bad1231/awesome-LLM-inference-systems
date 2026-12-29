@@ -149,12 +149,12 @@ Engineering directions organize the research literature by primary mechanism; re
 | Direction | Papers | What to work on |
 |---|---:|---|
 | [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-33) | 33 | 先确定要复现的到达与会话依赖，再用真实任务检验回放选出的配置。 |
-| [Performance & Efficiency Studies](#performance--efficiency-studies-40) | 40 | 对齐模型、任务质量和负载，分开计量容量、尾延迟、设备能耗与整机成本。 |
+| [Performance & Efficiency Studies](#performance--efficiency-studies-41) | 41 | 对齐模型、任务质量和负载，分开计量容量、尾延迟、设备能耗与整机成本。 |
 | [Profiling & Diagnosis](#profiling--diagnosis-8) | 8 | 性能分析器、Tracing、可观测性和异常定位。 |
 | [Models & Simulators](#models--simulators-22) | 22 | 区分算子预测、排队仿真与部署选型，检查校准集外的误差、排序和决策损失。 |
 | [Correctness & Reliability](#correctness--reliability-18) | 18 | 输出一致性、运行时 Bug、可靠性及数值语义检查。 |
 | [Kernel Benchmarks](#kernel-benchmarks-11) | 11 | 校验数值、强基线与实际调用覆盖率，再判定生成 kernel 是否值得替换。 |
-| **Total** | **132** | |
+| **Total** | **133** | |
 
 ## 同题对照
 
@@ -184,7 +184,7 @@ Engineering directions organize the research literature by primary mechanism; re
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
 - **Serving Benchmarks & Workloads** · [回放是否保留突发、会话和缓存身份？](#回放是否保留突发会话和缓存身份)（9） · [回放能否保留调用依赖并选对部署配置？](#回放能否保留调用依赖并选对部署配置)（4） · [哪项延迟真正预示 SLO 或任务失败？](#哪项延迟真正预示-slo-或任务失败)（5） · [设备时间、等待占用和任务成本怎样分摊？](#设备时间等待占用和任务成本怎样分摊)（8） · [系统优化 agent 的成绩能否在新流量上复现？](#系统优化-agent-的成绩能否在新流量上复现)（7）
-- **Performance & Efficiency Studies** · [供给、调度和并行通信分别限制多少容量？](#供给调度和并行通信分别限制多少容量)（8） · [压缩、分片和访存如何改变实际瓶颈？](#压缩分片和访存如何改变实际瓶颈)（5） · [投机接受率何时无法预测速度？](#投机接受率何时无法预测速度)（8） · [如何界定采样窗口与设备能耗边界？](#如何界定采样窗口与设备能耗边界)（8） · [如何把能量分摊到有效输出和任务？](#如何把能量分摊到有效输出和任务)（5） · [端侧与异构设备的标称算力能兑现多少？](#端侧与异构设备的标称算力能兑现多少)（6）
+- **Performance & Efficiency Studies** · [供给、调度和并行通信分别限制多少容量？](#供给调度和并行通信分别限制多少容量)（9） · [压缩、分片和访存如何改变实际瓶颈？](#压缩分片和访存如何改变实际瓶颈)（5） · [投机接受率何时无法预测速度？](#投机接受率何时无法预测速度)（8） · [如何界定采样窗口与设备能耗边界？](#如何界定采样窗口与设备能耗边界)（8） · [如何把能量分摊到有效输出和任务？](#如何把能量分摊到有效输出和任务)（5） · [端侧与异构设备的标称算力能兑现多少？](#端侧与异构设备的标称算力能兑现多少)（6）
 - **Profiling & Diagnosis** · [怎样隔离冷启动、硬件与软件栈差异？](#怎样隔离冷启动硬件与软件栈差异)（3） · [如何低扰动关联请求、主机和设备事件？](#如何低扰动关联请求主机和设备事件)（4） · [怎样追踪跨工具调用的完整等待？](#怎样追踪跨工具调用的完整等待)（1）
 - **Models & Simulators** · [设备与算子模型怎样预测执行时间？](#设备与算子模型怎样预测执行时间)（5） · [模拟器能否重现排队、缓存和动态吞吐？](#模拟器能否重现排队缓存和动态吞吐)（5） · [如何预测拓扑、分离或卸载的收益边界？](#如何预测拓扑分离或卸载的收益边界)（9） · [怎样给不确定负载下的容量和排队设界？](#怎样给不确定负载下的容量和排队设界)（3）
 - **Correctness & Reliability** · [缓存改变后怎样验证决策保持一致？](#缓存改变后怎样验证决策保持一致)（6） · [如何定位数值漂移并检验批不变性？](#如何定位数值漂移并检验批不变性)（6） · [运行时异常与恢复怎样做回归验证？](#运行时异常与恢复怎样做回归验证)（6）
@@ -200,7 +200,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="papers-127"></a>
 
-## Papers (132)
+## Papers (133)
 
 <a name="serving-benchmarks--workloads-23"></a>
 
@@ -216,7 +216,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 回放是否保留突发、会话和缓存身份？
 
-**同题辨析** · BurstGPT 可恢复突发，ServeGen 检验合成的客户端混合。TraceLab 记录缓存读取量，Chutes 用输入输出长度推断会话，FreeInference 还保留可比较的前缀块。AgentPerfBench 用后续多轮时延检验前缀是否保真。再用 [Zheng 等的等待分类](https://arxiv.org/pdf/2609.34432v1#page=11)比较相同驻留预算下的重算量，最后复核瞬时峰值能否装下。
+**同题辨析** · BurstGPT 可恢复突发，ServeGen 检验合成的客户端混合。TraceLab 记录缓存读取量，Chutes 用输入输出长度推断会话，From Requests to Sessions 用 FreeInference 的前缀块重建会话，另见同一平台的[外送观测](#供给调度和并行通信分别限制多少容量)。AgentPerfBench 用后续多轮时延检验前缀是否保真。再用 [Zheng 等的等待分类](https://arxiv.org/pdf/2609.34432v1#page=11)比较相同驻留预算下的重算量，最后复核瞬时峰值能否装下。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -294,7 +294,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="performance--efficiency-studies-36"></a>
 
-### Performance & Efficiency Studies (40)
+### Performance & Efficiency Studies (41)
 
 将收益归因到具体机制：改变供给、字节、候选预算，还是完成任务的成本。对照条件不一致不能相互外推。
 
@@ -302,7 +302,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 供给、调度和并行通信分别限制多少容量？
 
-**同题辨析** · mdx-MaaS 把客户端等待与后端活跃序列分开，再按任务混合和质量选择模型。并行扫描解释 TP、PP 与 DP 的分界，实机链路和完整步回放能揭示同步空洞。若 DP 慢，先数混入 prefill 的步数和补齐后的物理行，再决定是否查通信。
+**同题辨析** · mdx-MaaS 把客户端等待与后端活跃序列分开，再按任务混合和质量选择模型。FreeInference 检查外送后留在本地的请求，路由规则见[Nimbus](runtime-scheduling.md#如何同时计入缓存位置就绪和队列)。这两篇的外送比例来自各自的生产窗口，不能合并。并行扫描解释 TP、PP 与 DP 的分界，实机链路和完整步回放能揭示同步空洞。若 DP 慢，先数混入 prefill 的步数和补齐后的物理行，再决定是否查通信。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -314,6 +314,7 @@ Engineering directions organize the research literature by primary mechanism; re
 | 2026 | [Understanding Inference Scaling for LLMs: Bottlenecks, Trade-offs, and Performance Principles](https://doi.org/10.1109/ISCA66397.2026.00084) | ISCA 2026 (Industry Track) | **[problem]** 推理长输出把单请求的 KV 占用与尾延迟抬高，即使 replica 扩展使整机吞吐线性增长。<br>**[gap]** DP 扩出更多总显存但 replica 之间不共享页，吞吐平均值不能显示局部空闲或挤占。<br>**[approach]** 固定负载特征，分开测 DP、TP、PP 的吞吐、KV pressure、带宽与抢占。<br>**[evidence]** [全文](https://arxiv.org/html/2605.19775) §IV-D 图 6 在单节点 NVLink、vLLM V1 上测 DeepSeek-R1-Distill-Llama-8B 的推理负载，DP 由 2→8 张 H200，总吞吐约 4×，但各 replica 仍有带宽波动和 KV capacity contention。<br>**[takeaway]** DP 让不同请求同时跑，不能给一个长会话多分一页；要判定容量原因，应对齐各副本的 KV 占用、抢占与输出长度，而不是用聚合吞吐推断 ITL 或尾延迟。 |
 | 2026 | [The GPU Needs an Operating System](https://arxiv.org/abs/2611.08720) | arXiv 2026 (Nov 5 preprint; systems position paper with prototype) | **[problem]** 单卡 decode 的 Tensor Core 活跃时间低不代表有等比例可出售的算力，后台任务会争 HBM、cache 和调度。<br>**[gap]** 看 kernel 活跃率或 synthetic 共跑不能代表 off-the-shelf 作业可加入而不伤 foreground。<br>**[approach]** 用 green context 在完整 K2 proxy step 上隔离 SM，比较 synthetic tile 与真实 FP8 GEMM 共跑。<br>**[evidence]** [全文](https://arxiv.org/pdf/2611.08720) 表 1 的单 RTX PRO 6000 Blackwell 上跑 K2 proxy（61 层、B8/32K、各 6 样本）：真实 FP8 GEMM 用后台单独运行速率作分母，得到 0.09 卡等价产出，前台 p50 慢 4.7%；提到 0.13 卡时已慢 9.9%，超出 6% 预算。<br>**[takeaway]** 当前证据是单卡 proxy；跨 rank 尾部与正式 GPU 调度机制仍未验证。 |
 | 2026 | [Evaluating Parallelism Strategies in LLM Inference via Performance Modeling and Benchmarking](https://arxiv.org/abs/2612.17570) | arXiv 2026 (v1 preprint) | **[problem]** MoE 同时开 EP 时，注意力用 DP 还是 TP 更快会随设备规模翻转。<br>**[gap]** 只比较 collective 字节会漏掉一组混入 prefill 后其他组为图执行补齐的计算。<br>**[approach]** 从 KV 容量估算同时活跃请求数，区分受容量或需求限制的阶段，再用逐组件时间核对并行布局。<br>**[evidence]** Observation 6、Fig. 8：Alps GH200、vLLM 0.15.1、GPT-OSS-120B、prefill-heavy、并发上限 1024，DP 相对 TP 的专家分组 GEMM 耗时从 4 卡的 2.1× 收窄到 16 卡的 1.1×。<br>**[takeaway]** 1000 个请求能一批进场后补齐压力下降；持续补入新请求时要重看混合步占比，不能照抄 DP 胜出的卡数。 |
+| 2026 | [FreeInference: Serving Agents, with Agents, for Free](https://arxiv.org/abs/2612.43282v1) | arXiv 2026 (preprint) | **[problem]** 多轮调用的突发可能短于本地引擎启动时间，临时转走少数请求能否缓解本地排队与解码停顿？<br>**[gap]** 输入长度包括缓存命中部分，直接按长短分流容易送走可在本地低成本完成的调用。只看本地延迟又会漏掉远端用户。<br>**[approach]** [HybridInference](https://github.com/HarvardMadSys/hybridInference/blob/149f08991242f90faa201968e0a06bd9063429da/README.md) 由 Nimbus 判断何时外送，RouteWise 再选供应商。作者按时间窗记录外送比例与本地延迟分位数。<br>**[evidence]** [§5.3 C7、图 17](https://arxiv.org/pdf/2612.43282v1#page=13) 在 GLM-5.3-Flash 上比较相邻两个 24 小时的生产流量。全本地与开启 Nimbus（外送 6.1%）相比，本地 P99 TTFT 从 34 降至 21 s，P99 TPOT 从 78 降至 26 ms。<br>**[takeaway]** 图 17 未指定卡型，两天的请求也未配对。需固定到达流并计入远端失败、时延和费用，才能比较全体用户的收益。 |
 
 #### 压缩、划分与层次化访存
 

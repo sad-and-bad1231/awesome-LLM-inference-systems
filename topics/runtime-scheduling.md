@@ -246,12 +246,12 @@ Engineering directions organize the research literature by primary mechanism; re
 | Direction | Papers | What to work on |
 |---|---:|---|
 | [Batching, Queues & SLOs](#batching-queues--slos-56) | 56 | 首字、最慢一步与整批截止期谁先违约？分开测入队顺序、每步预算和图回退。 |
-| [Routing & Load Balancing](#routing--load-balancing-23) | 23 | 热副本省下的重算能否抵消排队？同时核对当前请求和后继请求的等待。 |
+| [Routing & Load Balancing](#routing--load-balancing-24) | 24 | 热副本省下的重算能否抵消排队？同时核对当前请求和后继请求的等待。 |
 | [P/D Allocation & Autoscaling](#pd-allocation--autoscaling-25) | 25 | 失衡持续多久才值得换角色？比较借用空档、改变分工和扩容就绪的时间。 |
 | [Preemption & Multi-Tenancy](#preemption--multi-tenancy-29) | 29 | 腾出一页显存或一段计算时间，会把恢复开销转给哪个租户？ |
 | [Power & Energy Efficiency](#power--energy-efficiency-12) | 12 | 功率峰值、整批电量与达标输出能耗是否同向？把限额窗口外的排空也计入。 |
 | [Agent & Workflow Serving](#agent--workflow-serving-44) | 44 | 一次调用提速后，工作流能否更早完成？跟踪工具等待、回返、任务成功率与入口排队。 |
-| **Total** | **189** | |
+| **Total** | **190** | |
 
 ## 同题对照
 
@@ -283,7 +283,7 @@ Engineering directions organize the research literature by primary mechanism; re
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
 - **Batching, Queues & SLOs** · [如何分配逐步余量避免断流？](#如何分配逐步余量避免断流)（5） · [如何把截止期或服务率化为队列优先级？](#如何把截止期或服务率化为队列优先级)（5） · [长度未知时怎样估计未来占用？](#长度未知时怎样估计未来占用)（5） · [怎样在优先短作业时保护老请求？](#怎样在优先短作业时保护老请求)（2） · [如何切分 prompt 和批预算减少相互阻塞？](#如何切分-prompt-和批预算减少相互阻塞)（8） · [在线与离线请求如何共享空档并守住各自时限？](#在线与离线请求如何共享空档并守住各自时限)（2） · [在层边界或批之间让出执行权能省多少等待？](#在层边界或批之间让出执行权能省多少等待)（3） · [分词、约束和主机处理何时进入关键路径？](#分词约束和主机处理何时进入关键路径)（4） · [音频与有状态生成怎样按就绪时间推进？](#音频与有状态生成怎样按就绪时间推进)（3） · [去噪或循环深度变化时如何重组批次？](#去噪或循环深度变化时如何重组批次)（4） · [怎样通过重排共享输入或公共祖先？](#怎样通过重排共享输入或公共祖先)（5） · [怎样按缓存占用与长度形成可执行批？](#怎样按缓存占用与长度形成可执行批)（5） · [离线、多阶段和迭代任务如何协调资源？](#离线多阶段和迭代任务如何协调资源)（5）
-- **Routing & Load Balancing** · [怎样纠正在途工作与容量失衡？](#怎样纠正在途工作与容量失衡)（6） · [如何同时计入缓存位置、就绪和队列？](#如何同时计入缓存位置就绪和队列)（6） · [怎样用请求状态预测副本执行成本？](#怎样用请求状态预测副本执行成本)（3） · [多模型与级联如何权衡质量和拥塞？](#多模型与级联如何权衡质量和拥塞)（5） · [跨节点与地域如何使用不完整的全局信息？](#跨节点与地域如何使用不完整的全局信息)（3）
+- **Routing & Load Balancing** · [怎样纠正在途工作与容量失衡？](#怎样纠正在途工作与容量失衡)（6） · [如何同时计入缓存位置、就绪和队列？](#如何同时计入缓存位置就绪和队列)（7） · [怎样用请求状态预测副本执行成本？](#怎样用请求状态预测副本执行成本)（3） · [多模型与级联如何权衡质量和拥塞？](#多模型与级联如何权衡质量和拥塞)（5） · [跨节点与地域如何使用不完整的全局信息？](#跨节点与地域如何使用不完整的全局信息)（3）
 - **P/D Allocation & Autoscaling** · [何时允许两个阶段临时共用容量？](#何时允许两个阶段临时共用容量)（4） · [怎样分配设备内部执行资源？](#怎样分配设备内部执行资源)（4） · [请求形状与硬件差异怎样影响阶段放置？](#请求形状与硬件差异怎样影响阶段放置)（4） · [怎样跟随流量扩缩并回收闲置资源？](#怎样跟随流量扩缩并回收闲置资源)（4） · [怎样用画像或搜索确定部署组合？](#怎样用画像或搜索确定部署组合)（5） · [成本、隔离和功耗约束怎样进入容量决策？](#成本隔离和功耗约束怎样进入容量决策)（4）
 - **Preemption & Multi-Tenancy** · [资源紧张时暂停谁、保留什么、如何恢复？](#资源紧张时暂停谁保留什么如何恢复)（4） · [适配器冷加载与跨租户合批如何兼顾？](#适配器冷加载与跨租户合批如何兼顾)（4） · [多模型怎样共享常驻参数和显存？](#多模型怎样共享常驻参数和显存)（6） · [允许替换、降精度或共享组件时如何守住质量？](#允许替换降精度或共享组件时如何守住质量)（4） · [后台工作在哪个边界让出设备才能保住前台时限？](#后台工作在哪个边界让出设备才能保住前台时限)（5） · [推理每步还能容纳多少训练工作？](#推理每步还能容纳多少训练工作)（3） · [怎样分配异构算力和带宽避免干扰？](#怎样分配异构算力和带宽避免干扰)（3）
 - **Power & Energy Efficiency** · [怎样分别控制峰值功率和单位有效输出能耗？](#怎样分别控制峰值功率和单位有效输出能耗)（3） · [怎样在保障输出节奏的同时减少整批能耗？](#怎样在保障输出节奏的同时减少整批能耗)（5） · [移动端如何在热限制下维持时延和质量？](#移动端如何在热限制下维持时延和质量)（4）
@@ -295,7 +295,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="papers-188"></a>
 
-## Papers (189)
+## Papers (190)
 
 <a name="batching-queues--slos-46"></a>
 
@@ -474,7 +474,9 @@ Regroup work by cache reuse, pipeline compatibility or offline job goals. Compar
 
 <a name="routing--load-balancing-21"></a>
 
-### Routing & Load Balancing (23)
+<a name="routing--load-balancing-23"></a>
+
+### Routing & Load Balancing (24)
 
 **Across replicas.** Preble and LMetric compare cache locality with load; BalanceRoute examines sticky KV and DP decode barriers; ELDR tests expert locality in MoE. Distinguish selecting a replica for a new request from rescheduling a running one or choosing a different model.
 
@@ -501,7 +503,7 @@ Place new requests using load, cache or expert locality, or move active work wit
 
 ##### 如何同时计入缓存位置、就绪和队列？
 
-**同题辨析** · Preble 权衡局部性与负载，LMetric 估未缓存工作，Vesta 还计可用时间。QuadDrift 再问本次插入会让后继排多久。固定副本速度与初始缓存，逐渐把热副本变成拥塞点，分别量当前请求和整个到达流的 TTFT。不同服务速率下，未命中 token 数还要换算成时间。
+**同题辨析** · Preble 权衡局部性与负载，LMetric 估未缓存工作，Vesta 还计可用时间。QuadDrift 再问本次插入会让后继排多久。Nimbus 还可付费转远端。对照[FreeInference 生产观测](benchmarking-analysis.md#供给调度和并行通信分别限制多少容量)时，把本地尾延迟、远端账单和全量违约率分开报。固定副本速度与初始缓存，逐渐把热副本变成拥塞点，分别量当前请求和整个到达流的 TTFT。不同服务速率下，未命中 token 数还要换算成时间。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -511,6 +513,7 @@ Place new requests using load, cache or expert locality, or move active work wit
 | 2026 | [Vesta: Queueing-Aware LLM Scheduling for Real-World Workloads](https://arxiv.org/abs/2610.14686) | arXiv 2026 (preprint) | **[problem]** 远端 KV 可以节省 prefill，但为了等热副本排队可能丢掉整个好处。<br>**[gap]** 基于命中分数而忽略等待，无法判断是否应该重算或迁移。<br>**[approach]** 以排队估计和缓存就绪、搬运开销来统一比较实际 TTFT，且区分 colocated 与 PD。<br>**[evidence]** 图 8，共置的 32 个单 H20 副本跑 Qwen2.5-7B-Instruct-1M、Trace Agent。SMetric→Vesta 为 46.9→53.4 tok/s，平均 TTFT 从 3,993.89 降至 1,685.63 ms，其中排队从 1,463.64 降至 63.91 ms。<br>**[takeaway]** 这里的直接对照是 SMetric 和 LMetric。换成 P/D 分离后，搬运完毕和 decode 可接入是两个时刻，须另报结论。 [全文](https://arxiv.org/pdf/2610.14686v1) |
 | 2026 | [DolphinRouting: Cluster-Level Binary Routing for Disaggregated LLM Inference Serving](https://arxiv.org/abs/2610.40292) | arXiv 2026 (preprint; Oct 29) | **[problem]** PD 集群有不同热度、队列和模型成本时，手调缓存/负载组合容易跟不上状态。<br>**[gap]** 同一权重在不同流量、worker 或预算点不能得到稳定选择。<br>**[approach]** 用原始和 P/D 两边 cache-adjusted 输入长度与预测输出长度离线聚类，在每组学习 colocated 或 disaggregated 的二元路径，副本内调度仍由后端完成。<br>**[evidence]** §4 表 2，每节点 4×H20，Qwen3.8-72B，固定 Naive 的饱和点。P3D1 下以 SLO 归一的 P90 TTFT/TPOT，Dynamo 策略→k-means 在 Hybrid 为 0.40/0.89→0.37/0.80，在 HumanEval 却为 0.11/1.03→0.13/1.04。<br>**[takeaway]** 两组用同一模型。以 1 为达标边界，HumanEval 的 TPOT 仍越线。跨工作负载汇总前先查输出长度预测和路径分配的误差。 [全文](https://arxiv.org/pdf/2610.40292v1) |
 | 2026 | [Minimizing Queueing Externality for Prefill Routing in Disaggregated LLM Serving](https://arxiv.org/abs/2612.41966v1) | arXiv 2026 (preprint) | **[problem]** 分离部署中，绕开拥挤的热副本能让当前请求更早完成，却可能让后续请求为新增 prefill 排队。<br>**[gap]** Earliest-Finish-Time 只加当前积压与未命中工作量，固定权重又不能随积压调整重算代价。<br>**[approach]** QuadDrift 选择积压平方增量 `2Wm + m²` 最小的 prefill 实例。SGLang 0.5.21 路由端用字符估算积压 W 和未命中量 m，看不到引擎内的逐页淘汰。<br>**[evidence]** §5.4 表 3，DeepSeek-V4-Flash、32 GPU（12P4D）、Trace E 8.9 req/s，输出限 64 token。相对 Earliest-Finish-Time，平均排队 1.39→0.70 s，平均 TTFT 4.03→2.62 s。<br>**[takeaway]** §6 假设各 P 服务速率相同。图 14 的 GLM-5.2 生产数据比较上线前后不同日期，不能代替同轨迹回放，也未验证共置下的 decode 干扰。 [全文](https://arxiv.org/pdf/2612.41966v1) |
+| 2026 | [Hybrid Inference: Serving LLMs on Local GPUs with SLO-Aware Remote Offloading](https://arxiv.org/abs/2612.26123v1) | arXiv 2026 (preprint) | **[problem]** 突发请求可以在本地等，也能付费转远端。即使本地有空位，一段冷预填也可能拖慢已在解码的请求。<br>**[gap]** Eager 在不能立即执行时就外送，错过了等一会儿就能在本地复用的前缀。Lazy 等到最晚转发点，却不检查新预填对在途解码的影响。<br>**[approach]** [Nimbus](https://github.com/HarvardMadSys/Nimbus/blob/5e2ca381a52f3203f01e3a823a45cab02050eb7c6ef1fc6b9424fef317603a5a/README.md) 用校准步时、前缀状态和剩余容量试排预填与解码。到按远端 P95 倒推的转发点，只有仍能满足全部本地承诺才留下请求。<br>**[evidence]** [§5.1–5.2](https://arxiv.org/pdf/2612.26123v1#page=7) 单 H100、SGLang 0.5.23、Qwen3.6-35B-A3B FP8，远端 Parasail。回放 33 个编程会话的 1,711 次请求，各跑三次。首字限时随输入增长，本地平均 TPOT 限 50 ms。对 Eager，远端费用少 55.3%，请求违约率从 1.27% 降到 0.23%。<br>**[takeaway]** [图 13](https://arxiv.org/pdf/2612.26123v1#page=10) 另测 2×H200 的 GLM-5.3-Flash，外送 2.03%，只对本地请求评判达标。模型预测可排下，也不能保证远端尾延迟。 |
 
 ##### 怎样用请求状态预测副本执行成本？
 
