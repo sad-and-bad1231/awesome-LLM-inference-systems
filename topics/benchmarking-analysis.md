@@ -231,15 +231,15 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ## Research directions (6)
 
-Engineering directions organize the research literature by primary mechanism; related work may cross topic boundaries.
+先写清评测要支持的决定。选部署要看回放与模拟能否在新流量上选对配置，定位瓶颈要把请求和设备事件对齐。准备替换实现时，先查输出和故障恢复，再看加速覆盖了多少实际工作。
 
 | Direction | Papers | What to work on |
 |---|---:|---|
 | [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-33) | 33 | 先确定要复现的到达与会话依赖，再用真实任务检验回放选出的配置。 |
 | [Performance & Efficiency Studies](#performance--efficiency-studies-41) | 41 | 对齐模型、任务质量和负载，分开计量容量、尾延迟、设备能耗与整机成本。 |
-| [Profiling & Diagnosis](#profiling--diagnosis-8) | 8 | 性能分析器、Tracing、可观测性和异常定位。 |
+| [Profiling & Diagnosis](#profiling--diagnosis-8) | 8 | 慢请求在等设备、主机还是工具？关闭采集再复测，检查观测本身是否改写了尾延迟。 |
 | [Models & Simulators](#models--simulators-22) | 22 | 区分算子预测、排队仿真与部署选型，检查校准集外的误差、排序和决策损失。 |
-| [Correctness & Reliability](#correctness--reliability-18) | 18 | 输出一致性、运行时 Bug、可靠性及数值语义检查。 |
+| [Correctness & Reliability](#correctness--reliability-18) | 18 | 换缓存、批次或后端后，首个数值分歧是否改变决策？故障恢复后，后续请求还能否正确完成？ |
 | [Kernel Benchmarks](#kernel-benchmarks-11) | 11 | 校验数值、强基线与实际调用覆盖率，再判定生成 kernel 是否值得替换。 |
 | **Total** | **133** | |
 
@@ -319,7 +319,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 回放能否保留调用依赖并选对部署配置？
 
-**同题辨析** · [Agent-native inference](../frontiers/README.md#agent-native-inference-systems) 的实验要先选不变量。AgentReplay 固定轨迹以隔离引擎开销，XPerf 检查分支等待能否复现，Validation-driven Deployment 允许回复改变但复用工具结果。三者都还要过选型这一关。把候选在未参与校准的真实任务上复跑，报告并列处理方式和错选后损失的达标率。
+**同题辨析** · [Agent 负载](../frontiers/README.md#agent-native-inference-systems)的调用链拆成独立请求后，部署选择会变差吗？[选型实验表 II–III](https://arxiv.org/pdf/2612.04608v1#page=5) 在 vLLM、GSM8K 三步链、4 任务/s 下按并列项中最差者计分。独立请求与依赖回放选型不同的时限中，Qwen 有 5/10 个时限下的按时答对率低于在线校准，Mistral 为 0/9。Qwen 平均额外损失 4.2 个百分点，未过预注册的 5 点门槛。[表 VI 的事后分析](https://arxiv.org/pdf/2612.04608v1#page=7)改为随机选并列项，损失降至 1.9 个百分点。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -346,7 +346,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 设备时间、等待占用和任务成本怎样分摊？
 
-**同题辨析** · Held While Waiting 分离 CPU 忙时和墙钟，AgentSysBench 拆工作流，设备基准测长度与 batch。按整任务占用资源时间归一，保留工具空闲成本。
+**同题辨析** · 等待工具时，实例仍被占用，CPU 却可能空闲。[Held While Waiting 图 3](https://arxiv.org/pdf/2611.26480#page=9) 模拟 1,000 并发会话，每环境共享数从 64 提到 256，平均占用环境从 17 降到 5，但每步需 38.9 ms CPU 时后者过载。用 AgentSysBench 的阶段计时拆开预留时间和忙时，按完成数分摊，单列最慢步骤的排队。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -407,7 +407,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 压缩、分片和访存如何改变实际瓶颈？
 
-**同题辨析** · 剪枝要看实际矩阵形状，MoE 要选等激活或等容量对照，分层缓存还要核对页缓存模式。先描述每个基线保持了什么，再解释差值。
+**同题辨析** · 少读字节能否提速？[KV 压缩表 3](https://proceedings.mlsys.org/paper_files/paper/2025/file/26289c647c6828e862e271ca3c490486-Paper-Conference.pdf#page=8) 的 A6000、LLaMA-7B 合成负载上，H2O 解码吞吐相对各自 FP16 基线从 TP1 的 1.34 倍变为 TP2 的 0.69 倍。固定形状量选页与访存，再放开输出长度测完成时间。MoE 要分别匹配激活参数和总参数，查整批读了多少专家。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -453,7 +453,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 如何把能量分摊到有效输出和任务？
 
-**同题辨析** · 投机以最终提交计量，跨语言对照先把输入分词和输出长度拆开。若任务可判分，再把失败与重试能耗计入每次正确完成的成本，避免短而错的答案显得节能。
+**同题辨析** · 投机按提交 token 计量，工具任务还要分摊失败尝试的能耗。[量化选档 §5.2](https://arxiv.org/pdf/2610.32417#page=15) 先找出按 token 与按成功任务推荐不同位宽的情形，在留出的重复实验中，按任务选档仍更省的比例在 Qwen 为 10/11，Devstral 仅 2/5。换语言或模型，重查每次成功消耗的总 token 和工具等待能耗。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -467,7 +467,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 端侧与异构设备的标称算力能兑现多少？
 
-**同题辨析** · 移动 SoC 的算子回退、端侧小矩阵发射与 VLA 视觉链都可能压低有效利用率。SiliconBench 还核对统一内存压力下的完成率与输出保真度。比较 Chip-Pipe 的 PCIe 实跑与 P2P 模拟时，先固定在途序列数，再核对通信路径与流水填充。
+**同题辨析** · [移动端表 III](https://arxiv.org/pdf/2605.27435#page=3) 在骁龙 8 Gen 3、llama.cpp、四个 Q4_0 模型上计入通信，单次矩阵乘在预填时 CPU 快 1.27–1.62 倍，解码时 NPU 快 1.55–1.67 倍。[另一手机的整段结果](distributed-serving.md#移动-soc-如何按硬件状态决定执行路径)方向相反。固定模型与格式，加回转换、回退与状态交接，再按 SiliconBench 查内存压力下的完成率和保真度。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -500,7 +500,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 如何低扰动关联请求、主机和设备事件？
 
-**同题辨析** · ProfInfer 与 StriaTrace 给出不同采集配置扰动。XProf 的 host CPU 增量与请求 TPOT 是两种量。LMTracer 要分开看开启采集、移除单项优化与修复瓶颈三种对照。关联事件时核对时钟域和请求标识，避免跨流时间直接相加。
+**同题辨析** · [StriaTrace 图 9](https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=10) 在 H20-3e、P/D 各 TP8 上把最大并发从 8 增至 256，设备采集的 TPOT 中位开销从 5.2% 降至 0.6%。XProf 的主机 CPU 增量不能说明低并发尾部。对齐请求与时钟，在同一版本逐项打开主机和设备探针，查慢步骤是否只在采集时出现。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -535,7 +535,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 设备与算子模型怎样预测执行时间？
 
-**同题辨析** · LLMCompass 搜索映射，LLMServingSim 联接服务与硬件，Charon 用算子图，GTSim 细到 tile，Dooly 识别跨模型可以复用的算子测量。以想改变的参数决定所需粒度，再验模拟开销。
+**同题辨析** · LLMCompass 搜索硬件映射，Dooly 复用算子测量，Charon 与 GTSim 分别模拟算子图和 tile。[GTSim 图 10(b)](https://arxiv.org/html/2607.11262) 的 H100、Llama-3-8B 固定查询长 128，覆盖 16 种批量与历史长度。预测逐 token 解码时，保留这些组合改测查询长 1，查误差来自注意力、通信还是启动成本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -549,7 +549,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 模拟器能否重现排队、缓存和动态吞吐？
 
-**同题辨析** · Vidur 以调度等待定容量，BLIS 和 TokenSim 检验延迟，LLMServingSim 2.0 还比较时序吞吐。先定位流量拐点，再按 [Compositional Performance Modeling](https://arxiv.org/pdf/2610.15366) 的做法分开查每条请求命中的前缀长度和全局 token 命中率。平均命中相近时，错配的长前缀仍可能改变队尾。
+**同题辨析** · Vidur 按排队定容量，TokenSim 验时延，LLMServingSim 2.0 看时序吞吐。[分层 KV 模拟表 V](https://arxiv.org/pdf/2610.15366#page=5) 的 SGLang、Qwen3-32B、1P1D 编程负载中，整体 token 命中率仅差 1.23 个百分点，逐请求前缀长度却只有 81.49% 吻合。改用实测前缀重放，查错配的长请求是否改变排队拐点。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -581,7 +581,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 怎样给不确定负载下的容量和排队设界？
 
-**同题辨析** · 排队模型看累计 KV 占用，跨区模型还加入碳强度和电力开销，停止分布给预测误差下限。三类结果对应不同可观测信息。
+**同题辨析** · [排队模型 §4](https://raw.githubusercontent.com/mlresearch/v306/main/assets/nie26a/nie26a.pdf#page=5) 按每步 KV 占用求和，解码项含输出长度的平方，也含输入与输出长度的乘积。平均长度相同，长输入常遇到长输出时容量也会变。保留两边长度分布，只打乱配对，重估批时长和稳定界。对照只按提示预测的策略，分别查积压是否持续增长和跨区 P99 是否超时。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -614,7 +614,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 如何定位数值漂移并检验批不变性？
 
-**同题辨析** · Hawkeye 和算术探针追到指令行为，DriftBench 观察跨栈输出，LLM-42 与 DFIP 通过重验或专用路径控制漂移。按首个分歧位置归因。
+**同题辨析** · Hawkeye 复核舍入，DriftBench 看输出是否改判。[跨 TP 确定性表 1–2](https://raw.githubusercontent.com/mlresearch/v306/main/assets/zhang26ag/zhang26ag.pdf#page=7) 在 Qwen3-8B、AIME24 的 12 种配置下，仅用批不变算子每题平均仍有 7.87 种输出，固定跨分片求和顺序后才收敛到一种。换后端先改批量，再单改 TP，从首个分歧层追到最终答案，另计确定性路径时延。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -629,7 +629,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 运行时异常与恢复怎样做回归验证？
 
-**同题辨析** · 历史缺陷统计给常见症状，Ekka 对齐中间激活，M2K 查调用约束，KVGuard 追页归属。SWE-Serve 用参考补丁校验隐藏测试，比较跨模块功能能否重复交付。Inside the Trap 再区分预防与恢复。回归验收要追到后续请求，单看一轮没有崩溃或命中率回弹都不够。
+**同题辨析** · Ekka 对齐激活，KVGuard 追页归属，SWE-Serve 用参考补丁验回归测试。[Inside the Trap 表 9](https://arxiv.org/pdf/2611.08902v1#page=41) 的原生池 R4 失稳后限 64 个会话，三次均清空积压，但每次暂停和准入等待累计 222–230 会话小时。固定到达计划，把等待计回客户端，查解除限流后的按时完成率与复发。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -650,7 +650,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 通过正确性后还有多少内核真正快于强基线？
 
-**同题辨析** · KernelBench 给出分级任务，Verified 提高数值门槛，FlashInfer-Bench 和生产 trace 检查真实形状与强基线。再问最快的正确解覆盖多少 GPU 时间。How Much of a Real Workload 用已测剖面估计可替换比例，尚需在同一模型、batch 和请求混合下替换并重测。
+**同题辨析** · [KernelBench-Verified 表 6](https://arxiv.org/pdf/2607.16241#page=21) 将容差从 10⁻³ 收紧到 10⁻⁴，GPT-5.5 的 Level 1 通过率从 99% 降至 83%，通过题加速比的几何平均却从 0.90 升到 1.25，部分归约题被筛掉。对照 FlashInfer-Bench，先比共同通过的形状，再让失败项回退，按实际调用耗时加权并重测整模。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -665,7 +665,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 新 ISA、DSL 和端侧后端如何检验泛化？
 
-**同题辨析** · KernelCraft 混合实机和仿真，TritonGym 改 DSL 条件，AscendKernelGen 看静动态形状，EdgeKernelBench 跨后端。编译通过、数值通过、超过手调分别计分。
+**同题辨析** · KernelCraft 结合实机和仿真，TritonGym 改生成预算，EdgeKernelBench 跨后端。[AscendKernelGen 表 2](https://aclanthology.org/2026.findings-acl.1533.pdf#page=8) 的 Qwen3-32B 经 SFT 和 RL 后，Level 3 的编译通过率为 61.12%，执行通过率仅 1.67%（十次尝试内通过）。固定尝试次数，分开统计编译失败、数值失败和慢于厂商核的形状。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -678,7 +678,7 @@ Engineering directions organize the research literature by primary mechanism; re
 
 ##### 通信怎样在同一拓扑同时验收正确性与性能？
 
-**同题辨析** · CommBench 需要全部参与者共同通过。固定 rank、消息大小与互连，分开报告正确率和正确子集上的耗时，质量加权分数不能换算成服务吞吐。
+**同题辨析** · 通信核跑不快，先分清卡在接口、同步还是带宽。[CommBench 案例 2–3](https://arxiv.org/pdf/2608.04450#page=6) 中，无算法提示的 MSCCL++ AllToAll 题所有模型都未通过编译，不能据此判断通信算法优劣。补齐头文件和接口签名后，先查所有 rank 能否完成且结果正确，再固定拓扑与消息尺寸，比较达到参考性能 95% 的题目比例。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|

@@ -265,7 +265,7 @@ Use [DeepSeek’s Ascend stack](../organizations/DeepSeek.md#ascend-full-stack-r
 |---|---:|---|
 | [Parallelism & Scale-Up](#parallelism--scale-up-27) | 27 | 在相同 TP/PP/EP/CP 卡数预算下，缩短最慢分片的时间能否抵消重分片与同步？ |
 | [Disaggregated Compute Stages](#disaggregated-compute-stages-42) | 42 | P/D、Attention–FFN 或智能体之间交接时，谁分配目标页，谁保证下一步能消费状态？ |
-| [KV Transfer & Communication](#kv-transfer--communication-33) | 33 | 固定需要恢复的历史，减少字节、改传输顺序或借带宽，哪一项能让最后所需页更早就绪？ |
+| [KV Transfer & Communication](#kv-transfer--communication-33) | 33 | 恢复历史时，哪条路径能让末页更早可读？每步集合通信中，最后一个 rank 的等待又能隐藏多少？ |
 | [Fleet Scaling & Reliability](#fleet-scaling--reliability-33) | 33 | 扩容或故障后，副本何时能接流量，已提交的请求何时能续跑？ |
 | [Heterogeneous & Edge Serving](#heterogeneous--edge-serving-30) | 30 | 哪段工作值得跨芯片，计入重排、往返和空闲功耗后还能否满足同一时延预算？ |
 | **Total** | **165** | |
@@ -335,7 +335,7 @@ Separate exact sharding from methods that change attention semantics or work on 
 
 ##### 如何沿序列切分长上下文并动态调节分片？
 
-**同题辨析** · [基础方法 RingAttention](#foundations) 沿序列分块传递历史，LoongServe 可随阶段调整分片。最大可容纳长度、精确性和多租户吞吐分别需要证据，近似注意力还应报告质量。
+**同题辨析** · 续写时，[RingAttention](#foundations) 传什么与 LoongServe 借多少卡是两项决策。[Context Parallelism 表 4–5](https://arxiv.org/html/2411.01783v3#S4.SS2.SSS4) 固定 Llama3-405B、四节点 CP4、总长 128,000，新增约 5% 时传 Q 与传 KV 的首字相差不到 1%。后缀再长，计算可遮住 KV 传输，传 Q 还要末尾交换。换互连重找交点，再测扩缩。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -352,7 +352,7 @@ Unequal work can come from sampling at the tail, variable token arrivals, or dep
 
 ##### 流水线微批如何减少阶段空泡？
 
-**同题辨析** · DynaPipe 挪动层，gLLM 控制进入流水的 token，Spexis 引入投机。追踪气泡减少的同时核算迁移、节流和无效提案。
+**同题辨析** · DynaPipe 移层，gLLM 控制进入流水的 token。[Revisiting Pipeline Parallelism 图 11–12](https://www.usenix.org/system/files/osdi26-hwang.pdf#page=12) 的延迟调度能缓解 CNN-Reversed 的微批失衡，在预填为主的 AzureConv 上却很少触发。Qwen2.5-32B 的时限缩至 0.2 倍，最小分块也超过 TPOT 预算。先查单步下限，再测减少空泡的收益。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -367,7 +367,7 @@ Compare what moves when the layout changes: weights, KV, communication groups, o
 
 ##### 怎样在线切换并行布局而不做完整重启？
 
-**同题辨析** · FlexPipe 改流水阶段，ReMP 预备权重和通信，Shift 与 ConfluxServe 调整序列布局。用切换后持续受益的请求数摊销复制和驻留成本。
+**同题辨析** · ReMP 重分布权重与 KV，SPLASH 切换注意力布局。[SPLASH 图 4](https://arxiv.org/pdf/2609.37626#page=7) 在 GLM-5.3、B200、128K 解码下，批量从 256 降到 64，吞吐领先者从 DOP 变为 CP。沿同一条批量收缩轨迹对照最佳固定布局，扣除转换和排队，不能直接套用另测的 256K 切换代价。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -428,7 +428,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 跨池路由怎样平衡隔离和 KV 交接？
 
-**同题辨析** · 先看选 P 时要算多少新 token，RTP-LLM 利用前缀，Kairos 可让 D 代算。再看选 D 时长生成会积压多久，Prism 管这一段。选定两端后，P/D-Serve 合并传输，MemStretch 推迟分配。给每个请求标出预留、末页就绪和首次解码，查明少占的块·秒能否让队首提前开工。另看[固定总容量时能否临时换角色](runtime-scheduling.md#何时允许两个阶段临时共用容量)。
+**同题辨析** · Prism 估解码积压，P/D-Serve 合并传输。解码端过早占页时，加带宽有用吗？[MemStretch 图 11](https://arxiv.org/pdf/2612.41918v1#page=11) 的 Qwen3-30B 消融中，延后分配并重叠写入已达 vLLM-Push 吞吐的 1.28 倍，加多网卡仅到 1.29 倍。增大单请求 KV，查末页等待和长请求被插队的时间。另看[固定总容量下换角色](runtime-scheduling.md#何时允许两个阶段临时共用容量)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -442,7 +442,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 同设备或可切换实例如何隔离不同阶段？
 
-**同题辨析** · Nexus 调整设备内资源，TaiChi 给两类实例不同的阶段偏好，semi-PD 共享存储并切换角色。WindServe 的公开摘要还区分了重调度和执行流干扰。固定阶段配比，先量换出与排队，再查并发时最长出字间隔。若改变角色配比，另对照[运行时的动态分配](runtime-scheduling.md#何时允许两个阶段临时共用容量)。
+**同题辨析** · Nexus 改卡内资源，TaiChi 调阶段偏好，semi-PD 共享存储。[Nexus 图 10](https://arxiv.org/pdf/2507.06608v5#page=11) 在双 L20、Qwen2.5-14B 混合负载下提高吞吐，P95 首字仍略慢于 SGLang，各方案 P95 出字间隔接近。固定分工测长预填突发时最长停顿，再对照[动态分配](runtime-scheduling.md#何时允许两个阶段临时共用容量)能否更早清空积压。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -455,7 +455,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### attention 与专家分开后如何聚合和流水？
 
-**同题辨析** · MegaScale-Infer 用微批填流水，xDeepServe 让多个 DP 域轮流对接专家，Janus 还能单独调整两池卡数，EaaS 把专家独立为可缩放的服务。固定两池配比后再比较每层最晚回传时间，才能分开调度和扩容的收益。
+**同题辨析** · MegaScale-Infer 用微批填流水，xDeepServe 让多个 DP 域轮流对接专家。[ASAP 图 16、§5.5.1](https://arxiv.org/pdf/2606.22541#page=20) 在 CloudMatrix384 上启用双批交错，轻载平均首字慢约 6.5%，但平均首字 5 s 门槛下预填容量从 17.5 增至 20 请求/s。固定两池卡数，查减少的排队何时抵消批间互等。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -469,7 +469,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### attention 能否单独调度以及利用率怎样估算？
 
-**同题辨析** · Weaver 借冷模型设备，KernelFlume 按 token 范围切分，利用率研究揭示固定流水窗的空隙。要同时报告算子忙时和整个分配窗口。
+**同题辨析** · Weaver 借冷模型设备，KernelFlume 按 token 范围拆注意力。[Weaver 图 4](https://www.usenix.org/system/files/atc25-gao.pdf#page=7) 在 4×L40S 上测得，热流繁忙时冷模型平均 TPOT 比独占多 3–5 ms。固定两侧到达和时限，分母计入所有获配卡的空闲时间，再查利用率提高后两类请求能否同时达标。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -506,7 +506,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 多模型和 LoRA 如何共用阶段资源？
 
-**同题辨析** · LoRAServe 按 rank 成本放置，Symbiosis 拆客户端适配器，InfiniLoRA 将其单独扩容，CrossPool 池化其他组件。比较前明确每次调用跨边界的张量。
+**同题辨析** · LoRAServe 按 rank 放置，InfiniLoRA 另设适配器池。[InfiniLoRA §6.2](https://arxiv.org/pdf/2604.07173v2#page=11) 固定总卡数后，Mixtral 高负载时底座实例只有 S-LoRA 的一半，单实例批量增大，TPOT 反而更高。与 CrossPool 比较时固定热度分布，分开量省下的加载和新增的逐步等待。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -519,7 +519,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 编码和生成分别需要多少副本与并发？
 
-**同题辨析** · ModServe 在已有 P/D 分离上单拆编码器，Cornserve 按组件配副本，ElasticMM 动态分资源，TriInfer 回放三种阶段组合，EAServe 再把部分预填放回编码卡。对照时固定图像或音频长度和卡型，先只变到达间隔，再只变阶段配比，看排队从编码转移到了哪里。
+**同题辨析** · 先分清拆分和加卡。[ModServe 图 19](https://arxiv.org/pdf/2502.00937v3#page=11) 固定解码池，编码与预填共用的 32 张 A100 重新分工。[异构 E/PD 图 6a](https://arxiv.org/pdf/2612.15515v1#page=9) 给 H200 另加 B60 编码实例，延后了排队拐点，轻载首字却可能更慢。再让 EAServe 把部分预填放回编码卡，固定总成本、图像数和到达间隔，查瓶颈转到哪一段。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -533,7 +533,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 如何表达多模态阶段图并传递中间结果？
 
-**同题辨析** · Stage Graph、Walk Graph 与统一编排都要交付中间数据。核对循环次数、流式边背压与取消传播，[vLLM-Omni 报告](https://arxiv.org/pdf/2610.09307v1#page=23)区分 thinker 首字和首音频包；[交互场景](../frontiers/README.md#real-time-multimodal--interactive-inference)还须追踪实际播放进度。
+**同题辨析** · Stage Graph 和 Walk Graph 都要处理流式交接。[vLLM-Omni 表 3](https://arxiv.org/pdf/2610.09307v1#page=24) 在双 H200、Qwen3-Omni、并发 32 下换用 MRv2，平均首字从 322 增至 336 ms，首音频包却从 1,065 降至 500 ms。另测纯文本时曾有 128 个请求中 32 个失败。[交互场景](../frontiers/README.md#real-time-multimodal--interactive-inference)要保留失败分母，追踪播放等待和取消后积压。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -545,7 +545,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 如何把投机或扩散的工作放到不同阶段？
 
-**同题辨析** · [Sangam](https://arxiv.org/pdf/2607.04206#page=9) 在[扩散语言模型](../frontiers/README.md#beyond-autoregressive-inference)的块边界重新路由，把大 prefill 的开销带入后续调度，SwiftSpec 拆分树生成与验证。两者都需记录跨阶段在途状态，但完成单位和同步频率不同。
+**同题辨析** · SwiftSpec 拆树生成与验证，[Sangam 图 7](https://arxiv.org/pdf/2607.04206#page=9) 在[扩散语言模型](../frontiers/README.md#beyond-autoregressive-inference)的块边界重新路由。8×H100、LLaDA-8B 上，ShareGPT 7.5 QPS 的 P99 完成时间优于重实现的 dLLM-Serve，预填较重的 arXiv 8 QPS 则落后。固定到达率再扫预填占比，另计重路由的在途状态。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -570,7 +570,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 怎样缩短交接、迁移与前缀恢复的暴露等待？
 
-**同题辨析** · 先用[全局目录定位可用前缀](kv-cache-memory.md#跨副本如何定位状态并避免重复生产)，再区分[派发后排队](runtime-scheduling.md#如何同时计入缓存位置就绪和队列)和真正取回的时间。MemServe 判断是否取回，DualPath 与 Rivus 选择传输路径。固定有效前缀和布局后，比 SplitZip 少传的字节、Nuska 避开的排队和 EdgeFlow 改用重算的代价。按最晚就绪的 rank 计时，与相同输入的重算比较，分开看中位和尾部。
+**同题辨析** · [目录命中](kv-cache-memory.md#跨副本如何定位状态并避免重复生产)后分开计量[排队](runtime-scheduling.md#如何同时计入缓存位置就绪和队列)与末页等待。DualPath 和 Rivus 选路径，EdgeFlow 可重算。[远端 KV 表 2](https://arxiv.org/pdf/2610.21500v1#page=6) 的 8×B300、450 条 16K 请求单次回放中，分片异步加载并修复后，预填 P99 优于重算，中位数却更高。作者估计带宽无限也需 0.33 s，重算为 0.31 s。换 SplitZip 前，先量省不掉的调度与同步。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -589,7 +589,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 远端显存能否支撑活跃历史的逐步读取？
 
-**同题辨析** · DistAttention 把查询送往历史，XM-Sparse 和 UnifiedKV 在生成中反复取页，先测等并发的单步延迟。Aqua 与 MIDAS 还要算出借方的代价，固定借用量后改变收回时刻，观察两侧尾部。SYMPHONY 借用户思考时间提前恢复，改看[预取时机与误报](kv-cache-memory.md#等待工具期间何时逐出或预取)。
+**同题辨析** · DistAttention 把查询送到历史旁，XM-Sparse 与 UnifiedKV 每步取页。[UnifiedKV 图 13](https://arxiv.org/pdf/2612.15197v1#page=11) 在 GLM-5.1、1,024 个缓冲槽下，热页晋升使关键路径取回流量比静态放置少 35.3%。再增热页，未命中减少却挤掉解码并发。比较 Aqua 借显存与 SYMPHONY [提前取回](kv-cache-memory.md#等待工具期间何时逐出或预取)时，还需查出借方尾延迟。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -638,7 +638,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 能否通过融合、改序或网络聚合隐藏通信？
 
-**同题辨析** · TokenWeave 交错批次，MixServe 联合 TP 与 EP，Turbo 下沉部分计算。报告减少的暴露时间以及占用通信资源后其他流量的代价。
+**同题辨析** · [TokenWeave 表 1](https://proceedings.mlsys.org/paper_files/paper/2026/file/73ba81c7b25134a559c8a9c39ec1a4c3-Paper-Conference.pdf#page=8) 在 8×H100 上拆开 AllReduce、中间插入 RMSNorm，512–8K token 时慢于顺序执行，专门的融合核才反超。MixServe 改并行配比，Turbo 把计算下沉到交换机。固定形状与拓扑，量同步与额外访存，再加并发流量查尾延迟。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -664,7 +664,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 怎样让权重与执行图尽快进入可服务状态？
 
-**同题辨析** · ServerlessLLM 优化加载格式，BlitzScale 和 FaaScale 从活副本播种，Foundry 固化执行环境。模型数据到齐、图可运行和首请求结束是三个时刻。
+**同题辨析** · ServerlessLLM 改加载格式，BlitzScale 从活副本传权重。[MAIO 图 6](https://www.usenix.org/system/files/fast26-liu-yubo.pdf#page=12) 测 8×910B2 上的加载，[Foundry 图 7](https://arxiv.org/pdf/2604.06664v1#page=9) 在已预热、扣除权重加载的 H200 上测图初始化。扩容时，从同一指令计到权重到齐、图可用和首请求完成，另查供给权重的副本是否停顿。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -714,7 +714,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 如何缩短进程恢复与备用实例接管时间？
 
-**同题辨析** · PhoenixOS、GCR 保存设备与进程状态，SwiftReboot 按变更逐项重用。Dynamo 的 shadow 保留可接单的运行时，ShadowLLM 的边缘备机还在后台追赶会话。分别测恢复接单、旧会话续写、吞吐恢复三个时刻，并核对[最后一次已提交输出](#如何保存和迁移已提交的请求状态)。
+**同题辨析** · PhoenixOS、GCR 存进程状态，Dynamo 留备用运行时，SwiftReboot 逐项复用。[SwiftReboot §8.2.1](https://arxiv.org/pdf/2612.16000v3#page=13) 中，配置不变时因校验等开销慢于 Dynamo 约 3 s，改并行布局后都接近冷重启。对照持续追赶会话的 ShadowLLM，分开计时到接单、续上[已提交输出](#如何保存和迁移已提交的请求状态)和恢复吞吐。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -726,7 +726,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 部分 rank 故障后怎样修复通信和并行组？
 
-**同题辨析** · Connex 恢复传输，Tarragon 重放受影响的计算，RaidServe 重分片，EEP 修改通信组成员。依次核对旧轮次是否排空、原专家是否仍可达和新旧输出能否衔接。最后把降级阶段吞吐与重加入停顿计入故障总损失。
+**同题辨析** · Connex 恢复连接，Tarragon 重放计算，RaidServe 重分片，EEP 改通信组。[EEP 单 rank 故障](https://arxiv.org/pdf/2605.10670v1#page=11) 的六节点 DeepSeek-V3 测试中，首次恢复停 11 s，重并入另停 8 s，吞吐恢复到 95% 却需 52 s。若丢失同一专家的全部副本，何时能重新路由并续写且不重复输出？
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -741,7 +741,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 外部环境状态和策略权重怎样在集群中流动？
 
-**同题辨析** · Cortex 管语义状态，SAGE 管工作流背压，TensorHub 分发权重。它们提供邻近机制，不能把目录命中或更新吞吐直接解释为推理延迟。
+**同题辨析** · Cortex 复用外部查询，SAGE 错峰放行工作流，TensorHub 分发策略权重。[SAGE 图 6](https://raw.githubusercontent.com/mlresearch/v306/main/assets/liu26co/liu26co.pdf#page=8) 的多工作流争用下，错峰使 P99 从 77 降到 33 s，吞吐也从 43.6 降到 30.7 任务/s。要判断推理是否受益，固定提交速率并从入口计时，核对等待是否移到准入之前、执行时状态版本是否仍有效。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -784,7 +784,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### CPU 分担哪些计算才能覆盖数据传输？
 
-**同题辨析** · HeteGen 分摊张量，FlexInfer 按阶段选设备，NEO 将注意力留在 KV 旁。LIA 还可把参数卸到 CXL。先在相同微批、线程绑定和生成长度下比较计算与拷贝，再允许扩批比较总吞吐。主机计算与拷贝争用内存通道时，理论重叠难以兑现。
+**同题辨析** · HeteGen 分摊张量，FlexInfer 按阶段选设备，NEO 把注意力留在 KV 旁。[NEO 图 10a](https://proceedings.mlsys.org/paper_files/paper/2025/file/66a026c0d17040889b50f0dfa650e5e0-Paper-Conference.pdf#page=9) 同用 A10G，相对 SwiftLLM，g5.2xlarge 与 g5.16xlarge 峰值吞吐增幅分别为 12.2% 和 79.3%。核数、带宽和 KV 容量一起变了。固定驻留页数和输出长度，再调线程数查带宽争用。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -796,7 +796,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 按神经元、层、张量还是页安排驻留？
 
-**同题辨析** · Kairox 跟随热度，层级与张量规划控制驻留，UMLoad 管文件后备页。粒度更细可能省流量，也会增加调度、缺页和映射成本。
+**同题辨析** · Kairox 跟随神经元热度，UMLoad 管冷加载文件页。[逐层调度图 6–7](https://arxiv.org/html/2611.01393) 在 RTX 5090 上固定 256 入、32 出，OPT-30B 快于 SplitGen，Llama2-70B 却慢 22%。固定模型再限制可用主存，查锁页缓冲和缺页是否使本可重叠的拷贝阻塞计算。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -811,7 +811,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 移动 SoC 如何按硬件状态决定执行路径？
 
-**同题辨析** · ExecuTorch 给出导出与后端边界，HeteroInfer 测形状，ShadowNPU 预测重要性，UniExit 调退出点。记录不支持的算子回退和热稳定后质量。
+**同题辨析** · [ExecuTorch 附表 2](https://proceedings.mlsys.org/paper_files/paper/2026/file/236f915dd02af4f11927f67330b21d4b-Paper-Conference.pdf#page=39) 在 Galaxy S25 Ultra、Qwen3-0.6B、GS32 下，QNN 预填快于 XNNPACK，解码却只有 61–62 对 72–73 token/s。改变输出长度，查分阶段切换能否抵消状态转换。若再用 ShadowNPU 筛选或 UniExit 早退，另测热稳定后的质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -838,7 +838,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 非常规硬件如何切分算子与解码工作？
 
-**同题辨析** · MeshRT 静态安排片上事件，HELIX 以兼容图分配任务，HeteroLLM 随序列长度改回 GPU，PUD-LLM 引入近似修正。先分出硬件映射和算法改动，再看误差。
+**同题辨析** · MeshRT 用组件周期估整模，HELIX 和 PUD-LLM 依赖硬件模型。[HeteroLLM 图 8–9](https://arxiv.org/pdf/2612.15731v1#page=9) 在 MI210 与 U55C 间走 PCIe，索引通信随历史增长，DSA 从 512K、LServe 从 1M 起回退 GPU。固定候选预算，对照始终卸载和始终用 GPU，查何时选错，再验近似计算误差。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
