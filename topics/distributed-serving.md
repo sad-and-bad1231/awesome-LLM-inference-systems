@@ -167,22 +167,22 @@ Use [DeepSeek’s Ascend stack](../organizations/DeepSeek.md#ascend-full-stack-r
 
 ## Research directions (5)
 
-Engineering directions organize the research literature by primary mechanism; related work may cross topic boundaries.
+先找决定请求能否继续的资源。一次迭代在等最慢 rank，先查分片与同步；下一阶段迟迟不能运行，先查目标容量、状态有效性与传输；整个副本还不可用，再查冷启动或故障接管。对照 [SAGE 并行优化](https://workbench.sage.org.ai/#/topics/distributed-parallel-optimization)、[P/D 分离](https://workbench.sage.org.ai/#/topics/pd-disaggregation)和[控制面](https://workbench.sage.org.ai/#/topics/distributed-inference-control-plane)时，分别以一次迭代、一次交接和一次副本生命周期为单位。
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Parallelism & Scale-Up](#parallelism--scale-up-27) | 27 | TP/PP/EP/CP、超节点/机架拓扑与扩展效率。 |
-| [Disaggregated Compute Stages](#disaggregated-compute-stages-38) | 38 | P/D、Attention–FFN 与多阶段资源解耦。 |
-| [KV Transfer & Communication](#kv-transfer--communication-32) | 32 | 通信链路、Collectives、KV 转发和远端 Memory Fabric。 |
-| [Fleet Scaling & Reliability](#fleet-scaling--reliability-31) | 31 | 实例编排、弹性扩容、故障恢复及 Live Migration。 |
-| [Heterogeneous & Edge Serving](#heterogeneous--edge-serving-29) | 29 | 多种 GPU/NPU、CPU-GPU、边缘及跨设备推理。 |
-| **Total** | **153** | |
+| [Parallelism & Scale-Up](#parallelism--scale-up-27) | 27 | 在相同 TP/PP/EP/CP 卡数预算下，缩短最慢分片的时间能否抵消重分片与同步？ |
+| [Disaggregated Compute Stages](#disaggregated-compute-stages-40) | 40 | P/D、Attention–FFN 或智能体之间交接时，谁分配目标页，谁保证下一步能消费状态？ |
+| [KV Transfer & Communication](#kv-transfer--communication-32) | 32 | 固定需要恢复的历史，减少字节、改传输顺序或借带宽，哪一项能让最后所需页更早就绪？ |
+| [Fleet Scaling & Reliability](#fleet-scaling--reliability-31) | 31 | 扩容或故障后，副本何时能接流量，已提交的请求何时能续跑？ |
+| [Heterogeneous & Edge Serving](#heterogeneous--edge-serving-30) | 30 | 哪段工作值得跨芯片，计入重排、往返和空闲功耗后还能否满足同一时延预算？ |
+| **Total** | **160** | |
 
 ## 同题对照
 
 先标出每份状态的生产者、持有者、传输完成信号和首个消费者。分离只有在减少的干扰和排队大于新增的排队、布局转换与未被覆盖的传输时才缩短该请求。另按相同预算比较整个集群的达标吞吐。
 
-**前沿问题 · 分离阶段以后，究竟由谁持有最后一份可恢复状态？** P/D-Serve 研究交接，DéjàVu 复制在途状态，SpotServe 利用预告。把故障点放在预留后、接收后和首轮提交后三处，检查是否从同一已提交位置继续。传输完成、可消费与可恢复是三个不同事件。
+**前沿问题 · 分离阶段以后，究竟由谁持有最后一份可恢复状态？** [P/D-Serve](#跨池路由怎样平衡隔离和-kv-交接)研究传输，[MemStretch](https://arxiv.org/pdf/2612.41918v1#page=11)推迟预留，[DéjàVu 与 SpotServe](#如何保存和迁移已提交的请求状态)分别处理在途备份和有预告的抢占。把故障放在预留后、接收后和首次提交后三处，按客户端已确认的 token 检查重放、漏发和重复。再按提示长度分桶，看晚预留释放的容量是否以长请求尾延迟为代价。
 
 **从上游到企业实现**
 
@@ -208,10 +208,10 @@ Engineering directions organize the research literature by primary mechanism; re
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
 - **Parallelism & Scale-Up** · [如何沿序列切分长上下文并动态调节分片？](#如何沿序列切分长上下文并动态调节分片)（6） · [流水线微批如何减少阶段空泡？](#流水线微批如何减少阶段空泡)（4） · [怎样在线切换并行布局而不做完整重启？](#怎样在线切换并行布局而不做完整重启)（7） · [如何减少张量并行通信或匹配互连？](#如何减少张量并行通信或匹配互连)（7） · [视频流水提高帧率时，首帧也会更早吗？](#视频流水提高帧率时首帧也会更早吗)（3）
-- **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（6） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（7） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（4） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（5） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
+- **Disaggregated Compute Stages** · [跨池路由怎样平衡隔离和 KV 交接？](#跨池路由怎样平衡隔离和-kv-交接)（7） · [同设备或可切换实例如何隔离不同阶段？](#同设备或可切换实例如何隔离不同阶段)（4） · [attention 与专家分开后如何聚合和流水？](#attention-与专家分开后如何聚合和流水)（7） · [attention 能否单独调度以及利用率怎样估算？](#attention-能否单独调度以及利用率怎样估算)（3） · [多轮请求该跟随原状态还是搬迁？](#多轮请求该跟随原状态还是搬迁)（3） · [跨智能体交接怎样修复不兼容的 KV？](#跨智能体交接怎样修复不兼容的-kv)（2） · [多模型和 LoRA 如何共用阶段资源？](#多模型和-lora-如何共用阶段资源)（4） · [编码和生成分别需要多少副本与并发？](#编码和生成分别需要多少副本与并发)（5） · [如何表达多模态阶段图并传递中间结果？](#如何表达多模态阶段图并传递中间结果)（3） · [如何把投机或扩散的工作放到不同阶段？](#如何把投机或扩散的工作放到不同阶段)（2）
 - **KV Transfer & Communication** · [怎样缩短交接、迁移与前缀恢复的暴露等待？](#怎样缩短交接迁移与前缀恢复的暴露等待)（8） · [远端显存能否支撑活跃历史的逐步读取？](#远端显存能否支撑活跃历史的逐步读取)（6） · [传输原语、网卡还是 PCIe 先饱和？](#传输原语网卡还是-pcie-先饱和)（7） · [集合通信怎样传达就绪并缩短同步？](#集合通信怎样传达就绪并缩短同步)（6） · [能否通过融合、改序或网络聚合隐藏通信？](#能否通过融合改序或网络聚合隐藏通信)（5）
 - **Fleet Scaling & Reliability** · [怎样让权重与执行图尽快进入可服务状态？](#怎样让权重与执行图尽快进入可服务状态)（7） · [集群怎样按成本、功耗和资源可用性放置请求？](#集群怎样按成本功耗和资源可用性放置请求)（7） · [如何保存和迁移已提交的请求状态？](#如何保存和迁移已提交的请求状态)（5） · [如何缩短进程恢复与备用实例接管时间？](#如何缩短进程恢复与备用实例接管时间)（5） · [部分 rank 故障后怎样修复通信和并行组？](#部分-rank-故障后怎样修复通信和并行组)（4） · [外部环境状态和策略权重怎样在集群中流动？](#外部环境状态和策略权重怎样在集群中流动)（3）
-- **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（7） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（5） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（4）
+- **Heterogeneous & Edge Serving** · [异构芯片怎样匹配阶段与 KV 布局？](#异构芯片怎样匹配阶段与-kv-布局)（8） · [CPU 分担哪些计算才能覆盖数据传输？](#cpu-分担哪些计算才能覆盖数据传输)（5） · [按神经元、层、张量还是页安排驻留？](#按神经元层张量还是页安排驻留)（4） · [移动 SoC 如何按硬件状态决定执行路径？](#移动-soc-如何按硬件状态决定执行路径)（4） · [多设备协作如何处理提案、通信和共享历史？](#多设备协作如何处理提案通信和共享历史)（5） · [非常规硬件如何切分算子与解码工作？](#非常规硬件如何切分算子与解码工作)（4）
 
 <a name="papers-146"></a>
 
@@ -223,7 +223,9 @@ Engineering directions organize the research literature by primary mechanism; re
 
 <a name="papers-152"></a>
 
-## Papers (157)
+<a name="papers-157"></a>
+
+## Papers (160)
 
 <a name="parallelism--scale-up-29"></a>
 
@@ -320,7 +322,9 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 <a name="disaggregated-compute-stages-34"></a>
 
-### Disaggregated Compute Stages (38)
+<a name="disaggregated-compute-stages-38"></a>
+
+### Disaggregated Compute Stages (40)
 
 先认清切开的是哪条边：P/D 通常交接已算前缀的 KV，一次交接后可连续生成；attention/expert 分离在每个 MoE 层、每个 decode step 交换激活；音频或图像链可能交接 embedding、token 或 latent。前者要问“搬一次能换多少步”，后两者更怕每步小消息、阶段速率不匹配。多轮对话又改变边界：D 已有历史时，比较“在 D 上算新增后缀，对现有流的干扰”和“送去 P 所增加的排队与状态交接”，不要只比两张卡的峰值算力。
 
@@ -328,7 +332,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 跨池路由怎样平衡隔离和 KV 交接？
 
-**同题辨析** · P/D-Serve 改传输粒度，RTP-LLM 选路会改变前缀重算量，Kairos 可把计算挪到 D。Prism 的 D 端轮询消融说明，即使不改 P，输出长度也会拉开队尾。
+**同题辨析** · 先按请求拆开三个等待。选 P 时，RTP-LLM 利用前缀，Kairos 可让 D 代算；选 D 时，Prism 处理长生成堆积；选定两端后，P/D-Serve 合并传输，MemStretch 改变预留时机。区分空闲却装不下队首的块和已占用却未开始解码的块，再比较缩短传输与推迟分配各自省下多少块·秒。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -338,6 +342,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 | 2026 | [PDD: Unleashing Economical and Flexible Heterogeneous LLM Inference via Cross-Datacenter Prefill-Decode Disaggregation](https://arxiv.org/abs/2609.13161) | arXiv 2026 (preprint) | **[problem]** 跨数据中心做 P/D 能选更合适的加速器，却可能让 KV 长尾和 WAN 传输淹没 Decode 延迟收益。<br>**[gap]** 纯跨站点 P/D 把每个请求都强制走远端路径，未区分敏感首阶段和长生成。<br>**[approach]** PDD 将 Prefill 与低延迟 Decode 放近端，把大规模 Decode 放远端，按阶段利用 H100 与 H200。<br>**[evidence]** [§6/表 8](https://arxiv.org/html/2609.13161) 的 DeepSeek-V4-Pro 64K、90% 命中、MTP 关闭，P90 TTFT 10 s 与 P90 TPOT 50 ms 双约束下，9.0→11.5 RPS，按假定 GPU 定价 BCR 高 32.4–37.5%。<br>**[takeaway]** 别把 9.0→11.5 RPS 当同卡数优化：Table 8 的 IDC-PD 是 88 张 H100，PDD 是 43 张 H100 加 32 张 H200，且计入跨机房以太网；评估新部署必须重算链路费、缓存命中和 GPU 价格。 |
 | 2026 | [Towards Load-Aware Prefill Deflection for Disaggregated LLM Serving](https://arxiv.org/abs/2607.02043) | arXiv 2026 (preprint) | **[problem]** 混合突发下，P 排队而 D 尚有计算余量，硬性 P/D 会推高 TTFT。<br>**[gap]** 固定重定向阈值与 chunk 看不见 D 当前的 batch 和 KV 占用。<br>**[approach]** Kairos 比较原路径与候选 D 路径的时延，用步时预测选取满足 TBT 余量的 chunks。<br>**[evidence]** [§6.2/Fig. 4](https://arxiv.org/html/2607.02043) 的 Azure A100、DeepSeek-V2-Lite 和 Bursty trace 下，P95 TTFT≤4 s、P95 TBT≤70 ms 双约束下达 9 RPS，常规 P/D 和 TaiChi 的 TTFT 上限均为 7 RPS。<br>**[takeaway]** 该优化借用了 Decode 余量，实测 P95 TBT 高 5–10 ms；不用把预测约束写成逐 token 的硬保证。 |
 | 2026 | [Two Birds, One Pass: Unified Prefill and Decode Routing for PD-Disaggregated LLM Serving](https://arxiv.org/abs/2612.14893) | arXiv 2026 (v1 preprint) | **[problem]** P/D 分离后，复用相近请求的前缀并不能防止长生成在个别 D 实例堆积。<br>**[gap]** 只追局部性会压垮 P，D 轮询又忽略未来生成量和 KV 余量。<br>**[approach]** Prism 一次轻量前向提取语义并估计输出长度，P 权衡相似度与负载，D 先筛容量再估工作量，队内兼顾剩余长度和等待时间。<br>**[evidence]** Fig. 9：SGLang、单机 8×A100、4P4D、Llama-3.1-8B、ToolBench 140 req/s，仅把 D 端放置改为轮询，端到端 p99 从 5.7 秒升至近 18 秒。<br>**[takeaway]** 这项消融支持长度感知的 D 端选址，语义邻近本身不等于逐页前缀命中，128 worker 结果来自模拟。 |
+| 2026 | [Who Moved My Decode Memory? Recovering Lost KV Cache in Disaggregated LLM Serving](https://arxiv.org/abs/2612.41918v1) | arXiv 2026 (v1 preprint) | **[problem]** 多轮 P/D 服务中，D 的空闲块可能装不下队首，已分配块又可能一直在等 P。<br>**[gap]** Push 过早占住目标页，Pull 等预填结束才取 KV，把交接留在关键路径上。<br>**[approach]** MemStretch 按被插队的块量限制回填，等剩余预填时间接近传输时间才分配，非对称 TP 下分散到多张网卡再经 NVLink 汇聚。<br>**[evidence]** [Fig. 7](https://arxiv.org/pdf/2612.41918v1#page=9) 每机 8×H20，Qwen3 两种规模、HY3-A20B、MiniMax-M2.7 各跑内部编码助手长度分布与 Weka 轨迹，平均完成请求数/s 较同栈 vLLM-Push / Pull 高 29.2% / 26.3%。<br>**[takeaway]** [Fig. 11 与 §5.5](https://arxiv.org/pdf/2612.41918v1#page=11) 的 Qwen3-30B 消融中，最后加入多网卡仅从 1.28× 到 1.29×；235B 内部轨迹的长提示平均 TTFT 还比 Pull 高 1%。 |
 
 ##### 同设备或可切换实例如何隔离不同阶段？
 
@@ -380,7 +385,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### 多轮请求该跟随原状态还是搬迁？
 
-**同题辨析** · 先问**到哪个时点还能改派，接手方开工前必须拿到什么**。AMPD、PPD 选择整轮增量 Prefill 的位置，ConServe 倾向让后续轮留在 D；BRACE 改的是不同前文间的状态复用，不是同一会话的无损接管。
+**同题辨析** · AMPD、PPD 选择整轮增量 Prefill 的位置，ConServe 倾向让后续轮留在 D。固定同一会话与前缀，再问到哪个时点还能改派、接手方开工前必须拿到什么。若模型或前文已变，先检验[复用后是否需要修复](#跨智能体交接怎样修复不兼容的-kv)。
 
 [SAGE P/D 分离 · 多轮轮中交接](https://workbench.sage.org.ai/#/topics/pd-disaggregation?view=analysis&problem=multiturn-handoff) 把这几件事进一步拆开：
 
@@ -392,7 +397,14 @@ Separate tensor representation and synchronization changes from hardware-specifi
 | 2026 | [Efficient Multi-round LLM Inference over Disaggregated Serving](https://proceedings.mlr.press/v306/he26r.html) | ICML 2026 | **[problem]** 工具型多轮的后续输入短但 KV 长，反复送 P 意味着更多传输与两侧负载错配。<br>**[gap]** 固定远端 Prefill 忽略逐轮成本和同一 session 可留在 D 的状态。<br>**[approach]** AMPD 将初始和增量 Prefill 分开考虑，离线配置并行度，线上随队列把一部分增量 Prefill 留在 D 并重排 P 队列。<br>**[evidence]** [§5/Fig. 7](https://arxiv.org/html/2602.14516) 的 4 节点、每节点 8×H20 评测中，路由消融把 13.9%–31.7% 的 Prefill 改到 D，本身提高作者定义的 SLO 达标比例；另组端到端对照平均相对 Dynamo 高 67.29%。<br>**[takeaway]** 这是 AMPD 原论文的实机对照，不是 ConServe 自行注入错路由的 AMPD 对照。 |
 | 2026 | [Not All Prefills Are Equal: PPD Disaggregation for Multi-turn LLM Serving](https://icml.cc/virtual/2026/poster/64036) | ICML 2026 | **[problem]** 多轮短追加输入若每轮远端 Prefill，反复传长 KV 会拥塞。<br>**[gap]** 把所有 append-prefill 固定留在 D 会在 D 忙时挤占 TPOT，反向全送 P 会增加网络负担。<br>**[approach]** PPD 用预先校准的性能表和按 SLO 加权的路由判断哪些轮留 D。<br>**[evidence]** [全文 Table 1、Fig. 4](https://arxiv.org/pdf/2603.13358)：4×H100、Llama-3.1-8B，在 12–20 QPS 把第二轮全留 D 相对全送 P 的 TTFT 改善是 1P3D 时 73.3%、3P1D 时 24.9%；这是固定路由对照，Fig. 4 另画 PPD 的整请求均值。<br>**[takeaway]** D 上已有状态只省交接，不会凭空增加 D 的算力；同一续轮策略在 D 稀缺时收益缩小。跨机降带宽的部分是模拟，不能把同机改善直接移过去。 |
 | 2026 | [Observation, Not Prediction: Conversation-Level Disaggregated Scheduling for Agentic Serving](https://arxiv.org/abs/2606.01839) | arXiv 2026 (preprint; ConServe system) | **[problem]** 工具型多轮请求的中间回合没有直接向用户展示，逐回合迁移却可能挤占外部首响应的容量。<br>**[gap]** 完整分离把短附加 Prefill 也搬回 P，预测式分流容易在高负载积累错路由。<br>**[approach]** ConServe 以会话为单位，首轮远端 Prefill，后续留在 D；用首个外部输出 TTFET 观察真正的交互路径。<br>**[evidence]** [§5/Fig. 10](https://arxiv.org/html/2606.01839) 四 GPU 中用三卡限功耗模拟异构，1.634 conv/s 时仍满足作者设为单请求 5× 的目标；对 AMPD 的双向传输为模拟且注入 10% 错路由。<br>**[takeaway]** 从会话视角测延迟有价值，但不能把该基线当作完整通信实现或保证对所有 append-prefill 成立。 |
+##### 跨智能体交接怎样修复不兼容的 KV？
+
+**同题辨析** · [Agent-native inference](../frontiers/README.md#agent-native-inference-systems) 的分支身份能帮助定位历史，不能证明 KV 可直接复用。BRACE 固定模型，修复不同前文对同一消息的影响；Handoff 固定前缀，在同族模型间重新构造 KV。用接收端完整重算作质量基准，再计入发送端占用和网络时间；接收端首字提前与整项任务更快完成需分别验证。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2026 | [BRACE: Distortion-Budgeted KV-Cache Communication and Repair for Efficient Multi-Agent LLM Serving](https://arxiv.org/abs/2612.17590) | arXiv 2026 (v1 preprint) | **[problem]** 多智能体转交同一段消息时，接收者前文不同，发送者的 KV 不能直接替代重算。<br>**[gap]** 传文本重做 prefill 慢，整段复用则可能改写答案。<br>**[approach]** 用发送端位置评分和上下文签名估计失真，逐次在文本与整段 KV 加局部重算之间选择。<br>**[evidence]** Fig. 2、附录 M.4：A100、Llama-3.1-8B、127 次 GSM8K 读取、18.7 req/s、首字限时 128.5 ms，相对带前缀缓存的文本路径，达标吞吐 9.1→18.0 req/s，p95 TTFT 341→117 ms。<br>**[takeaway]** 这里串行测接收端 prefill，不含发送端评分、解码和连续批处理，不能直接换算成智能体任务吞吐。 |
+| 2026 | [Co-Optimizing Compute and Network for Fast KV Cache Migration Across LLM Agents](https://arxiv.org/abs/2612.34363v2) | arXiv 2026 (v2 preprint) | **[problem]** 同一前缀转给不同权重的智能体时，接收端重算耗时，直接复制又可能答错。<br>**[gap]** [DroidSpeak](kv-cache-memory.md#权重不同的模型凭什么共享历史) 在接收端重算敏感层，发送端空闲算力未参与修复。<br>**[approach]** Handoff 的 CROSS 逐层在复用、发送端或接收端投影、重算间选路，再以整套方案相对重算的任务得分筛选。<br>**[evidence]** [§VI、Fig. 10](https://arxiv.org/pdf/2612.34363v2#page=8) 双机共 16×A100-80GB、BF16、100 Gb/s，数学与长文任务中 OLMo2-7B Base→Instruct 从发送端结束解码到接收端首字的 TTFT 比 DroidSpeak 低 80.7%。<br>**[takeaway]** [Fig. 12、§VIII](https://arxiv.org/pdf/2612.34363v2#page=9) 的 7 对模型 × 3 组测试相对重算最多损失 2.1 个得分点；只测层可对齐的同族模型，带宽突变还需重新规划。 |
 
 #### Share workers across models, adapters or cold weights
 
@@ -634,7 +646,9 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 <a name="heterogeneous--edge-serving-28"></a>
 
-### Heterogeneous & Edge Serving (29)
+<a name="heterogeneous--edge-serving-29"></a>
+
+### Heterogeneous & Edge Serving (30)
 
 异构部署真正的边界在接口：谁生产什么精度和布局的状态、何时能交给下一阶段，以及显存或带宽不够时是否还有可接受的退路。
 
@@ -644,7 +658,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 
 ##### 异构芯片怎样匹配阶段与 KV 布局？
 
-**同题辨析** · HAWK 处理跨设备落位，Helix 以流量建模，HexGen-2 和 ThunderServe 选择异构 P/D 组合。检查转换、链路和阶段供给是否在同一成本模型中。
+**同题辨析** · HAWK 处理跨设备落位，Helix 以流量建模，HexGen-2 和 ThunderServe 选择异构 P/D 组合。SQD 再把解码拆到层内，取决于哪些访问会随历史增长。先固定功耗口径与目标时延，再查转换、传输和实际吞吐；代理芯片的能效不能代替整机墙上功耗。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -655,6 +669,7 @@ Decode 读活跃历史需要在当前注意力步骤前到达，和多轮间搬�
 | 2025 | [HexGen-2: Disaggregated Generative Inference of LLMs in Heterogeneous Environment](https://openreview.net/pdf?id=Cs6MrbFuMq) | ICLR 2025 | **[problem]** 不同 GPU 与网络链路共存时，按统一假设配置 P/D 实例及各自并行度会失衡。<br>**[gap]** 只看组内计算速度，可能把频繁交接 KV 的两个实例放到慢链路两端。<br>**[approach]** HexGen-2 先将 GPU 分组为 P/D 实例并选择组内并行策略，再用最大流分配跨组通信量，据此交换分组并重新估算吞吐。<br>**[evidence]** [ICLR 正式稿 Fig. 4、Tables 3–4](https://proceedings.iclr.cc/paper_files/paper/2025/file/0b941a1e5fbce23fe46b049999d04ed0-Paper-Conference.pdf)：Llama2-70B 在线吞吐 350 对 256 tok/s 是混合 20 卡 HexGen-2（$28.8/h）对 8×H100 vLLM（$29.5/h），不是同硬件加速。<br>**[takeaway]** 附录 G 固定 4×H100、OPT-30B，HexGen-2 与 DistServe **均拆 P/D**：重 prefill、轻 decode 时前者选更多副本，吞吐 365 对 302 tok/s；两阶段都重时为 683 对 692，比较的是部署策略而非拆分与共置。 |
 | 2025 | [ThunderServe: High-performance and Cost-efficient LLM Serving in Cloud Environments](https://proceedings.mlsys.org/paper_files/paper/2025/hash/c2a0e26dd9ee7d57e92bb1c24b39659a-Abstract-Conference.html) | MLSys 2025 | **[problem]** 云里只能租到不同显卡和链路时，固定同质 P/D 配比会让某阶段闲、另一阶段堵。<br>**[gap]** 只按卡的峰值能力部署忽略跨实例传 KV 与请求波动。<br>**[approach]** ThunderServe 搜索实例放置、并行度和 P/D 路由；低带宽交接时将 16-bit KV 打包为 4-bit，D 收到后即解量化，attention 并非在 4-bit 驻留 KV 上执行。<br>**[evidence]** [§4 “KV cache compression technique”、Table 2](https://proceedings.mlsys.org/paper_files/paper/2025/file/c2a0e26dd9ee7d57e92bb1c24b39659a-Paper-Conference.pdf) 的 LLaMA-7B、2×A5000、40 Gb/s 子实验中，交接通信占端到端时间的比例从 16–30% 降至 4–9%。<br>**[takeaway]** 这是有损传输编码的通信占比，不是端到端加速比或 D 侧 KV 容量收益；Table 2 检验量化后的任务分数，另看 Appendix I 的吞吐与质量对照。 |
 | 2026 | [HBM Is Not All You Need: Efficient Disaggregated LLM Serving across Memory-heterogeneous Accelerators](https://arxiv.org/abs/2606.29986) | arXiv 2026 (preprint) | **[problem]** Prefill 和 Decode 都用 HBM GPU 时，Prefill 算力瓶颈可能让昂贵带宽空闲。<br>**[gap]** 混用 GDDR 与 HBM 设备后又会遇到不同 KV 格式和跨设备恢复开销。<br>**[approach]** HMA-Serve 在 Tenstorrent P 用原生 BFP8，把逐层压缩 KV 经 RoCE 送往 BF16 A100 D 并延迟解量化。<br>**[evidence]** [§4.1 Fig. 3](https://arxiv.org/html/2606.29986v1#S4.SS1) 的 4×p150b P＋1×A100 D 对双 A100 的 DistServe-Homo；90% 请求同时满足 TTFT/TPOT 时，Qwen3-4B（512 入/512 出）仅 24 对 45.6 req/s，14B（2048 入/256 出）则报告 3.2×。<br>**[takeaway]** 这两点同时改了模型、长度和 P 的 DP/TP，不能反推出通用 prompt 长度阈值；100 Gb/s RoCE、关闭前缀缓存与以双 A100 单请求空载 TTFT/TPOT 的 5× 为各自 SLO 也须一同记录。 |
+| 2026 | [Rethinking Heterogeneous System Disaggregation for Subquadratic Attention](https://arxiv.org/abs/2609.13134v1) | arXiv 2026 (v1 preprint) | **[problem]** 混合注意力解码时，扫描整段历史与只读固定窗口的层对容量需求差别很大。<br>**[gap]** 统一按 Attention/FFN 切池会把两种访问放在一起，每层还要往返传激活。<br>**[approach]** SQD 把全历史扫描或稀疏索引选择放到预填侧，把有界注意力与 FFN 放在另一池，用交错微批覆盖传输。<br>**[evidence]** [§5、Fig. 8](https://arxiv.org/pdf/2609.13134v1#page=9) 8×B200 限制部分 SM 作代理，虚拟权重、聊天/RAG/Agent 三负载下，GLM-5.2、Nemotron 3 Ultra、Gemma 4 的平均 tokens/J 较同功耗口径的 Attention/FFN 分离分别高 38%、16%、36%。<br>**[takeaway]** 代理侧只计 SM 功耗并组合两池步时，相对未分离 GPU 仅保留 63%–97% 的解码吞吐；Rubin + LPX 的预测另来自功耗与时延模型。 |
 
 #### 端侧内存不足时的 CPU/GPU 联合执行
 
