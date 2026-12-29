@@ -120,12 +120,12 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Draft Models & Candidate Generation](#draft-models--candidate-generation-33) | 33 | 先问谁生成候选。比较 MTP、并行块与目标状态复用，分开计训练代价、逐位存活率和起草时间。 |
-| [Training-Free & Self-Speculation](#training-free--self-speculation-26) | 26 | 没有独立草稿时，权衡保留多少历史、少执行多少层、从哪些旧片段检索候选。 |
+| [Draft Models & Candidate Generation](#draft-models--candidate-generation-34) | 34 | 先问谁生成候选。比较 MTP、并行块与目标状态复用，分开计训练代价、逐位存活率和起草时间。 |
+| [Training-Free & Self-Speculation](#training-free--self-speculation-28) | 28 | 没有独立草稿时，权衡保留多少历史、少执行多少层、从哪些旧片段检索候选。 |
 | [Tree & Parallel Verification](#tree--parallel-verification-26) | 26 | 固定候选分布，对照树形、验证规则和跨轮并行。循环深度模型另查最深轮提交与纠错。 |
-| [Serving Control & State Management](#serving-control--state-management-34) | 34 | 比较固定及自适应预算，跟踪物理行、状态提交和路径重叠如何改变单请求延迟与全批吞吐。 |
-| [Diffusion & Non-AR Generation](#diffusion--non-ar-generation-17) | 17 | 说明哪个模型决定输出，再比较去噪轮数、缓存有效性、峰值显存与流式可交付前缀。 |
-| **Total** | **136** | |
+| [Serving Control & State Management](#serving-control--state-management-35) | 35 | 比较固定及自适应预算，跟踪物理行、状态提交和路径重叠如何改变单请求延迟与全批吞吐。 |
+| [Diffusion & Non-AR Generation](#diffusion--non-ar-generation-18) | 18 | 说明哪个模型决定输出，再比较去噪轮数、缓存有效性、峰值显存与流式可交付前缀。 |
+| **Total** | **141** | |
 
 ### Find the paper by the failing part of the round
 
@@ -179,23 +179,23 @@ The [SAGE SpecDec analysis](https://workbench.sage.org.ai/#/topics/speculative-d
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Draft Models & Candidate Generation** · [目标模型怎样向草稿传递监督与特征？](#目标模型怎样向草稿传递监督与特征)（5） · [如何改变草稿结构而控制部署成本？](#如何改变草稿结构而控制部署成本)（4） · [怎样把连续接受和拒绝路径写进训练目标？](#怎样把连续接受和拒绝路径写进训练目标)（5） · [并行块生成还需要多少串行头？](#并行块生成还需要多少串行头)（4） · [如何低成本修正并行依赖或缩短串行尾部？](#如何低成本修正并行依赖或缩短串行尾部)（6） · [长上下文草稿该复用目标的哪些状态？](#长上下文草稿该复用目标的哪些状态)（5） · [提案应该读取哪些状态、一次输出什么单位？](#提案应该读取哪些状态一次输出什么单位)（4）
-- **Training-Free & Self-Speculation** · [长历史草稿只保留什么工作集？](#长历史草稿只保留什么工作集)（4） · [怎样从目标验证或检索结果更新草稿历史？](#怎样从目标验证或检索结果更新草稿历史)（5） · [能否少跑几层再用深层验证？](#能否少跑几层再用深层验证)（3） · [目标与草稿能否共享不同精度的权重？](#目标与草稿能否共享不同精度的权重)（3） · [如何在同模型内安排稀疏草拟和验证？](#如何在同模型内安排稀疏草拟和验证)（4） · [如何从后缀、重复片段或已有计算得到候选？](#如何从后缀重复片段或已有计算得到候选)（7）
+- **Draft Models & Candidate Generation** · [目标模型怎样向草稿传递监督与特征？](#目标模型怎样向草稿传递监督与特征)（5） · [如何改变草稿结构而控制部署成本？](#如何改变草稿结构而控制部署成本)（4） · [怎样把连续接受和拒绝路径写进训练目标？](#怎样把连续接受和拒绝路径写进训练目标)（5） · [并行块生成还需要多少串行头？](#并行块生成还需要多少串行头)（4） · [如何低成本修正并行依赖或缩短串行尾部？](#如何低成本修正并行依赖或缩短串行尾部)（6） · [长上下文草稿该复用目标的哪些状态？](#长上下文草稿该复用目标的哪些状态)（5） · [提案应该读取哪些状态、一次输出什么单位？](#提案应该读取哪些状态一次输出什么单位)（5）
+- **Training-Free & Self-Speculation** · [长历史草稿只保留什么工作集？](#长历史草稿只保留什么工作集)（4） · [怎样从目标验证或检索结果更新草稿历史？](#怎样从目标验证或检索结果更新草稿历史)（5） · [能否少跑几层再用深层验证？](#能否少跑几层再用深层验证)（3） · [目标与草稿能否共享不同精度的权重？](#目标与草稿能否共享不同精度的权重)（3） · [如何在同模型内安排稀疏草拟和验证？](#如何在同模型内安排稀疏草拟和验证)（5） · [如何从后缀、重复片段或已有计算得到候选？](#如何从后缀重复片段或已有计算得到候选)（8）
 - **Tree & Parallel Verification** · [节点预算给树宽、树深还是动态剪枝？](#节点预算给树宽树深还是动态剪枝)（6） · [整块并行起草后，怎样剪枝或补出树外路径？](#整块并行起草后怎样剪枝或补出树外路径)（6） · [验证器保住的是目标分布还是任务分数？](#验证器保住的是目标分布还是任务分数)（5） · [跨轮并行时哪些分支状态可以提前准备？](#跨轮并行时哪些分支状态可以提前准备)（6） · [循环模型怎样让起草和深层验证交叠？](#循环模型怎样让起草和深层验证交叠)（3）
-- **Serving Control & State Management** · [怎样按负载选择开关和验证槽数？](#怎样按负载选择开关和验证槽数)（6） · [如何校准不同负载下的投机收益？](#如何校准不同负载下的投机收益)（4） · [怎样根据历史收益改变提案和停止时机？](#怎样根据历史收益改变提案和停止时机)（4） · [同批请求的起草与验证深度如何分配？](#同批请求的起草与验证深度如何分配)（4） · [硬件、专家集合和视觉历史如何改变验证预算？](#硬件专家集合和视觉历史如何改变验证预算)（6） · [提交后如何恢复树掩码及循环状态？](#提交后如何恢复树掩码及循环状态)（3） · [如何让起草与验证不再全程串行？](#如何让起草与验证不再全程串行)（5） · [草稿和验证放在不同设备有哪些额外成本？](#草稿和验证放在不同设备有哪些额外成本)（2）
-- **Diffusion & Non-AR Generation** · [去噪一轮可以安全提交哪些位置？](#去噪一轮可以安全提交哪些位置)（6） · [哪些位置、头和层可以跨轮复用？](#哪些位置头和层可以跨轮复用)（5） · [减少重算就能降低峰值显存吗？](#减少重算就能降低峰值显存吗)（3） · [生成单位或采样过程改变后怎样定义正确性？](#生成单位或采样过程改变后怎样定义正确性)（3）
+- **Serving Control & State Management** · [怎样按负载选择开关和验证槽数？](#怎样按负载选择开关和验证槽数)（6） · [如何校准不同负载下的投机收益？](#如何校准不同负载下的投机收益)（4） · [怎样根据历史收益改变提案和停止时机？](#怎样根据历史收益改变提案和停止时机)（4） · [同批请求的起草与验证深度如何分配？](#同批请求的起草与验证深度如何分配)（4） · [硬件、专家集合和视觉历史如何改变验证预算？](#硬件专家集合和视觉历史如何改变验证预算)（7） · [提交后如何恢复树掩码及循环状态？](#提交后如何恢复树掩码及循环状态)（3） · [如何让起草与验证不再全程串行？](#如何让起草与验证不再全程串行)（5） · [草稿和验证放在不同设备有哪些额外成本？](#草稿和验证放在不同设备有哪些额外成本)（2）
+- **Diffusion & Non-AR Generation** · [去噪一轮可以安全提交哪些位置？](#去噪一轮可以安全提交哪些位置)（7） · [哪些位置、头和层可以跨轮复用？](#哪些位置头和层可以跨轮复用)（5） · [减少重算就能降低峰值显存吗？](#减少重算就能降低峰值显存吗)（3） · [生成单位或采样过程改变后怎样定义正确性？](#生成单位或采样过程改变后怎样定义正确性)（3）
 
 <a name="papers-104"></a>
 
 <a name="papers-118"></a>
 
-## Papers (136)
+## Papers (141)
 
 Five-line entries use the [seven-question full-text review](../CURATION.md#seven-question-full-text-review).
 
 <a name="draft-models--candidate-generation-28"></a>
 
-### Draft Models & Candidate Generation (33)
+### Draft Models & Candidate Generation (34)
 
 Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 
@@ -244,7 +244,7 @@ Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [DFlash: Block Diffusion for Flash Speculative Decoding](https://openreview.net/forum?id=Oz335dV48X) | ICML 2026 | **[problem]** 交互式自回归服务希望每轮交付更多 token，但逐步生成草稿会在目标验证之外增加串行前向。<br>**[gap]** EAGLE-3 的树能扩大候选覆盖，却要逐层扩展；不读目标特征的小型并行扩散草稿也可能因连续前缀命中率不足而抵消提速。<br>**[approach]** DFlash 把锚点和掩码位置放进一次并行块前向，将冻结目标的多层隐藏特征融合后投影成草稿器逐层 K/V，并保留目标验证。<br>**[evidence]** 同用 UltraChat/ShareGPT 训练、单 B200、SGLang Spec-v1（无调度重叠）、Llama-3.1-8B、GSM8K，并发 1→32：EAGLE-3 验 10/60 槽分别从 1.6×→1.0×、1.9×→0.6× 同并发 AR，块长 10 的 DFlash 是 2.4×→1.6×（[ICML 表 5](https://raw.githubusercontent.com/mlresearch/v306/main/assets/chen26bv/chen26bv.pdf)）。<br>**[takeaway]** 60 槽 EAGLE-3 的接受长度 4.55 高于 DFlash 的 4.32，却在高并发更慢；先固定训练集和验证预算，再分别核草稿前向、目标验证开销及独立上下文 KV。 |
+| 2026 | [DFlash: Block Diffusion for Flash Speculative Decoding](https://proceedings.mlr.press/v306/chen26bv.html) | ICML 2026 | **[problem]** 交互式自回归服务希望每轮交付更多 token，但逐步生成草稿会在目标验证之外增加串行前向。<br>**[gap]** EAGLE-3 的树能扩大候选覆盖，却要逐层扩展；不读目标特征的小型并行扩散草稿也可能因连续前缀命中率不足而抵消提速。<br>**[approach]** DFlash 把锚点和掩码位置放进一次并行块前向，将冻结目标的多层隐藏特征融合后投影成草稿器逐层 K/V，并保留目标验证。<br>**[evidence]** 同用 UltraChat/ShareGPT 训练、单 B200、SGLang Spec-v1（无调度重叠）、Llama-3.1-8B、GSM8K，并发 1→32：EAGLE-3 验 10/60 槽分别从 1.6×→1.0×、1.9×→0.6× 同并发 AR，块长 10 的 DFlash 是 2.4×→1.6×（[ICML 表 5](https://raw.githubusercontent.com/mlresearch/v306/main/assets/chen26bv/chen26bv.pdf)）。<br>**[takeaway]** 60 槽 EAGLE-3 的接受长度 4.55 高于 DFlash 的 4.32，却在高并发更慢；先固定训练集和验证预算，再分别核草稿前向、目标验证开销及独立上下文 KV。 |
 | 2026 | [DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation](https://arxiv.org/abs/2607.05147) | arXiv 2026 (preprint) | **[problem]** 并行块草稿在各位置独立预测时容易拼出不一致的后缀，高并发时全块验证还会挤占其他请求的目标算力。<br>**[gap]** 只靠并行前向降低提案延迟没有解决块内依赖，而固定验证长度不能随接受概率和服务负载调整。<br>**[approach]** DSpark 用并行骨干和轻量串行头生成块，按置信头预测的前缀存活率分配验证；线上为兼容异步调度，用前两步的置信只定本批总容量 K，再以当步的累积置信选候选。<br>**[evidence]** DeepSeek-V4 线上预览（未注明卡型）比较 DSpark-5 与旧生产 MTP-1：在实测点拟合的服务曲线上，Flash 每用户 80 tok/s、Pro 每用户 35 tok/s 时，聚合吞吐分别提高 51% 和 52%（[§5.2、图 7](https://arxiv.org/html/2607.05147v1)）。<br>**[takeaway]** 把草稿物理宽度和目标验证裁剪作独立变量：少验一行不会退回已花掉的草稿算力，裁剪若使用已采样结果还可能引入选择偏差。 |
 | 2026 | [HCSpec: Two-Tier Horizontal Cascade Speculative Decoding for High-Efficiency Large Language Model Inference](https://aclanthology.org/2026.acl-long.353/) | ACL 2026 | **[problem]** 验收在首次拒绝处停止，草稿前几步值得花的计算通常更多。<br>**[gap]** 所有位置跑同一成本的草稿，难兼顾开头准确和后段便宜。<br>**[approach]** HCSpec 串接双层双路首段与单层后段，在首段分开 logits 预测和循环特征传播。<br>**[evidence]** RTX 4090、SGLang、Llama3.1-8B-Instruct、batch 32、T=0、K=4 的五任务平均，EAGLE-3→HCSpec 为 1.68×→1.81× AR，接受长度 3.41→3.36（[ACL 表 1](https://aclanthology.org/2026.acl-long.353.pdf)）。<br>**[takeaway]** 按位置分配草稿计算，即使接受略跌也可能更快；切换点需按负载重测。 |
 | 2026 | [Jakiro: Boosting Speculative Decoding via Decoupled MoE](https://aclanthology.org/2026.acl-long.487/) | ACL 2026 | **[problem]** 多分支若都来自近似相同的特征，增加候选数不一定扩大覆盖。<br>**[gap]** 单头或过早合并专家表示难保留擅长不同续写的候选。<br>**[approach]** 前层让两个专家各自提案、分支独立采样；最后两步改用专家的加权和与对比输出并行预测，生成的树仍由目标验收。<br>**[evidence]** A100 40GB、匹配 ShareGPT 68K 训练、Vicuna-7B、T=1 时为 3.42× AR，对重训 EAGLE-3 为 2.82×；Llama-3-8B、T=0 则 2.92× 对 3.06×（[ACL 表 2](https://aclanthology.org/2026.acl-long.487.pdf)）。<br>**[takeaway]** 分别量分支覆盖、路由与温度；非贪心收益并不普适。 |
@@ -278,18 +278,19 @@ Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 
 ##### 提案应该读取哪些状态、一次输出什么单位？
 
-**同题辨析** · NanoSpec 只缩小草稿输出投影，跨词表方法还要对齐不同切分，短语头把一条边展开成多枚目标 token，MuLo-SD 则在图像邻域验收。文本方法统一按目标 tokenizer 统计提交量，图像方法另报局部重采比例和图像质量。
+**同题辨析** · NanoSpec 只缩小草稿输出投影，TLI 处理词表交集，DraftPort 还要把新目标的隐状态投到旧草稿的输入空间，短语头把一条边展开成多枚目标 token，MuLo-SD 则在图像邻域验收。文本方法统一按目标 tokenizer 统计提交量，图像方法另报局部重采比例和图像质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2025 | [Accelerating LLM Inference with Lossless Speculative Decoding Algorithms for Heterogeneous Vocabularies](https://proceedings.mlr.press/v267/timor25a.html) | ICML 2025 | **[problem]** 草稿和目标切词不同，使同一 token 的概率无法直接做拒绝采样。<br>**[gap]** 字符串可表达相同文本不等于 token ID 可对齐，而对多条切分路径求边际概率也贵。<br>**[approach]** 作者提出往返转码并匹配目标采样的 SLEM、约束到词表交集后验证的 TLI，以及显式计算切分概率的 SLRS。<br>**[evidence]** 单 A6000、CodeLlama-13B 加 tiny_starcoder_py 的 HumanEval，贪心 SLEM 为 59.7 对 AR 的 21.4 tok/s；T=1 的 TLI 为 38.5 对 22.1（[v3 表 1–2](https://arxiv.org/html/2502.05202v3)）。<br>**[takeaway]** 空词表交集时 TLI 无可接受的候选；SLRS 可按字符串枚举不同切分，但组合数可随 token 长度指数增长，不能给它套 SLEM/TLI 的实测速率。 |
+| 2026 | [Reusing Parallel Drafters Across Models and Tokenizers for Speculative Decoding](https://arxiv.org/abs/2612.39087v1) | arXiv 2026 (preprint) | **[problem]** 换目标模型和 tokenizer 后，原来的并行草稿还能用吗？<br>**[gap]** 对齐词表只能处理提案词，旧草稿需要的中间特征和 token 边界也已经变了。<br>**[approach]** DraftPort 按消息内相同的末字符位置配对隐状态，用岭回归求仿射映射，冻结草稿贪心出块并重分词，以确定性提案分布交给新目标验证。<br>**[evidence]** [图 1、§3](https://arxiv.org/pdf/2612.39087v1#page=4) 与 [表 1](https://arxiv.org/pdf/2612.39087v1#page=6) 在 RTX A6000、Transformers、Ministral-3-14B、七个文本任务上，迁移 Qwen3-4B-DFlash 后，贪心和 T=1 墙钟加速平均为 AR 的 2.60×、2.33×。TLI 配 SDAR-1.7B-b16 分别为 1.97×、1.62×。<br>**[takeaway]** 两组草稿也不同。要隔离映射的贡献，还要固定草稿、校准集与块长，并把重分词和校准时间分开报告。 |
 | 2026 | [Multi-Scale Local Speculative Decoding for Image Generation](https://openaccess.thecvf.com/content/CVPR2026/html/Peruzzo_Multi-Scale_Local_Speculative_Decoding_for_Image_Generation_CVPR_2026_paper.html) | CVPR 2026 | **[problem]** 高分辨率 AR 图像逐位置采样贵，而多个视觉 token 能表示近似内容。<br>**[gap]** 严格 token 匹配容易拒绝近似视觉候选，LANTERN 放宽后仍按扫描次序丢整个后缀。<br>**[approach]** MuLo-SD 从低分辨率上采样候选，以近邻概率验收，只重采拒绝的局部区域并行处理互不依赖的区域。<br>**[evidence]** [作者稿 v2 表 1](https://arxiv.org/pdf/2601.05149v2#page=6) 按接近 LANTERN 的 GenEval 选阈值。单 A100、batch 1、Tar-7B 1024p，MuLo-SD/ZipAR-16 是 5.33×/3.65× AR；MuLo-SD 相对原图像模型的 FID 由 37.9 降至 34.8、HPSv2 从 30.5 降至 29.5，而 512p LlamaGen-XL 上速度是 1.40× 对 1.88×（[CVPR 表 1](https://openaccess.thecvf.com/content/CVPR2026/papers/Peruzzo_Multi-Scale_Local_Speculative_Decoding_for_Image_Generation_CVPR_2026_paper.pdf#page=5)）。<br>**[takeaway]** 可迁移的是按空间依赖缩重算，局部放宽是近似且需两套权重与 KV。 |
 | 2026 | [NanoSpec: Accelerating Speculative Decoding using Minimalist In-Context Vocabularies](https://proceedings.mlr.press/v306/chen26fm.html) | ICML 2026 | **[problem]** 词表很大时，草稿的全词表投影反复读权重，容易抵消小骨干的优势。<br>**[gap]** FR-Spec 固定高频表需要留较多候选，DynaSpec 的离线词簇还需路由。<br>**[approach]** NanoSpec 从提示、目标 logits 和前轮候选生成滚动小词表，将投影行异步聚入连续 GPU 缓冲，保留目标验证。<br>**[evidence]** 单 H20、Llama-3.1-8B、官方 EAGLE-2、SpecBench 加 HumanEval、贪心：全词表 128K 为 336.9 tok/s、接受长 3.80；NanoSpec 少于 3K 为 392.7 tok/s、3.59，静态 FR-Spec 为 369.7 tok/s（[ICML 表 1–2](https://raw.githubusercontent.com/mlresearch/v306/main/assets/chen26fm/chen26fm.pdf#page=2)）。<br>**[takeaway]** 只有投影在关键路径才值得做；裁剪自身免训练，不代表配套草稿都未训练。 |
 | 2026 | [Phrase-Level Speculative Decoding on a Frozen Target](https://arxiv.org/abs/2611.12464) | arXiv 2026 (Nov 9 preprint) | **[problem]** 短语被目标切成多个 token 时，逐 token 草稿要多次选择才能提出同样文本。<br>**[gap]** EAGLE-3 每节点只提一个目标 token，而放大目标词表需要改 tokenizer 并重训。<br>**[approach]** 作者训练 MLP 从冻结目标特征预测短语，展开成目标 token 树，只接收与目标 greedy argmax 匹配的路径。<br>**[evidence]** 单 A5000、FP16、Qwen3-4B、batch 1，相对 HF generate 的 GSM8K/MATH-500（各 50 条）为 2.391×/2.444×，MT-Bench（40 条迁移样本）为 1.544×；三行各自选择最佳候选数 32/16/32（[v1 表 1](https://arxiv.org/html/2611.12464v1)）。<br>**[takeaway]** 这是贪心和选定版本基线的对照，数学蒸馏、软件版本漂移和在线采样须另检验。 |
 
 <a name="training-free--self-speculation-25"></a>
 
-### Training-Free & Self-Speculation (26)
+### Training-Free & Self-Speculation (28)
 
 N-gram/检索/自投机与模型自身的低成本草稿路径。
 
@@ -342,7 +343,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 如何在同模型内安排稀疏草拟和验证？
 
-**同题辨析** · Cascade 在线探测轮长，PillarAttn 和 S³R 缩减草稿注意力，WebGPU 路线减少主机往返。固定候选后先隔离控制开销。
+**同题辨析** · Cascade 在线探测轮长，PillarAttn 和 S³R 缩减草稿注意力，WebGPU 路线减少主机往返。稀疏化验证器本身会改变目标输出，应在同一批候选上先检查完整验证与近似验证的分歧，再计每层与整轮耗时。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -350,12 +351,13 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 | 2026 | [Accelerating Large-Scale Reasoning Model Inference with Sparse Self-Speculative Decoding](https://proceedings.mlsys.org/paper_files/paper/2026/hash/66a026c0d17040889b50f0dfa650e5e0-Abstract-Conference.html) | MLSys 2026 | **[problem]** 大批量长推理中 KV 搬运拖住验证，整批交替草稿和验证也让设备利用率波动。<br>**[gap]** 固定稀疏草稿跟不上上下文，串行等全批结果又损失重叠。<br>**[approach]** PillarAttn 从上轮全量验证取注意力信号，选下一轮稀疏草稿 KV；引擎混排草稿与验证并异步处理缓存。<br>**[evidence]** H100、Qwen3-1.7B/8B/14B、每种负载抽取 2,048 条请求、T=0.65、batch 上限 256，对 vLLM V1 AR 最高 2.13×，对所测已有投机最高 1.36×（[作者全文 §§4–5](https://arxiv.org/html/2512.01278#S4)）。<br>**[takeaway]** 这是调度、算子与 KV 联合收益，不应单归稀疏草稿；SparseSpec 与 SpecGen 是同一研究版本。 |
 | 2026 | [S³R: Fast and Faithful RL Rollouts via Self-Sparse Speculative Decoding](https://arxiv.org/abs/2610.13202) | arXiv 2026 (preprint; Oct 9) | **[problem]** 长上下文 RLVR rollout KV 成本高，组内轨迹又共同决定奖励归一化。<br>**[gap]** 直接用稀疏采样再逐响应校正不能保证恢复 dense 组分布，固定辅助草稿也会滞后。<br>**[approach]** S³R 从同一冻结策略的稀疏注意力提案，由密集目标精确验收并重叠 KV 搬运。<br>**[evidence]** 8×H100、TP2/DP4、DAPO-MATH-17k、组 8、T=1，Qwen3-1.7B/8B 完整训练吞吐为 AR 的 1.39×/1.35×，冻结 EAGLE3 为 1.11×/1.09×（[§6](https://arxiv.org/html/2610.13202#S6)）。<br>**[takeaway]** 精确性取决于同一策略快照和采样规则，训练步吞吐不等于服务吞吐。 |
 | 2026 | [GPU-Resident Speculative Decoding for In-Browser LLM Inference with WebGPU](https://arxiv.org/abs/2610.39761) | arXiv 2026 (preprint; Oct 29) | **[problem]** 浏览器每轮 CPU 读回和派发会吞掉 GPU 投机节省的时间。<br>**[gap]** 只换 kernel 不改变 token 之间的 CPU/GPU 同步边界。<br>**[approach]** 作者把草拟、树验、接受和 KV 提交留在 WebGPU，用历史匹配与成本感知树宽控制工作，并固定量化归约顺序。<br>**[evidence]** Chrome 155、11 项任务，只比 WebLLM 完成的提示。Qwen2.5-1.5B 在 RTX PRO 5000 上 220 条的 WebLLM/优化贪心/GPU 循环/完整方案分别为 19.14/6.05/3.43/2.23 ms/token，Radeon 集显上 51 条则为 143.15/29.43/27.97/29.70（[§5 表 1–2](https://arxiv.org/html/2610.39761#S5)）。<br>**[takeaway]** 工作站的循环加投机相对优化贪心有 1.8–3.2×，集显上甚至可能倒退。逐 token 对齐只相对自身量化贪心，不证明和 BF16、WebLLM 或随机采样同分布。 |
+| 2026 | [Accelerate Speculative Decoding with Sparse Computation in Verification](https://aclanthology.org/2026.findings-emnlp.2231/) | Findings EMNLP 2026 | **[problem]** 长上下文树验证中，能否让多个候选共享一次历史检索？<br>**[gap]** 只在草稿侧稀疏化不能降低目标的读量，逐候选逐层检索又把筛选开销乘上树宽与层数。<br>**[approach]** 用首个草稿词检索块并共享给整棵树，另用校准选出的锚点层复用检索结果。稀疏 FFN 是另一项独立改动。<br>**[evidence]** [表 2](https://aclanthology.org/2026.findings-emnlp.2231.pdf#page=6) 在 8×H800 80GB 环境、Llama-3.1-8B-Instruct、EAGLE-3 的 60 个候选上，2WikiMQA 的 F1 从完整验证 39.20 到稀疏注意力（4K）39.32，再加跨层复用降到 35.78。<br>**[takeaway]** [图 3](https://aclanthology.org/2026.findings-emnlp.2231.pdf#page=6) 相对 FlashAttention 最高 1.8× 是注意力内核收益。验证本身已近似，需另测整轮延迟以及各任务质量。 |
 
 #### Retrieval and draft-free candidates
 
 ##### 如何从后缀、重复片段或已有计算得到候选？
 
-**同题辨析** · Lookahead 从并行路径积累候选，SuffixDecoding 与 SSSD 搜历史，AgSpec 还将工作区文件转换成 agent 输出格式。LiveDraft 则先判断新帧是否推翻了旧句，见 [Frontiers](../frontiers/README.md#real-time-multimodal--interactive-inference)。把请求内重复、跨请求重复和冷启动分开回放，另计索引更新。
+**同题辨析** · Lookahead 从并行路径积累候选，SuffixDecoding 与 SSSD 搜历史，AgSpec 还将工作区文件转换成 agent 输出格式。JIT 从已验证的隐状态在线拟合，LiveDraft 则先判断新帧是否推翻了旧句，见 [Frontiers](../frontiers/README.md#real-time-multimodal--interactive-inference)。把请求内重复、跨请求重复和冷启动分开回放，另计索引更新。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -366,6 +368,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 | 2026 | [UniSpec: Training-Free Speculative Decoding for Robust LLM Acceleration Across Languages and Hardware](https://aclanthology.org/2026.acl-long.285/) | ACL 2026 | **[problem]** 无训练检索草稿换 GPU 或语言后，同一个候选树预算会遇到不同验证耗时与可用 n-gram。<br>**[gap]** 固定模板的检索法不随目标设备的验证成本变化，靠频率也难分辨哪些候选更可能被目标采纳。<br>**[approach]** UniSpec 先扫设备上的接受长度与验证时延来固定本次生成的预算，再读目标概率给 n-gram 打分，扩第一层并剪低分分支。<br>**[evidence]** Multi-SpecBench 的 Llama-3.1-8B-Instruct 表 3 给出英语 UniSpec/EAGLE-3 为 1.97×/2.38× AR，日语为 2.72×/0.71× AR（[表 3](https://aclanthology.org/2026.acl-long.285.pdf#page=8)）。<br>**[takeaway]** 表 3 没有单列设备，表 5 才有分卡结果。这是验证成本稳定且能读 logits 的设备校准，不是每轮在线适应；迁移时要按语言和实际设备重做验证宽度对照。 |
 | 2026 | [Towards Green Text Generation: Memory-Based Speculative Decoding](https://arxiv.org/abs/2611.16714) | arXiv 2026 (Nov 12 preprint) | **[problem]** 消费级单机启用目标 KV 后，目标一步已很便宜，第二个神经草稿的串行计算可能把投机变成净损失。<br>**[gap]** TinyLlama 在这套已缓存验证器上虽有较高接受率，草稿时间仍超过省下的目标时间。<br>**[approach]** Olifant 在 CPU 用四 token 窗口的记忆分类器给贪心目标提案，缓存路径先用上一轮 logits 拒绝首 token，再对剩余候选做验证。<br>**[evidence]** Mac Studio M1 Max、Mistral-7B MPS FP16 的 EurLex 缓存对照中，域匹配草稿 K=3 为 1.25× cached AR 且用 93 J/100 token，K=8 仍为 1.16× 速度，但单位输出耗能升至对照的 1.18 倍（[v1 表 2、§4.2](https://arxiv.org/html/2611.16714v1#S4.SS2)）。<br>**[takeaway]** 调 K 时吞吐和能耗各算一条曲线，且必须与同样开 KV 的 AR 比；作者还报告少数 FP16 形状相关的贪心输出差异。 |
 | 2026 | [LiveDraft: Speculative Revision for Streaming Vision-Language Inference](https://arxiv.org/abs/2612.40183v1) | arXiv 2026 (preprint) | **[problem]** 连续视频里新一帧可能只推翻解说中的一个词，是否需要重写整段？<br>**[gap]** 平均分变化可能淹没局部错误，触发后从头生成又浪费未变的前缀。<br>**[approach]** [LiveDraft](https://github.com/cpa2001/LiveDraft/tree/a66e167e088da57efb548052c4ec4ca92d001a1a) 比较各词相对原帧的负对数概率增量，最大值越阈后从历史检索片段并贪心重验。新旧前缀足够相似就修订末条，否则提交旧条并另起一条。<br>**[evidence]** [表 1](https://arxiv.org/pdf/2612.40183v1#page=7) 的 OmniStar-RNG、Qwen3-VL-8B、80 GB HBM3 GPU（132 SM）、TimCover 0.82 下，同引擎 vLLM 触发后重写与 LiveDraft 分别处理 2.66 和 5.27 帧/s。按 1 帧/s 到达，触发帧至草稿完成的平均延迟从 0.64 降至 0.32 s。<br>**[takeaway]** 相对 LiveStarPro 的 4.2× 包含换引擎收益。[附录](https://arxiv.org/pdf/2612.40183v1#page=12) 的贪心等价只覆盖给定上下文的再生成，不保证触发、修订时机或最终解说与旧策略相同。 |
+| 2026 | [Just-in-Time Speculative Decoding](https://arxiv.org/abs/2612.35758v1) | arXiv 2026 (preprint) | **[problem]** 没有预训练草稿时，除了复制完全相同的片段，能否从本次生成学会提案？<br>**[gap]** PLD 与 SAM-D 依赖字符串重复，训练好的 EAGLE-3 则需要匹配目标的权重。<br>**[approach]** JIT 把父节点隐状态和输入词映射到下一隐状态，用核岭回归在线更新。已接受和被拒绝的验证边分开保留，超出各自额度后移除最旧样本。<br>**[evidence]** [§4](https://arxiv.org/pdf/2612.35758v1#page=6) 和 [表 1](https://arxiv.org/pdf/2612.35758v1#page=10) 在单 H100、BF16、PyTorch eager、Qwen3-8B、batch 1、T=0.6 下，WMT14 上 SAM-D、EAGLE-3、JIT（γ=6）的平均吞吐分别为 AR 的 1.58×、2.61×、3.04×。<br>**[takeaway]** 同表 GSM8K，JIT 的 2.95× 低于 EAGLE-3 的 3.33×。比较免预训练方案时应单列冷启动、拟合与每请求保留样本的成本。 |
 
 <a name="tree--parallel-verification-15"></a>
 
@@ -451,7 +454,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 <a name="serving-control--state-management-30"></a>
 
-### Serving Control & State Management (34)
+### Serving Control & State Management (35)
 
 先问多验一个候选能否省下一次目标执行，再问省下的时间是否落在关键路径：全批共享验证成本，单请求的接受率不能直接决定 K。混合架构还要区分“已发给用户”与“已写入状态”：下一轮的 anchor 可以已发出、却尚未进入持久缓存。下面分别对照负载、预算、提交和设备放置。
 
@@ -507,7 +510,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 硬件、专家集合和视觉历史如何改变验证预算？
 
-**同题辨析** · 同样多的候选，PlateauTree 看矩阵分块，EVICT 查平均步时，SpecFit 预测未驻留专家并集。专家去重后的字节数仍要结合内核有效带宽。Uni-LaSpec 要取回视觉证据，DiffSpec 还受生成阶段影响。固定送验行数后逐一改变路由重叠、视觉历史与输出进度，观察轮时曲线何时分开。
+**同题辨析** · 同样多的候选，PlateauTree 看矩阵分块，EVICT 查平均步时，Routing the Speculation 估算整批会触及的专家数，SpecFit 预测未驻留专家并集。专家去重后的字节数仍要结合内核有效带宽。Uni-LaSpec 要取回视觉证据，DiffSpec 还受生成阶段影响。固定送验行数后逐一改变路由重叠、视觉历史与输出进度，观察轮时曲线何时分开。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -515,6 +518,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 | 2026 | [PlateauTree: Hardware-Tile-Aligned Draft-Tree Speculative Decoding on Ascend NPUs](https://arxiv.org/abs/2612.40521v1) | arXiv 2026 (preprint) | **[problem]** 昇腾上的树验证增加候选行，矩阵乘耗时却可能在同一分块内近似不变。<br>**[gap]** 投影层的平坦区间无法约束状态更新、专家访问和分支提交的代价。<br>**[approach]** PlateauTree 按实测分块和置信度展开梳状树，验证时分读历史和候选 KV，只将胜出路径写回。<br>**[evidence]** [表 7](https://arxiv.org/pdf/2612.40521v1#page=13) Ascend 950DT、TP1、FULL_DECODE_ONLY、Qwen3.8-27B、MMMU 截断 256、并发 8，相对默认 K=5，平均接受长度 τ 从 3.88 升到 4.04，步时也从 11.4 增至 13.7 ms，吞吐却从 544.9 降到 437.6 tok/s。<br>**[takeaway]** 该点吞吐损失 19.7%。换到 910B 要重测整步和提交路径，不能沿用 950DT 的矩阵分块阈值。 |
 | 2026 | [Speculative Decoding for Mixture-of-Experts Models: Expert Bytes, Kernel Bandwidth and the Best Draft Length](https://arxiv.org/abs/2610.34440) | arXiv 2026 (preprint; Oct 26 announcement) | **[problem]** MoE 相邻 token 常用到重复专家，验证加深会改变搬权重和执行内核的成本。<br>**[gap]** 按专家去重字节数直接预测速度会漏掉 L2 命中和内核有效带宽。<br>**[approach]** 作者测路由轨迹，以专家并集估字节，分别拟合逐 slot 和去重内核，再决定最划算的草稿长度。<br>**[evidence]** RTX 4070 Ti SUPER 的 llama.cpp CUDA 中，对 OLMoE 和 gpt-oss 各取一层、指定专家 ID 做 70 次 Nsight Compute 采样，去重 DRAM 流量离专家并集预测 0.2%–2.5%，逐 slot 为并集 1–2.35 倍（[图 3](https://arxiv.org/html/2610.34440)）。<br>**[takeaway]** [Table 4](https://arxiv.org/html/2610.34440) 在未参与拟合的 DeepSeek-V2-Lite-Chat 上：用测得时间的模型在 CUDA 两种上下文长度都把 11/11 个最优 K 预测到 ±1；Metal 的 4,096 深度只有 6/11、最差损失 22.5% 吞吐，不能只迁移字节公式。 |
 | 2026 | [Making Every Verified Token Count: Adaptive Verification for MoE Speculative Decoding](https://aclanthology.org/2026.findings-emnlp.380/) | Findings EMNLP 2026 | **[problem]** MoE 验证多一个节点可能需要再读一组专家，扩树到哪里才划算？<br>**[gap]** DDD 根据草稿置信度停下，未计入目标端验证长度对应的时间。<br>**[approach]** EVICT 预测各节点的路径接受概率，按分数排序且保留祖先，用累计预期接受长度除以预先实测的验证成本 C(k)，选择比值最大的树前缀。<br>**[evidence]** [图 4、表 1](https://aclanthology.org/2026.findings-emnlp.380.pdf#page=4) 的 SGLang、A100 SXM4 80GB、Qwen3-30B-A3B、batch 1、T=0 下，Alpaca 等六任务平均解码速度，AR、EAGLE-3、加 DDD、加 EVICT 依次为 144.46、176.34、165.70、202.82 tok/s。<br>**[takeaway]** C(k) 是固定配置下的均值，无法预知本轮专家并集。[表 6](https://aclanthology.org/2026.findings-emnlp.380.pdf#page=14) 另测 vLLM、HumanEval、batch 16，加 EVICT 反使 EAGLE-3 吞吐从 4,299 降至 3,994 tok/s。 |
+| 2026 | [Routing the Speculation: Expert-Activation Footprint as a Missing Dimension in MoE Speculative Decoding](https://arxiv.org/abs/2612.32635v1) | arXiv 2026 (preprint) | **[problem]** 给 MoE 选草稿树形时，只按 token 数算成本，为什么高负载下可能选错深度和宽度？<br>**[gap]** 拒绝分支也会激活专家，仅看已提交路径会漏掉实际验证批内的专家访问。<br>**[approach]** 作者记录合批后激活的不同专家数，用验证批规模拟合专家数的饱和曲线，将其加入步时模型，在每个负载点选择树深和宽。<br>**[evidence]** [§§5–6、图 5](https://arxiv.org/pdf/2612.32635v1#page=10) 的 SGLang、Qwen3-30B-A3B 配 EAGLE-3、泊松到达 12 请求/s、批上限 32 时，同一选择器只计 token 为 29.1 tok/s，加入专家项为 46.2。论文列 A100、L40S、RTX Pro 6000，未单列该点卡型。<br>**[takeaway]** 批上限改为 16 则是 14.6→14.1 tok/s。此处 goodput 是单请求解码速度。还需用未参与拟合的到达流验证切换代价与 SLO 达标率。 |
 | 2026 | [Seeing What Matters, Verifying What Pays: Load-Adaptive Speculative Decoding for Vision-Language Models](https://arxiv.org/abs/2611.01617) | arXiv 2026 | **[problem]** 视觉 token 要找对图像证据，而批服务中一味扩验证树会拖后到的请求。<br>**[gap]** 同配方 DFlash(M) 没有直接视觉输入，固定线性或树验证也不会根据真实入批调整。<br>**[approach]** Uni-LaSpec 以目标查询检索 INT8 视觉键给受训草稿补证据，轻载用树、重载截短为线性验证。<br>**[evidence]** [v2 Fig. 12](https://arxiv.org/html/2611.01617v2) 在 RTX 6000 Ada 48GB 上给 Qwen3.5-4B 重放同一条 250 s 开环 Poisson 轨迹（420 请求、最多 32 在途）；含客户端排队的平均完成延迟：自适应 14.0 s，固定线性 26.74 s，固定 31 节点树 84.13 s。<br>**[takeaway]** 视觉侧取 8 个 token 已保留完整图像给草稿带来的接受长度的至少 98.6%，这是 drafter 测试，不是视觉任务准确率；切树的排队收益要在相同到达序列上另测。 |
 | 2026 | [DiffSpec: Accelerating Long Sequence Generation with Differential Speculative Decoding](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap547.html) | SC26 | **[problem]** 长序列越往后，每步读的 KV 越多，但固定投机策略的失败反而集中在后段，错过最能省时的步骤。<br>**[gap]** MagicDec 压草稿 KV、TriForce 做分层投机，但论文的对照并未针对长输出不同阶段的边际收益一起调整树与执行。<br>**[approach]** DiffSpec 按相关性选草稿 KV、用首拒深度反馈调整树，把热块增量打包，并按共享祖先分组，在融合验证内复用前缀 tile。<br>**[evidence]** [SC26 作者演示第 11–13 页](https://sc26.supercomputing.org/proceedings/papers/paper_files/pap547s4-file2.pdf#page=11) 在 4×H100、OpenThoughts 与 SuperWriter 上，8B/14B 最长生成 128K、70B 限 32K，平均加速对 TriForce 为 3.45×、对 MagicDec 为 2.36×。<br>**[takeaway]** Llama-3.1-8B 前段相对 Vanilla，TriForce 以 2.83× 快过 DiffSpec 的 2.48×，到 32K 时变为 1.36× 和 6.22×。本轮依据作者演示核对，旧卡所记 FP16、默认 batch 1 和包含 prefill 的计时范围仍须对照 [SC26 正文 §VI](https://www.computer.org/csdl/proceedings-article/sc/2026/478900b726/2lkuAEee36g)。 |
 
@@ -557,7 +561,9 @@ SpecMemo 限制验证树的临时工作区；HybridSpec 管的是下一轮必须
 | 2025 | [Dovetail: A CPU/GPU Heterogeneous Speculative Decoding for LLM inference](https://aclanthology.org/2025.emnlp-main.879/) | EMNLP 2025 | **[problem]** 消费级小显存 GPU 放不下目标，纯 CPU 解码又浪费 GPU。<br>**[gap]** 权重 offload 频繁搬参数，直接套 EAGLE-2 仍受慢 CPU 验证和异构通信约束。<br>**[approach]** Dovetail 在 GPU 候选生成、CPU 做完整目标验证，细化跨设备数据与树候选。<br>**[evidence]** [EMNLP Tables 5、8](https://aclanthology.org/2025.emnlp-main.879.pdf) 的 GTX 1050 Mobile 4GB＋Core i5-9300H、8-bit Vicuna-13B、HumanEval 贪心：3.36 tok/s 对 CPU-only 1.88 为 1.79×，同拓扑 EAGLE-2 已有 3.19；再加一层草稿使接受长度 3.85→4.09，却降到 2.85 tok/s。<br>**[takeaway]** 关键是改变放置和传输对象，不是简单把两种设备的算力相加。 |
 | 2026 | [WISP: Waste- and Interference-Suppressed Distributed Speculative LLM Serving at the Edge via Dynamic Drafting and SLO-Aware Batching](https://doi.org/10.1145/3805653) | PACM/POMACS 2026 (SIGMETRICS) | **[problem]** 端云投机既会浪费端侧被拒草稿，也可能让云端长验证堵住短请求。<br>**[gap]** SLED 把草稿挪到端侧，却不保留跨轮已提交缓存，也不按 token 速率 SLO 控制组批。<br>**[approach]** WISP 用拒绝预测器触发提交、用时延模型按 SLO 组批，并缓存已提交前缀。<br>**[evidence]** 单 A100 80GB 验证加模拟端设备，Qwen3-32B 在按端到端速率判定的 8 tok/s 类可容 86 台，中心化 41、SLED 21（[v2 表 2–3](https://arxiv.org/html/2601.11652v2)）。<br>**[takeaway]** Eq. 22 的容量是排队＋验证后的 token 速率低于门槛的比例仍可接受时，最多接入几个模拟端；Table 3 另报为各端实际提交的 token 总速率（631.86 对中心化 326.12 tok/s），不是 86 台实机的硬件测试。 |
 
-### Diffusion & Non-AR Generation (17)
+<a name="diffusion--non-ar-generation-17"></a>
+
+### Diffusion & Non-AR Generation (18)
 
 先固定“真值”再读加速比：用扩散模型给**不变的 AR 目标**提案（如 DFlash）仍是 AR 投机，不是本组任务；这里大部分工作优化**扩散模型自身的生成**，少数还重新训练了目标。流式交付还须分清“位置已确定”和“连续前缀可发送”，见 [Frontiers](../frontiers/README.md#beyond-autoregressive-inference) 对 [DFlash](#并行块生成还需要多少串行头) 与 [dLLM-Serve](https://doi.org/10.1145/3797905.3800532) 的区分。对一次生成同时记录**去噪轮数 × 每轮时延、实际输出长度、任务质量**；容量型论文另报最大无 OOM 长度。有残差校正时还需写清保持的哪条采样分布，不能只凭“有验证器”写无损。
 
@@ -567,11 +573,12 @@ SpecMemo 限制验证树的临时工作区；HybridSpec 管的是下一轮必须
 
 ##### 去噪一轮可以安全提交哪些位置？
 
-**同题辨析** · DAWN 依据依赖选位置，AdaBlock 和 DSB 改变块边界，CDLM 与 Fast-dLLM v2 引入训练。以相同生成长度和质量约束比较轮数。
+**同题辨析** · TELL 按词校准阈值，DAWN 依据依赖选位置，AdaBlock 和 DSB 改变块边界，CDLM 与 Fast-dLLM v2 引入训练。以相同生成长度和质量约束比较轮数。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [DAWN: Dependency-Aware Fast Inference for Diffusion LLMs](https://arxiv.org/abs/2602.06953) | NeurIPS 2026 ([official program](https://neurips.cc/virtual/2026/poster/153138); author manuscript) | **[problem]** 扩散解码要减少轮数就得一次提交多个位置，而相关位置一起提交容易互相冲突。<br>**[gap]** Fast-dLLM 的单点阈值不区分两个高置信位置是否强依赖。<br>**[approach]** DAWN 从注意力构稀疏依赖图，用可靠位置作锚调整门槛，并以贪心独立集排除冲突。<br>**[evidence]** H100 80GB、无 KV 的 LLaDA-1.5 MBPP（3-shot） 为 27.80 tok/s，原版 3.45、LocalLeap 27.00，得分分别为 37.6、38.8、39.2（[§5 表 1](https://arxiv.org/html/2602.06953#S5.T1)）。<br>**[takeaway]** 8.06× 对 vanilla 而非最强对照；在同一 MBPP 设置，27.80/27.00≈1.03×，DAWN 的得分还比 LocalLeap 低 1.6 点，不能从任务平均值推出此次提交无损。 |
+| 2026 | [Beyond Global Thresholds: Token-Level Calibrated Adaptive Parallel Decoding for Diffusion Language Models](https://arxiv.org/abs/2612.41959v1) | arXiv 2026 (preprint) | **[problem]** 扩散解码里同样置信度的不同词，提前提交后被改写的风险一样吗？<br>**[gap]** 固定阈值掩盖了不同词与最终保守解码结果的一致率差异。<br>**[approach]** [TELL](https://github.com/duterscmy/TELL/tree/dc98de3ab306a8da4d030e7e682d8367321a276c) 从 Minerva-Math 去噪轨迹按词校准，运行时查表，数据不足就回到默认阈值，并用默认值封顶。<br>**[evidence]** [表 1–2](https://arxiv.org/pdf/2612.41959v1#page=7) 的 A100 80GB、LLaDA-8B-Instruct、GSM8K、最大生成 256、块长 32、关闭 KV 缓存下，固定 APD 与 TELL 的阈值上限同为 0.90，平均调用 77.5→56.4，实测 85.6→108.5 tok/s，准确率 72.9%→72.1%。<br>**[takeaway]** 校准的是对保守轨迹的预测一致性，不能保证答案正确或新轨迹不变。换域后须重测低频词及早提交的错误率。 |
 | 2026 | [AdaBlock-dLLM: Semantic-Aware Diffusion LLM Inference via Adaptive Block Size](https://openreview.net/pdf?id=0Cv9PwL7cI) | ICLR 2026 | **[problem]** 半自回归扩散的固定块长可能在语义步骤中间截断。<br>**[gap]** Fast-dLLM 调整块内提交数，却不改预设的块边界。<br>**[approach]** AdaBlock 用置信度波动带和候选换行符的位置决定下一块长度，不需要重训。<br>**[evidence]** H100、512 token 下，B₀=64 给 DualCache 加此机制后，LLaDA-Instruct GSM8K 从 75.4% 到 80.7%，LLaDA-1.5 反从 80.0% 到 79.7%（[ICLR 表 1、图 6](https://proceedings.iclr.cc/paper_files/paper/2026/file/e2eeb89acc98e8e506d719e330cbc43a-Paper-Conference.pdf)）。<br>**[takeaway]** 把块边界当质量和吞吐的取舍变量，不写成普适收益。 |
 | 2026 | [CDLM: Consistency Diffusion Language Models for Faster Sampling](https://proceedings.mlsys.org/paper_files/paper/2026/hash/054de805fcceb78a201f5e9d53c85908-Abstract-Conference.html) | MLSys 2026 | **[problem]** 双向扩散靠多轮去噪，状态变化使普通 AR 前缀 KV 难以直接复用。<br>**[gap]** Fast-dLLM 走推理时近似复用，不训练模型在不同去噪状态下保持一致。<br>**[approach]** CDLM 蒸馏多 token 提交，用跨步一致性和掩码损失做 LoRA，并用块因果掩码缓存完成块。<br>**[evidence]** MLSys 定稿表 1：4×A100 数据并行、每卡 batch 1，Dream-7B-Instruct 的 GSM8K（8-shot）上，原版 23.5 s／79.1 分、Fast-dLLM 并行+DualCache 2.5 s／77.3 分、CDLM 2.1 s／78.8 分；三者平均输出长度为 95.1／90.3／107.4 token。 [表 1](https://proceedings.mlsys.org/paper_files/paper/2026/file/054de805fcceb78a201f5e9d53c85908-Paper-Conference.pdf)<br>**[takeaway]** 改权重和掩码后，轮数、答案长度、每题时间都会变；CDLM 的 12.6× tok/s 和 11.2× 每题时延改善不能互换，更不是原模型分布保真。 |
 | 2026 | [DSB: Dynamic Sliding Block Scheduling for Diffusion LLMs](https://proceedings.mlr.press/v306/luo26o.html) | ICML 2026 | **[problem]** 一个块剩少数难位置时，固定边界让后续位置闲等。<br>**[gap]** AdaBlock 能调下一块的长度，却仍等当前块收尾才开下一块。<br>**[approach]** DSB 左边界追最早未解位置、右边界补候选，并刷新块前窗口缓解陈旧 KV。<br>**[evidence]** ICML 定稿表 1、3，单 H200 140GB 上 LLaDA-Instruct GSM8K：固定块+DualCache 为 92.26 tok/s／77.40%，贪心扩窗仍用 DualCache 时为 81.85／76.35%，换成 DSB Cache 才达 99.61／80.29%。 [主实验及缓存消融](https://raw.githubusercontent.com/mlresearch/v306/main/assets/luo26o/luo26o.pdf)<br>**[takeaway]** “greedy”指扩窗策略不是采样保真；同一窗口换回 DualCache 反而输给固定块，收益要归给边界与刷新策略的组合，不能说仅调度就提速。 |
