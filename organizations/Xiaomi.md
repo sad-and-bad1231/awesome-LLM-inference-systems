@@ -32,7 +32,11 @@ MiMo: how hybrid attention changes prefix reuse, and how a low-latency deploymen
 
 ### What does the V2.6 checkpoint enable?
 
+**An unchanged ID can hide a checkpoint change.** Xiaomi's [tool-call analysis](https://mimo.xiaomi.com/blog/mimo-v2-6-tool-call-repetition) links the MOPD weights and dates the Pro and Flash API update to Sep 25 at 06:00 UTC+8. Both service IDs stayed the same. Record the revision before comparing tool-call counts, since fewer repeated calls shorten a task even at constant decoding speed.
+
 The [V2.6-Flash-MOPD card, §§3–4](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD/blob/2479e2d0029eca9a34cc7e7f55a121925f81908e/README.md) describes 39 windowed and nine global layers. Its five-layer DFlash-style drafter predicts seven future tokens. Yet the SGLang example selects EAGLE with three steps and a four-token draft budget; the vLLM command sets no speculative configuration. Distinguish the checkpoint's prediction horizon, the engine's configured budget and the tokens actually committed.
+
+**What changes on Pro?** [V2.6-Pro-MOPD](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/README.md#L120-L130) has 60 local and ten global layers. Its [target window](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/config.json#L368-L369) spans 128 positions, while the draft window spans 1,024. The [Pro SGLang command](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/README.md#L159-L179) sets page size 64 and `--swa-full-tokens-ratio 0.3`. Keep those settings fixed when measuring prefix reuse. The [weight metadata](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/config.json#L351-L357) also pairs `quant_method: fp8` with `store_dtype: mxfp4`. Check the loaded kernel and cache dtype separately before estimating working memory. This recipe cannot identify the hosted UltraSpeed backend.
 
 ### Why can a matching prefix still require prefill?
 

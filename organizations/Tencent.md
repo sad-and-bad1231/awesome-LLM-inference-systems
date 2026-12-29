@@ -4,12 +4,15 @@ Tencent's public model families, product/model co-design and first-party inferen
 
 [← Organizations](README.md) · [← Home](../README.md)
 
-## Official model-family coverage (updated 2026-11-20)
+<a name="official-model-family-coverage-updated-2026-11-20"></a>
+
+## Official model-family coverage
 
 **First-party model list:** [Tencent HY model center](https://llm.hunyuan.tencent.com/), [Tencent Hunyuan portal](https://hunyuan.tencent.com/) and [cloud migration notices](https://cloud.tencent.com/document/product/1729/131925). Use the provider's notices to distinguish IDs already retired from the separate Dec 30 TokenHub migration below.
 
 | Official family | Execution / model context | Primary source |
 |---|---|---|
+| **Hy4.1-flash (December 2026)** | The [42-layer model](https://huggingface.co/tencent/Hy4.1-flash/blob/e08355106a4203e212bc512c809912a28d2509ff/README.md#L69-L86) includes a 0.85B DFly2.1 drafter. Its layers reuse target sparse KV and up to 2,048 selected positions. The model card adds one last-layer hidden state to the P/D handoff. | [Weights and draft contract](https://huggingface.co/tencent/Hy4.1-flash/blob/e08355106a4203e212bc512c809912a28d2509ff/README.md#L287-L293) · [AngelSpec training and export](https://github.com/Tencent/AngelSpec/pull/27) |
 | **Hy4-flash (November 2026, distinct open-weight model)** | Official [architecture/code](https://github.com/Tencent-Hunyuan/Hy4-flash) describes about **220B total including ~64B Engram**, **12B active/token** (rounded), 1M context and text/image inputs. 42-layer backbone (12 sparse + 30 SWA), LatentMoE with 16/512 routed experts plus shared expert, and a built-in **0.85B DFly2 5-layer drafter** reusing the target KV/index. Public model weights/deployment guide do not establish independent performance on Ascend 910B2. | [Official Hy4-flash code and model card](https://github.com/Tencent-Hunyuan/Hy4-flash) |
 | **Hy4 (Nov 4 API announcement; Nov 20 open-weights/source evidence)** | [Official Hy4 artifact](https://github.com/Tencent-Hunyuan/Hy4) now independently documents a **770B-total / 49B-active language backbone, 78 layers, 1M context, Gated DSA + cross-layer IndexCache, iHC, 3.3B five-layer DFly2 drafter**, plus **Hy4 / Hy4-FP8 / base downloadable weights**, system card, and separate vLLM/SGLang recipes. These are **verified final-model source disclosures**, not specifications inferred from Preview. Open-source deployment examples do **not** establish Ascend 910B2 parity. | [Official final-model code + weights](https://github.com/Tencent-Hunyuan/Hy4) · [Nov 4 announcement](https://www.tencent.com/tencent-launches-hy4-joining-the-ranks-of-the-worlds-leading-open-source-ai-models/) |
 | **Hy4-preview (2026-08-28)** | 770B total / 49B active MoE, 1M context; Gated DeepSeek Sparse Attention with cross-layer IndexCache, iHC residual pathway and a native MTP layer. These specifications belong to the **Preview artifact only**; the repo itself describes the architecture as inspired by DeepSeek and GLM. | [Official Preview repository](https://github.com/Tencent-Hunyuan/Hy4-preview) |
@@ -25,7 +28,9 @@ Tencent's public model families, product/model co-design and first-party inferen
 
 **Multimodal retriever.** Tencent's [WeMM-Embedding-Omni-9B](https://huggingface.co/tencent/WeMM-Embedding-Omni-9B) includes BF16, FP8 and GGUF artifacts and handles video with an audio track. The output is a retrieval embedding, not a chat completion.
 
-**Scheduled hosted migration (not yet in effect).** [Tencent Cloud's notice](https://cloud.tencent.com/announce/detail/2602) schedules legacy model retirements for Dec 30 at 00:00 UTC+8. Qualifying `hy3` traffic is scheduled to migrate to `hy4-flash`; record the resolved model at benchmark time. The notice does not retire downloadable HY3 checkpoints.
+**Hosted migration.** [Tencent Cloud's notice](https://cloud.tencent.com/announce/detail/2602) sets Dec 30 at 00:00 UTC+8 as the start of automatic migration for eligible `hy3` callers to **`hy4-flash`**. Record the resolved model when replaying traffic. The notice neither names Hy4.1 as the destination nor confirms completion for any account.
+
+**Where does DFly run?** The community plugin's [v0.35.0rc1 Hy4 guide](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/docs/source/tutorials/models/HY4-Flash.md#L9-L13) and [Hy4.1 main guide](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/docs/source/tutorials/models/HY4.1-Flash.md#L9-L21) each qualify only 950DT. The latter [pairs](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/docs/source/tutorials/models/HY4.1-Flash.md#L42-L47) W4A4 with BF16 Engram on Prefill and W4A8 with INT8 Engram on Decode. Both use FP8 KV. Only [Decode requests five speculative tokens](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/docs/source/tutorials/models/HY4.1-Flash.md#L384-L389). The [DFly2.1 training example](https://github.com/Tencent/AngelSpec/blob/a82c5bd89cdff9f984692b93e90fb1ebf5777af5/README.md#L76-L80) needs its own pinned vLLM build.
 
 ## Selected first-party model, runtime and inference-tooling sources
 
@@ -42,12 +47,25 @@ Tencent's public model families, product/model co-design and first-party inferen
 | **KsanaLLM** | Tencent's open-source LLM serving engine: prefix caching, multiple decoding modes and an optional Mooncake-backed global KV-cache connector. Its current public README documents Ascend **910B2C / CANN 8.0RC2**; treat this as that repository's documented legacy NPU path, not proof of Hy4 production deployment or CANN 9.x compatibility. | [Official repository](https://github.com/Tencent/KsanaLLM) |
 | **Angel** | Tencent's distributed ML systems toolkit; useful background but broader than LLM inference. | [Official source](https://github.com/Tencent/Angel) |
 
+### How many tokens does a DSpine2 draft propose?
+
+The [Tencent plugin](https://github.com/Tencent/DSpine/blob/da98bf5396d4305a3b2c456ae23630db2edabd47/README.md#L23-L28) targets SGLang 1.0.0. Two published names end in `-b8`, but their launch arguments and state requirements differ.
+
+| Target | Draft tokens excluding the anchor | Launch contract |
+|---|---|---|
+| [Qwen4-35B-A3B](https://huggingface.co/tencent/Qwen4-35B-A3B-DSpine2-b8/blob/a548885901d0483d8ccf015593de2b10b2169a0d/README.md#L37-L41) | Seven, with sparse KV reads and recurrent GDN state | The [plugin example](https://github.com/Tencent/DSpine/blob/da98bf5396d4305a3b2c456ae23630db2edabd47/README.md#L131-L148) uses `DSPINE2`, eight slots and TP1. Pin the FP8 target in the [draft metadata](https://huggingface.co/tencent/Qwen4-35B-A3B-DSpine2-b8/blob/a548885901d0483d8ccf015593de2b10b2169a0d/config.json#L1-L9). The [card example](https://huggingface.co/tencent/Qwen4-35B-A3B-DSpine2-b8/blob/a548885901d0483d8ccf015593de2b10b2169a0d/README.md#L53-L62) omits the target's `-FP8` and the drafter's `-b8` suffixes. |
+| [DeepSeek-V4.1-Flash-1214](https://huggingface.co/tencent/DeepSeek-V4.1-Flash-1214-DSpine2-b8/blob/d5ccbc3d21a242c2a2f09daaf7a39c59e5f3fae9/README.md#L34-L38) | Eight, with sparse MLA reads and a local window | The [command](https://huggingface.co/tencent/DeepSeek-V4.1-Flash-1214-DSpine2-b8/blob/d5ccbc3d21a242c2a2f09daaf7a39c59e5f3fae9/README.md#L51-L64) uses `DSPINE`, [nine verification slots](https://huggingface.co/tencent/DeepSeek-V4.1-Flash-1214-DSpine2-b8/blob/d5ccbc3d21a242c2a2f09daaf7a39c59e5f3fae9/config.json#L147-L166) and TP8/EP8. |
+
+The [GLM-5.3-Flash listing](https://github.com/Tencent/DSpine/blob/da98bf5396d4305a3b2c456ae23630db2edabd47/README.md#L43-L45) links a `-b8` draft while the [command](https://github.com/Tencent/DSpine/blob/da98bf5396d4305a3b2c456ae23630db2edabd47/README.md#L171-L181) omits that suffix. Public weight access for that pair remains unverified. None of these recipes identifies the drafter behind a hosted endpoint.
+
 ### FlashTopK: when does a sparse indexer have to score densely?
 
 [FlashTopK](https://github.com/Tencent-Hunyuan/FlashTopK/blob/fe59a167d81198c431c44f3f4390501a4ad19b52/README.md#support) fuses scoring and selection for token-level sparse attention (32 × 128 indexers, FP8/BF16). It samples a threshold **without accepting an approximate answer**. The [selector](https://github.com/Tencent-Hunyuan/FlashTopK/blob/fe59a167d81198c431c44f3f4390501a4ad19b52/flashtopk/topk.py#L368-L446) can bypass sampling altogether for short KV when pruning is off and the score table fits its limits. Otherwise, track candidate overflow and underfill per query chunk:
 
 - **1–64 bad rows:** gather those queries and rescore their windows densely. **65 or more:** rescore the entire chunk in tiles. [Device triage](https://github.com/Tencent-Hunyuan/FlashTopK/blob/fe59a167d81198c431c44f3f4390501a4ad19b52/flashtopk/kernels/triage.py#L66-L116) uses a [64-row limit](https://github.com/Tencent-Hunyuan/FlashTopK/blob/fe59a167d81198c431c44f3f4390501a4ad19b52/flashtopk/kernels/selection.py#L85); [recovery](https://github.com/Tencent-Hunyuan/FlashTopK/blob/fe59a167d81198c431c44f3f4390501a4ad19b52/flashtopk/recovery.py#L1-L15) runs without a host decision. A run with the same total number of bad rows can cost more if they cluster in one chunk.
 - The [authors' benchmark](https://github.com/Tencent-Hunyuan/FlashTopK/blob/fe59a167d81198c431c44f3f4390501a4ad19b52/docs/performance.md#setup) compares full causal prefill at K=2,048 against dense scoring + FlashInfer selection, including trained and untrained GLM-5.1 indexer inputs. These are selector timings, not Hy4 serving throughput. [Contiguous keys and one window per row](https://github.com/Tencent-Hunyuan/FlashTopK/blob/fe59a167d81198c431c44f3f4390501a4ad19b52/README.md#roadmap) exclude direct use on a paged decode cache.
+
+[FlashTopK #16](https://github.com/Tencent-Hunyuan/FlashTopK/pull/16) added a different path after [v0.1.1](https://github.com/Tencent-Hunyuan/FlashTopK/releases/tag/v0.1.1). For [four-head QSA](https://github.com/Tencent-Hunyuan/FlashTopK/blob/4a1d2c1d2230592be0eba5d6c1a7b68a951a6c50/docs/api.md#L23-L35) on [SM90/SM100](https://github.com/Tencent-Hunyuan/FlashTopK/blob/4a1d2c1d2230592be0eba5d6c1a7b68a951a6c50/docs/api.md#L102-L107), the [selector scans all keys](https://github.com/Tencent-Hunyuan/FlashTopK/blob/4a1d2c1d2230592be0eba5d6c1a7b68a951a6c50/flashtopk/topk.py#L5-L19) with adaptive pruning disabled. Keep that workload separate from the 32-head pruning experiment.
 
 ## Product and organization context
 
