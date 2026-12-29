@@ -287,7 +287,7 @@ Use the [seven-question full-text format](../CURATION.md#seven-question-full-tex
 
 ##### 如何应对分组矩阵偏斜和权重流量？
 
-**同题辨析** · DA-MoE 按路由选核，DualCol 沿两次投影的输出维切分。[图 3–4](https://arxiv.org/pdf/2612.16928v1#page=4) 的 Blackwell、HY4 均衡路由下，每专家 256 个 token 时，DualCol 的 FC1 吞吐仅为 EP 的 76%。整层若能反超，要查提前启动的 AllGather省下的等待是否超过额外激活读写。
+**同题辨析** · DA-MoE 按路由选核，DualCol 沿两次投影的输出维切分。[图 3–4](https://arxiv.org/pdf/2612.16928v1#page=4) 的 Blackwell、HY4 均衡路由下，每专家 256 个 token 时，DualCol 的 FC1 吞吐仅为 EP 的 76%。另测整层 2,048 token 时，3 µs 的输入 AllGather 被 19 µs 路由完全遮住。换批量后，这项节省能否抵消额外激活读写？
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|

@@ -309,7 +309,7 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ##### 回放能否保留调用依赖并选对部署配置？
 
-**同题辨析** · [Agent 负载](../frontiers/README.md#agent-native-inference-systems)中，AgentReplay 保留依赖，XPerf 查分支等待。[选型实验表 II–III](https://arxiv.org/pdf/2612.04608v1#page=5) 在 vLLM、GSM8K 三步链、4 任务/s 下比较独立请求与依赖回放。在两者选型不同的时限中，拆开请求后按时答对率低于在线校准的比例为 Qwen 5/10、Mistral 0/9。Qwen 平均损失 4.2 个百分点，未过预注册的 5 个百分点门槛。换任务再验。
+**同题辨析** · [Agent 负载](../frontiers/README.md#agent-native-inference-systems)的调用链拆成独立请求后，部署选择会变差吗？[选型实验表 II–III](https://arxiv.org/pdf/2612.04608v1#page=5) 在 vLLM、GSM8K 三步链、4 任务/s 下按并列项中最差者计分。独立请求与依赖回放选型不同的时限中，Qwen 有 5/10 个时限下的按时答对率低于在线校准，Mistral 为 0/9。Qwen 平均额外损失 4.2 个百分点，未过预注册的 5 点门槛。[表 VI 的事后分析](https://arxiv.org/pdf/2612.04608v1#page=7)改为随机选并列项，损失降至 1.9 个百分点。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
