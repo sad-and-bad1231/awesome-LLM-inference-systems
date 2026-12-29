@@ -455,7 +455,7 @@ Separate tensor representation and synchronization changes from hardware-specifi
 
 ##### attention 与专家分开后如何聚合和流水？
 
-**同题辨析** · MegaScale-Infer 用微批填流水，xDeepServe 让多个 DP 域轮流对接专家。[ASAP 图 16、§5.5.1](https://arxiv.org/pdf/2606.22541#page=20) 在 CloudMatrix384 上启用双批交错，轻载平均首字慢约 6.5%，但平均首字 5 s 门槛下预填容量从 17.5 增至 20 请求/s。固定两池卡数，查减少的排队何时抵消批间互等。
+**同题辨析** · MegaScale-Infer 用微批填流水，xDeepServe 让多个 DP 域轮流对接专家。[ASAP 图 16、§5.5.1](https://arxiv.org/pdf/2606.22541v1#page=11) 在 CloudMatrix384 上启用双批交错，轻载平均首字慢约 6.5%，但平均首字 5 s 门槛下预填容量从 17.5 增至 20 请求/s。固定两池卡数，查减少的排队何时抵消批间互等。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
