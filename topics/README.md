@@ -54,9 +54,11 @@ The research inventory contains **1160 source-curated papers across 44 engineeri
 
 ## 固定实验平台
 
-**[vLLM `v0.32.0`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) + [vLLM-Ascend `v0.32.0rc1`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef)**。八个专题的本地实验均以这组版本为平台。插件为发布候选版。两组使用同一套软件，只改变一个可识别的机制或配置。论文数字保留作者原环境，企业披露与各自的主线快照用于解释实现，不替代固定平台结果。
+**[vLLM `v0.32.0`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) + [vLLM-Ascend `v0.32.0rc1`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef)** 是八个专题共用的源码基线，插件为候选版。硬件基准是 [Ascend 910B2（A2）](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware.py#L25-L58)。950 走 A5 的设备分支。论文、企业和公开 MOD 的结果保留原环境。
 
-[官方兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)列出 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2 和 Mooncake 0.3.14.rc1。后两项按实际路径记录。该表给出上游配套版本，实际安装包、镜像摘要、驱动与设备型号以实验记录为准。[发布说明](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/release_notes.md#L3-L12)列出的模型、精度和硬件组合也要逐项匹配。
+[官方兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)列出 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2 和 Mooncake 0.3.14.rc1。后两项按实际路径记录。[发布说明](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/release_notes.md#L3-L12)按模型、精度和设备列出部署范围。MiniMax-M3.1-Flash 只列 A3 和 950DT，不能从草稿选核分支推断 A2 能部署整模。
+
+**更换软件版本时怎么比？** 在同一批 910B2 上另记两仓提交、镜像和驱动，先重跑原生对照。Ascend [主线快照的 CI 对照标签](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/.github/vllm-release-tag.commit)指向 Core `v0.36.0`，[主线任务另锁提交](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/.github/workflows/scripts/resolve_vllm_refs.py#L84-L88)。同一快照的[发布矩阵](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/docs/source/community/versioning_policy.md#L20-L28)列到 `v0.35.0rc1`。复查时也要锁定压测客户端版本。
 
 | 专题与固定版本入口 | 要验证的假设 |
 |---|---|
@@ -73,15 +75,40 @@ The research inventory contains **1160 source-curated papers across 44 engineeri
 
 61 组重点对照的末栏都给出一个验证方法。标签说明**该方法能检验什么**，不表示已跑完实验，也不表示框架直接实现了论文。
 
-- **本版观测（20 组）**　模型、设备和配置支持时，用固定版的执行路径、日志或插桩回答一个局部问题。
-- **代理实验（18 组）**　改变输入、回放轨迹或计算一个界限，只检验论文成立所需的条件。
-- **额外条件（23 组）**　缺少指定权重、算子、硬件、遥测或外部系统就无法验证该主张。逐条说明还缺什么。
+- **本版观测（20 组）**　用固定版已支持的路径、日志或插桩回答局部问题。先确认模型、设备、开关和实际命中次数。若从未触发，记录拦截条件和实际路径。
+- **代理实验（18 组）**　改输入、回放轨迹或计算界限，检验一个必要条件。例如给热副本逐步加压，找前缀收益何时消失。在线路由器能否选对还需另测。
+- **额外条件（23 组）**　列明缺少的权重、算子、硬件、遥测或外部系统。区分启动拒绝、执行中回退与触发后无收益，缺测项留空。
 
 ### 一次对照要留下什么
 
-1. **实验条件**　写明两份提交、实际软件包及本地修改、模型和 tokenizer 修订、精度、设备拓扑、并行轴、图模式、runner、到达轨迹及缓存冷热。标出唯一计划变化的因素。
-2. **执行证据**　分别预热两组，交错重复。先取无采集稳态窗口，再用同条件 trace 定位。保留实际算子、通信、调度和回退路径。若另一个分支随之改变，报告组合效应。
-3. **判断依据**　按同一批请求给出质量、失败与未完成数、延迟分布、吞吐、逐请求联合达标吞吐以及多轮波动。区分每请求成本与多装入请求后的容量收益。跨机时先核对钟差，重叠区间只计一次。
+1. **实验条件**　锁定两仓提交、实际软件包和补丁、模型与 tokenizer 修订、精度、设备拓扑、并行轴、图模式、runner、到达轨迹和缓存冷热。两组只改一个因素，分别预热，交错重复。`bench serve` 的[就绪检查和预热](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L843-L919)若开启都会使用首条输入，测冷前缀时设 `--ready-check-timeout-sec 0 --num-warmups 0`，另用不共享前缀的请求预热。
+2. **执行证据**　先取无采集稳态窗口，再用同条件 trace 按请求、尝试、步和 rank 核对调度、算子、通信与回退。未指定 `VLLM_USE_V2_MODEL_RUNNER` 时，普通文本基线默认走 V2，[`ngram` 或独立 `draft_model`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/mrv2_utils.py#L68-L132) 默认走 V1。若图模式或 runner 也变了，报告组合效应。跨机先核对钟差，重叠区间只计一次。
+3. **判断依据**　逐请求核对完成、质量和各项 SLO。拒绝、漏发、失败、未完成分列，重试最多计一次达标，成本全计。开环按计划请求数算联合达标率，闭环另按启动的会话追踪中断和未触发的后续轮次。达标吞吐用联合达标请求数除以观测秒数，写明截止与排空规则。另报延迟分布、输出量和轮间波动，分开比较固定工作量与扩容收益。
+
+**流式请求何时算成功？** `/v1/completions` 分记计划到达、客户端创建任务、请求函数起点、首次非空 `choices` 和首次可见文字。[`queue_times`](benchmarking-analysis.md#固定平台实验) 只覆盖创建任务前打点到请求函数起点。[0.32 客户端](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/lib/endpoint_request_func.py#L224-L289)在 HTTP 200 下先收到 `choices`、再收到 `error` 并正常结束时，仍会计成功。[0.36 客户端](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/benchmarks/lib/endpoint_request_func.py#L275-L319)收到此错误会计失败。两版都要另查结束原因与 `[DONE]`，可设 `return_token_ids=true` 核对实际交付的 ID。
+
+**引擎从何时计时？** 保留统计并启用 `--enable-per-request-metrics`，单提示、`n=1` 的流式请求设 `stream_options.include_usage=true`，读取[末次 usage 分片的 `metrics`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L458-L488)。`queue_time_ms` 从入队到首次调度，[`time_to_first_token_ms`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/base/serving.py#L60-L82) 从首次调度到首批输出。设备耗时另看 trace。0.32 客户端需另存原始事件，0.36 开 `--save-result --save-detailed` 后的[服务端明细](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/benchmarks/lib/endpoint_request_func.py#L114-L129)用秒，缺测不可填零。
+
+### 先在一张卡上校准前缀命中
+
+准备好 Qwen3-0.6B 权重，把下段保存为脚本，在装好固定版软件的单张 910B2 上串行运行。只测单个全注意力组的自动前缀缓存（APC），关闭投机和外部连接器。最后一次只换缓存盐。
+
+```python
+from vllm import LLM, SamplingParams, TokensPrompt
+
+if __name__ == "__main__":
+    llm = LLM(model="Qwen/Qwen3-0.6B", max_model_len=2048,
+              enable_prefix_caching=True, enforce_eager=True)
+    b = llm.llm_engine.vllm_config.cache_config.block_size
+    size = 4 * b
+    params = SamplingParams(temperature=0, max_tokens=1)
+    for n, salt in [(size, "a"), (size, "a"), (size + 1, "a"), (size + 1, "b")]:
+        prompt = TokensPrompt(prompt_token_ids=[42] * n, cache_salt=salt)
+        out = llm.generate([prompt], params, use_tqdm=False)[0]
+        print(b, n, out.num_cached_tokens, out.outputs[0].token_ids)
+```
+
+按源码推导，普通 Qwen3 开启 APC 或分块预填充时，Ascend [把块长设为 128](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/utils.py#L1453-L1473)。[单组匹配粒度](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/kv_cache_utils.py#L824-L846)也随之改变。[本地查找](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/kv_cache_manager.py#L289-L300)给 logits 留一个位置。全部前缀驻留时，长为 `n` 的输入至多命中 `(n - 1) // b * b` 个 token。若从空缓存开始且无驱逐，四次应为 **0、384、512、0**。末次[换盐](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/kv_cache_utils.py#L642-L657)后同输入仍须核对输出。迁移 [KV 专题](kv-cache-memory.md#固定平台实验)的整页对照时，页长从 16 变成 128，输入要从 64→65 换成 512→513，原来的两个输入都不够一页。
 
 ## 阅读与对照入口
 
@@ -91,16 +118,30 @@ The research inventory contains **1160 source-curated papers across 44 engineeri
 
 ### 跨专题的六个判断
 
-下列算例只解释判断方法，均为假设值。不同论文的峰值不相乘，也不据此推断企业采用了某篇论文。
+下表用假设值解释判断方法，带出处的对照保留原实验条件。不同论文的峰值不相乘，也不据此推断企业采用了某篇论文。
 
 | 现场现象 | 先看什么，再看什么 | 何时需要改变判断 |
 |---|---|---|
-| 前缀命中增加，首字却变慢 | [KV 修补和恢复](kv-cache-memory.md#同题对照) → [路由与前端](runtime-scheduling.md#同题对照) → [评测时钟](benchmarking-analysis.md#同题对照) | 命中省 40 ms，额外排队 25 ms、未被覆盖的读回 20 ms，则仍慢 5 ms。先查状态有效性，再比可用时间。若实发后的 TTFT 变短，检查客户端限流前的积压。 |
+| 前缀命中增加，首字却变慢 | [KV 修补和恢复](kv-cache-memory.md#同题对照) → [路由与前端](runtime-scheduling.md#同题对照) → [评测时钟](benchmarking-analysis.md#同题对照) | 命中省 40 ms，额外排队 25 ms、未被覆盖的读回 20 ms，则仍慢 5 ms。先查状态有效性，再比可用时间。若从请求函数起点算更快，从计划到达算却更慢，检查客户端积压。 |
 | 接受长度变高，服务吞吐下降 | [树与预算](decoding-acceleration.md#同题对照) → [专家交换](moe-sparse-execution.md#同题对照) → [有效输出](benchmarking-analysis.md#同题对照) | 同一请求平均每轮提交 3→4 token、轮时 12→18 ms，解码速率反而从 250 降到约 222 tok/s。这个比值不是服务吞吐。先按相同验证树比较图填充，再按相同验证行核对专家交换；最后在相同到达流与 SLO 下复核达标请求数。[单 H100 NVL 的 Qwen4 A/B](benchmarking-analysis.md#投机接受率何时无法预测速度)便出现同一并发下吞吐收益变号；负载的接口、思考模式、输出约束也变了，不能从中挑一个当作原因。 |
 | 显存省了一半，逐步时延不变 | [表示与计算](quantization-compression.md#同题对照) → [解包与融合](kernels-compilers.md#同题对照) → [每步活跃页](kv-cache-memory.md#同题对照) | 先固定 batch，记录实际读字节与转换时间。若只有扩大 batch 后吞吐才升，结论落在容量。若稀疏读的活跃页已封顶，继续压冷页通常不会等比降低 TPOT。 |
-| P/D 拆开后首字快，第二个 token 卡住 | [状态交接](distributed-serving.md#同题对照) → [阶段分配](runtime-scheduling.md#同题对照) → [联合达标](benchmarking-analysis.md#同题对照) | 记录首字发自哪端、D 端预留、最后所需页就绪和首次解码。若 100 个请求中首字和间隔各有 95 个达标，交集可能只有 90 个，不能直接报 95% 联合达标。 |
+| P/D 拆开后首字快，第二个 token 卡住 | [状态交接](distributed-serving.md#同题对照) → [阶段分配](runtime-scheduling.md#同题对照) → [联合达标](benchmarking-analysis.md#同题对照) | 若 P 先向用户出字，查末页就绪和 D 首步。若按固定版示例只转发 D 的流，首次交接已在客户端 TTFT 内，后续停顿另查 D 端等待、步时与分片。100 条请求首字和间隔各 95 条达标，交集可低至 90 条。 |
 | 工具调用变多，GPU 利用率下跌 | [程序依赖](runtime-scheduling.md#问题速查) → [等待时保留状态](kv-cache-memory.md#问题速查) → [工作流归因](benchmarking-analysis.md#问题速查) | 按会话分开外部阻塞、可提前执行和已就绪排队。两个并行工具各耗 3 秒和 5 秒，若无额外依赖，汇合等待为 5 秒。优化较短分支可能毫无收益。 |
 | 自动生成的算子跑分快，引擎没有收益 | [算子替换](kernels-compilers.md#同题对照) → [正确性门槛](benchmarking-analysis.md#同题对照) → [运行时形状](runtime-scheduling.md#问题速查) | 先核对实际 dispatch、隐藏形状、批不变性、回退和整步占比。单核占原时长 20%，即使快 4 倍，其余不变，整步最多约 1.18 倍。 |
+
+### 同一段前缀换了副本，还能省下什么？
+
+1. **先分开本地命中与外部恢复。** 按[单卡卸载实验](kv-cache-memory.md#固定平台实验)另配 [`OffloadingConnector`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/tests/e2e/pull_request/one_card/test_cpu_offloading.py#L153-L193)，每个 chunk 一页。两组各预热四页，确认写回后重放 512 token，本地最多命中三页。省略 `kv_transfer_params.max_load_tokens` 时若成功恢复末页，仍须算最后一个位置。置零仍可写回，预期补算 128 个位置。逐请求核对 H2D 字节、补算量和首字。
+2. **再查请求去了哪里。** [SWE 闭环](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/runner.py#L121-L157)把各组自己的输出 ID 带入续轮。先[冻结历史和到达时刻](runtime-scheduling.md#同题对照)隔离路由，再用闭环查输入分叉与续轮到达，解题质量另测。[客户端](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/client.py#L84-L103)发送的 `X-Correlation-ID` 不会触发 Ascend 示例代理的会话亲和。两个预填充实例（P）都开 APC。每个会话固定 `cache_salt` 和 [`X-Session-Id`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L1079-L1086)，分别关闭、开启 `--enable-prefill-affinity`，记录 P 是否改选。[代理重建请求头](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L848-L870)，不透传 `X-data-parallel-rank`，[解码端（D）另按负载选址](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L991-L1025)。
+3. **最后查 D 真正拿到了什么。** P 和 D 都开 `--enable-prompt-tokens-details`。[固定版代理](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L1179-L1219)可把 P 的 `cached_tokens` 写进 D 的响应，[P 缺数时填 0](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L172-L189)，事件拆包或合包也可能原样透传。[分离部署](distributed-serving.md#固定平台实验)分端记录本地命中、所需页、实传载荷与实际写入。按 rank 追到最后所需页可读、D 获调度和首次输出。单列失败和重算。
+
+**代理会转发错误吗？** 可在 CPU 上给示例代理回放三个独立的 SSE 分片。首个 `choices` 之后，若第二片只有 `error`，代理会[访问空的 `choices[0]`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L1199-L1208)，[记录异常并结束流](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L1255-L1271)。第三片 `[DONE]` 到不了客户端。此时两个版本都可能计成功。另测 ID 列表作 `prompt` 时的 [`recomputed` 重试](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L1220-L1242)，列表与文本相加会在重新选址前报错。
+
+**如何复算实际传输量？** 在 [RIDE PPD 仓库根目录](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/ride-ppd/README.md#L5-L16)运行 `python3.11 -B ride-ppd/reproduce.py --dest ./ppd-tables`。[ShareGPT 回放](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/results/2026-12-28-ride-ppd/README.md#L71-L77)用四张 910B2、Qwen2.5-14B-Instruct BF16、2P2D 和共享限速 1 Gbit/s 的单机 TCP。
+
+在输出的 `by_request.csv` 按 `session,turn` 配对[整段 PD 与只传缺失的 PD](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/results/2026-12-28-ride-ppd/README.md#L35-L47)（`stable1r000`、`cutshare000`）。452 对请求的 `D_hit`、`D_work` 和 `written_bytes` 逐条相同。按[每个位置 196608 字节](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/ride-ppd/ride_ppd/common.py#L10-L31)计算，整段多发了 D 已命中的 269824 个位置和每条请求由 D 自算的末位置。[载荷](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/ride-ppd/details.py#L12-L39)列 `bytes` 的总差为 `(269824 + 452) × 196608 = 53138423808` 字节。该对照[要求历史整块仍在](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/results/2026-12-28-ride-ppd/traffic.md#L58-L68)，未测驱逐后补发。
+
+**路由相同，后续输入还相同吗？** 同一归档的 [Static 与 Dynamic](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/results/2026-12-28-ride-ppd/tables/heldout_match.csv) 在 352 次续轮都选 D。按上述键配对 `results/2026-12-28-ride-ppd/raw/out/` 下 `stable1r001` 和 `stable1r002` 的 `requests.jsonl.gz`，比较[输入和输出 ID 摘要](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/ride-ppd/ride_ppd/client.py#L96-L103)。452 对中，`prompt` 和 `seed` 都相同的只有 153 对，其中 94 对 `answer` 不同。其余 299 对输入已分叉。温度 0.8 下固定生成长度仍需检查历史，不能把输出差异归给路由。回放使用[当时的开发版本](https://github.com/vLLM-HUST/pd-kv-transfer-opt/blob/68dc3957cbc341092abdc85c31b4284d6e7f8f2f/ride-ppd/SNAPSHOTS.md#L1-L11)。
 
 ### 同一问题，企业和上游分别改了哪一层
 
