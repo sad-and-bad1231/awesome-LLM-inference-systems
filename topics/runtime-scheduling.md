@@ -151,13 +151,13 @@ Engineering directions organize the research literature by primary mechanism; re
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Batching, Queues & SLOs](#batching-queues--slos-53) | 53 | 首字、最慢一步与整批截止期谁先违约？分开测入队顺序、每步预算和图回退。 |
-| [Routing & Load Balancing](#routing--load-balancing-22) | 22 | 热副本省下的重算能否抵消排队？同时核对当前请求和后继请求的等待。 |
+| [Batching, Queues & SLOs](#batching-queues--slos-55) | 55 | 首字、最慢一步与整批截止期谁先违约？分开测入队顺序、每步预算和图回退。 |
+| [Routing & Load Balancing](#routing--load-balancing-23) | 23 | 热副本省下的重算能否抵消排队？同时核对当前请求和后继请求的等待。 |
 | [P/D Allocation & Autoscaling](#pd-allocation--autoscaling-24) | 24 | 失衡持续多久才值得换角色？比较借用空档、改变分工和扩容就绪的时间。 |
 | [Preemption & Multi-Tenancy](#preemption--multi-tenancy-29) | 29 | 腾出一页显存或一段计算时间，会把恢复开销转给哪个租户？ |
 | [Power & Energy Efficiency](#power--energy-efficiency-13) | 13 | 功率峰值、整批电量与达标输出能耗是否同向？把限额窗口外的排空也计入。 |
-| [Agent & Workflow Serving](#agent--workflow-serving-42) | 42 | 一次调用提速后，工作流能否更早完成？跟踪工具等待、回返、任务成功率与入口排队。 |
-| **Total** | **183** | |
+| [Agent & Workflow Serving](#agent--workflow-serving-44) | 44 | 一次调用提速后，工作流能否更早完成？跟踪工具等待、回返、任务成功率与入口排队。 |
+| **Total** | **188** | |
 
 ## 同题对照
 
@@ -188,24 +188,26 @@ Engineering directions organize the research literature by primary mechanism; re
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Batching, Queues & SLOs** · [如何分配逐步余量避免断流？](#如何分配逐步余量避免断流)（5） · [如何把截止期或服务率化为队列优先级？](#如何把截止期或服务率化为队列优先级)（5） · [长度未知时怎样估计未来占用？](#长度未知时怎样估计未来占用)（5） · [怎样在优先短作业时保护老请求？](#怎样在优先短作业时保护老请求)（2） · [如何切分 prompt 和批预算减少相互阻塞？](#如何切分-prompt-和批预算减少相互阻塞)（7） · [在线与离线请求如何共享空档并守住各自时限？](#在线与离线请求如何共享空档并守住各自时限)（2） · [在层边界或批之间让出执行权能省多少等待？](#在层边界或批之间让出执行权能省多少等待)（3） · [分词、约束和主机处理何时进入关键路径？](#分词约束和主机处理何时进入关键路径)（4） · [音频与有状态生成怎样按就绪时间推进？](#音频与有状态生成怎样按就绪时间推进)（3） · [去噪或循环深度变化时如何重组批次？](#去噪或循环深度变化时如何重组批次)（4） · [怎样通过重排共享输入或公共祖先？](#怎样通过重排共享输入或公共祖先)（5） · [怎样按缓存占用与长度形成可执行批？](#怎样按缓存占用与长度形成可执行批)（4） · [离线、多阶段和迭代任务如何协调资源？](#离线多阶段和迭代任务如何协调资源)（4）
-- **Routing & Load Balancing** · [怎样纠正在途工作与容量失衡？](#怎样纠正在途工作与容量失衡)（5） · [如何同时计入缓存位置、就绪和队列？](#如何同时计入缓存位置就绪和队列)（6） · [怎样用请求状态预测副本执行成本？](#怎样用请求状态预测副本执行成本)（3） · [多模型与级联如何权衡质量和拥塞？](#多模型与级联如何权衡质量和拥塞)（5） · [跨节点与地域如何使用不完整的全局信息？](#跨节点与地域如何使用不完整的全局信息)（3）
+- **Batching, Queues & SLOs** · [如何分配逐步余量避免断流？](#如何分配逐步余量避免断流)（5） · [如何把截止期或服务率化为队列优先级？](#如何把截止期或服务率化为队列优先级)（5） · [长度未知时怎样估计未来占用？](#长度未知时怎样估计未来占用)（5） · [怎样在优先短作业时保护老请求？](#怎样在优先短作业时保护老请求)（2） · [如何切分 prompt 和批预算减少相互阻塞？](#如何切分-prompt-和批预算减少相互阻塞)（8） · [在线与离线请求如何共享空档并守住各自时限？](#在线与离线请求如何共享空档并守住各自时限)（2） · [在层边界或批之间让出执行权能省多少等待？](#在层边界或批之间让出执行权能省多少等待)（3） · [分词、约束和主机处理何时进入关键路径？](#分词约束和主机处理何时进入关键路径)（4） · [音频与有状态生成怎样按就绪时间推进？](#音频与有状态生成怎样按就绪时间推进)（3） · [去噪或循环深度变化时如何重组批次？](#去噪或循环深度变化时如何重组批次)（4） · [怎样通过重排共享输入或公共祖先？](#怎样通过重排共享输入或公共祖先)（5） · [怎样按缓存占用与长度形成可执行批？](#怎样按缓存占用与长度形成可执行批)（4） · [离线、多阶段和迭代任务如何协调资源？](#离线多阶段和迭代任务如何协调资源)（5）
+- **Routing & Load Balancing** · [怎样纠正在途工作与容量失衡？](#怎样纠正在途工作与容量失衡)（6） · [如何同时计入缓存位置、就绪和队列？](#如何同时计入缓存位置就绪和队列)（6） · [怎样用请求状态预测副本执行成本？](#怎样用请求状态预测副本执行成本)（3） · [多模型与级联如何权衡质量和拥塞？](#多模型与级联如何权衡质量和拥塞)（5） · [跨节点与地域如何使用不完整的全局信息？](#跨节点与地域如何使用不完整的全局信息)（3）
 - **P/D Allocation & Autoscaling** · [何时允许两个阶段临时共用容量？](#何时允许两个阶段临时共用容量)（4） · [怎样分配设备内部执行资源？](#怎样分配设备内部执行资源)（4） · [请求形状与硬件差异怎样影响阶段放置？](#请求形状与硬件差异怎样影响阶段放置)（4） · [怎样跟随流量扩缩并回收闲置资源？](#怎样跟随流量扩缩并回收闲置资源)（4） · [怎样用画像或搜索确定部署组合？](#怎样用画像或搜索确定部署组合)（4） · [成本、隔离和功耗约束怎样进入容量决策？](#成本隔离和功耗约束怎样进入容量决策)（4）
 - **Preemption & Multi-Tenancy** · [资源紧张时暂停谁、保留什么、如何恢复？](#资源紧张时暂停谁保留什么如何恢复)（4） · [适配器冷加载与跨租户合批如何兼顾？](#适配器冷加载与跨租户合批如何兼顾)（4） · [多模型怎样共享常驻参数和显存？](#多模型怎样共享常驻参数和显存)（6） · [允许替换、降精度或共享组件时如何守住质量？](#允许替换降精度或共享组件时如何守住质量)（4） · [后台工作在哪个边界让出设备才能保住前台时限？](#后台工作在哪个边界让出设备才能保住前台时限)（5） · [推理每步还能容纳多少训练工作？](#推理每步还能容纳多少训练工作)（3） · [怎样分配异构算力和带宽避免干扰？](#怎样分配异构算力和带宽避免干扰)（3）
 - **Power & Energy Efficiency** · [怎样分别控制峰值功率和单位有效输出能耗？](#怎样分别控制峰值功率和单位有效输出能耗)（4） · [怎样在保障输出节奏的同时减少整批能耗？](#怎样在保障输出节奏的同时减少整批能耗)（5） · [移动端如何在热限制下维持时延和质量？](#移动端如何在热限制下维持时延和质量)（4）
-- **Agent & Workflow Serving** · [引擎需要应用暴露哪些因果依赖？](#引擎需要应用暴露哪些因果依赖)（4） · [怎样对整个程序调度、预测后继并保障公平？](#怎样对整个程序调度预测后继并保障公平)（6） · [如何在等待期间提前做下游工作？](#如何在等待期间提前做下游工作)（5） · [工具回返如何影响任务放置与执行顺序？](#工具回返如何影响任务放置与执行顺序)（6） · [突发结束后为什么仍会反复重算？](#突发结束后为什么仍会反复重算)（3） · [如何限制活跃会话避免缓存拥塞扩散？](#如何限制活跃会话避免缓存拥塞扩散)（6） · [检索、重排与生成怎样共享资源并守住答案质量？](#检索重排与生成怎样共享资源并守住答案质量)（6） · [工作流与模型池如何一起适应负载变化？](#工作流与模型池如何一起适应负载变化)（2） · [端侧动作、语音和持续变化输入如何改变调度？](#端侧动作语音和持续变化输入如何改变调度)（4）
+- **Agent & Workflow Serving** · [引擎需要应用暴露哪些因果依赖？](#引擎需要应用暴露哪些因果依赖)（4） · [怎样对整个程序调度、预测后继并保障公平？](#怎样对整个程序调度预测后继并保障公平)（7） · [如何在等待期间提前做下游工作？](#如何在等待期间提前做下游工作)（5） · [工具回返如何影响任务放置与执行顺序？](#工具回返如何影响任务放置与执行顺序)（6） · [突发结束后为什么仍会反复重算？](#突发结束后为什么仍会反复重算)（4） · [如何限制活跃会话避免缓存拥塞扩散？](#如何限制活跃会话避免缓存拥塞扩散)（6） · [检索、重排与生成怎样共享资源并守住答案质量？](#检索重排与生成怎样共享资源并守住答案质量)（6） · [工作流与模型池如何一起适应负载变化？](#工作流与模型池如何一起适应负载变化)（2） · [端侧动作、语音和持续变化输入如何改变调度？](#端侧动作语音和持续变化输入如何改变调度)（4）
 
 <a name="papers-166"></a>
 
 <a name="papers-177"></a>
 
-## Papers (183)
+## Papers (188)
 
 <a name="batching-queues--slos-46"></a>
 
 <a name="batching-queues--slos-49"></a>
 
-### Batching, Queues & SLOs (53)
+<a name="batching-queues--slos-53"></a>
+
+### Batching, Queues & SLOs (55)
 
 **Inside one engine.** Start with Orca for iteration boundaries, Sarathi-Serve for prefill/decode interference, and JITServe or TIE for unknown request size. Separate queue waiting, actual batch execution and output streaming; a better average step does not prove better tail latency.
 
@@ -266,13 +268,14 @@ Change what shares the execution step, which stages overlap, or how host/device 
 
 ##### 如何切分 prompt 和批预算减少相互阻塞？
 
-**同题辨析** · P-PAS 看当前队列，DLFP 看上一轮间隔，SLOWeave 预测下一步能否赶上期限。固定到达与执行模式，分别报告 TTFT、ITL 和命中图档。SplitFuse 针对长输入，PrefillOnly 假设只需单 token 判别。若空位用于验证候选，另看[投机预算](decoding-acceleration.md#怎样按负载选择开关和验证槽数)。
+**同题辨析** · P-PAS 看当前队列，DLFP 看上一轮间隔，SLOWeave 预测下一步能否赶上期限。Caesura 还问，暂缓 prefill 等解码释放 KV，是否反而能让更多请求按时启动。固定到达与执行模式，分别报告 TTFT、ITL 和命中图档。SplitFuse 针对长输入，PrefillOnly 假设只需单 token 判别。若空位用于验证候选，另看[投机预算](decoding-acceleration.md#怎样按负载选择开关和验证槽数)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Decode-Latency Feedback Prefill: A Model-Free Controller and Its Generalization Limits](https://arxiv.org/abs/2609.38386v1) | arXiv 2026 (preprint) | **[problem]** 长预填充与解码同批时会拉长 token 间隔，孤立预填充却不需要限速。<br>**[gap]** 静态限额不随执行速度变化，调度器调用间隔在异步执行下也可能偏离设备完成时间。<br>**[approach]** DLFP 仅在有解码竞争的轮次启用保护，按观测周期相对目标间隔的偏差成比例调整下一轮块长。<br>**[evidence]** [表 1、§5](https://arxiv.org/pdf/2609.38386v1#page=3) 单 A100、BF16 Qwen3-0.6B、关闭前缀缓存，三组各 100 个不共享输入的 Agent 请求（16,384 入、256 出，1 req/s），相对未加反馈的 vLLM 0.17.1，P99 ITL 平均降低 27.7%，P99 TTFT 平均增加 34.8%。<br>**[takeaway]** 同页 §6 中，双卡 TP2 的达标数由 110/300 降到 101/300，Qwen3-8B 在 0.10 req/s 下 P99 ITL 从 19 增至 281 ms。调度调用间隔不能替代设备完成时间。 |
 | 2026 | [P-PAS: Prefill-Pressure Adaptive Scheduling for Long-Context LLM Serving](https://arxiv.org/abs/2608.15171v2) | arXiv 2026 (preprint) | **[problem]** 长输入、短输出的突发流量下，低负载偏好的大步预算会在并发升高时拖慢解码。<br>**[gap]** 单一固定上限无法兼顾孤立预填充和多个 prompt 同时挤占解码的时段。<br>**[approach]** [作者调度器](https://github.com/TimoSaemann/ppas-vllm/blob/3f0fd3eb348b818224d5bc75351e2e6fb66a044c/scheduler/scheduler_ppas.py#L501-L577)在分配前统计运行及等待的预填充，至少两个且有解码时降档；P-PAS+ 还检查单条大预填充与至少两条解码重叠。<br>**[evidence]** [v2 表 1](https://arxiv.org/pdf/2608.15171v2#page=5) 测的是基础 P-PAS。RTX 5090、Qwen2.5-3B、25k 输入与 32 输出，跨突发速率按比值取几何均值，相对固定 16k，平均延迟改善 11.3%，平均 TTFT 却退化 18.5%。<br>**[takeaway]** 记录降档时的队列和实际新算行数。合成独立输入上的压力规则没有给出回返会话能命中多少前缀。 |
 | 2026 | [Deadline-Aware Adaptive Prefill Chunking for Efficient Large Language Model Serving](https://arxiv.org/abs/2609.07883v1) | arXiv 2026 (preprint) | **[problem]** 长 prompt 与逐 token 解码混跑时，大块会拖慢下一步，小块反复承担启动开销。<br>**[gap]** 固定块长无法区分同一批里最近的解码期限还有多少余量。<br>**[approach]** SLOWeave 先计入活跃解码，再按解码数和候选块长查询单调化的 P99 步时表，用二分搜索，选能赶上最早期限的最大预填充块。<br>**[evidence]** [§5 表 2](https://arxiv.org/pdf/2609.07883v1#page=6) 的设备实测与表 3 的模拟分列。8×A100 节点、8B 模型，混合 70% 聊天和 30% 长输入时，相对固定 1024，TTFT 与 TPOT 同时达标的吞吐从 52.7 升至 67.1 req/s，P99 TPOT 从 24.1 增至 24.8 ms。<br>**[takeaway]** 在图档切换处单独校验耗时预测，保留每步实际行数和补位量，才能判断增益是否依赖执行路径。 |
+| 2026 | [Caesura: SLO-Aware Prefill Scheduling with Release-Aware Rollout for Bursty Traffic](https://arxiv.org/abs/2612.30744v1) | arXiv 2026 (preprint) ([code](https://github.com/Shawnpider/caesura-serving/tree/c2d4a330c82de62962eb27cdce5518aeb38c6472)) | **[problem]** 突发长提示同时争用步预算与 KV，当前能塞下的小块可能让后面更多请求错过首字时限。<br>**[gap]** SGLang LPM 按前缀匹配排序，仍可能堵在队首，也不估计等待几步能释放多少页。<br>**[approach]** 先按期限和剩余工作规划可跳过队首的 prefill，再预测解码结束释放的容量。若等候可让更多请求达标，先只跑一步 decode 后重算。<br>**[evidence]** §5、表 2，2×B300、400B 级 MoE、Mooncake 测量窗口 1,620 请求，TTFT ≤3 s 占比从 LPM 的 49.0% 升至 88.5%。表 8 同进程配对，仅加释放预测由 79.9% 升至 88.5%。<br>**[takeaway]** 表 2 单独跑的 planner 为 82.2%，不能代替配对基线。活跃解码少或长度难预测时，等候可能只延迟首字。 [全文](https://arxiv.org/pdf/2612.30744v1) |
 | 2021 | [TurboTransformers: An Efficient GPU Serving System for Transformer Models](https://doi.org/10.1145/3437801.3441578) | PPoPP 2021 | **[problem]** 变长 Transformer 推理容易因填充、非 GEMM 小算子和临时内存压力降低 GPU 利用率。<br>**[gap]** 按固定形状合批会浪费 padding，通用运行时也很难复用不同形状的临时空间。<br>**[approach]** 结合序列长度感知 batch、分配器与融合 reduction kernel，按长度组织工作。<br>**[evidence]** 图 7–8 在 RTX 2060 的 BERT 合批分析中举例，长度 17、18、52、63、77 的五条输入逐条执行共 20.62 ms，按长度分三批为 15.24 ms。<br>**[takeaway]** 这是五条输入的批计划示例。图 5 的 V100 融合算子另测，两者均未计入持续 decode 的跨步干扰。 [全文](https://arxiv.org/pdf/2010.05680v4) |
 | 2024 | [DeepSpeed-FastGen: High-throughput Text Generation for LLMs via MII and DeepSpeed-Inference](https://arxiv.org/abs/2401.08671) | arXiv 2024 (preprint) | **[problem]** 大 prompt 与逐 token 生成混合会让相邻 GPU 步耗时差异大。<br>**[gap]** 完整 prefill 与 decode 不经整形就合批会阻塞原本在流式输出的用户。<br>**[approach]** Dynamic SplitFuse 将 prompt 工作切片，和生成 token 组合成相近总 token 量的步。<br>**[evidence]** §4.3 图 6，Llama-2-70B、4×A100 80 GB，合成输入和输出长度均值为 2,600 和 60。随客户端数扫负载，峰值 effective throughput 最高为 vLLM 的 2.3×。<br>**[takeaway]** 其 effective throughput 只数同时满足首 token 时限（prompt 长度/512 秒）和流式速率门槛（EMA 2、4 或 6 tokens/s）的请求，不能用最大 tokens/s 复算。 [全文](https://arxiv.org/pdf/2401.08671v1) |
 | 2025 | [PrefillOnly: An Inference Engine for Prefill-only Workloads in Large Language Model Applications](https://doi.org/10.1145/3731569.3764834) | SOSP 2025 | **[problem]** 推荐、打分等任务有时约定只生成一个判别 token；普通引擎却为可能发生的后续 decode 保留所有层的 KV。<br>**[gap]** 标准 chunked prefill 必须保存 KV 供后续步复用，即使这个请求随后并不持续生成。<br>**[approach]** 一次请求恰好输出一个 token，后续层不再用早先层的 suffix KV，因而能逐层释放；输出长度固定，也使剩余完成时间可估，用于分配和调度。<br>**[evidence]** §7 表 3、图 6–7，双 L4/Llama-3.1-8B、双 A100/蒸馏 Qwen-32B 和双 H100/Llama-3.3-70B，泊松到达的推荐与信用核验模拟。高 QPS 下平均和 P99 延迟领先，低 QPS 时可慢于用两卡服务单请求的 vLLM TP/PP。<br>**[takeaway]** 是 prefill-only 应用特化，不能直接代替一般在线长输出 serving。 [全文](https://arxiv.org/pdf/2505.07203v1) |
@@ -358,7 +361,7 @@ Regroup work by cache reuse, pipeline compatibility or offline job goals. Compar
 
 ##### 离线、多阶段和迭代任务如何协调资源？
 
-**同题辨析** · AIRS 管理评分和重试，Batched in Back 借在线空档，Orthrus 交错检索与生成，FastTTS 交错生成与验证。分开报整批完成时间和完成一次有效求解的成本。
+**同题辨析** · AIRS 管理评分和重试，Batched in Back 借在线空档，Orthrus 交错检索与生成，FastTTS 交错生成与验证。Weir 在繁忙时收窄搜索。固定到达率、改变题目难度，同时报告整批耗时、按时答对的比例和每次有效求解的成本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -366,12 +369,13 @@ Regroup work by cache reuse, pipeline compatibility or offline job goals. Compar
 | 2026 | [Batched in Back: Characterizing and Optimizing Offline LLM Inference in Production with ACDC](https://doi.org/10.1145/3830418.3843877) | SOSP 2026 | **[problem]** 生产离线推理既有大批重复内容也可借在线服务的空余 prefill 容量，但要防止在线被搅乱。<br>**[gap]** 照搬在线单请求调度和 KV 策略浪费先验批信息，单靠调大 batch 也无法处理吞吐和成本。<br>**[approach]** 按任务选择并行度、前缀缓存生命周期和动态投机策略，再用 PD 分离引擎的在线 prefill 空档处理离线工作。<br>**[evidence]** 图 24，在线与离线各四实例，每实例 8×H20 跑 Qwen3-32B。三组离线任务中，端到端吞吐相对 BatchLLM+C（也插入在线空档）最高增加 35.7%，相对 HyGen 最高为 5.6×。<br>**[takeaway]** 长入短出任务获益最大。三个月生产数据中最高 3.9× 指每 GPU 每秒输出 token，比较混部策略时仍要单报在线干扰。 [全文](https://giorgioercixu.github.io/static/papers/sosp26-acdc.pdf) |
 | 2026 | [Efficient Iterative Retrieval with Heterogeneous Batching](https://aclanthology.org/2026.emnlp-main.28/) | EMNLP 2026 Main ([code](https://github.com/illinoisdata/Orthrus)) | **[problem]** 迭代 RAG 中 embedding 与生成负载反复切换，使静态 GPU 分区在任一阶段闲置。<br>**[gap]** 仅共置但仍各自合批也不能充分填满一次迭代。<br>**[approach]** Orthrus 同卡共置、异构批处理，并用考虑交替阶段的 IBS 调整接入。<br>**[evidence]** §5 表 4，Mistral-7B、4×A100-40GB，Iter-RetGen 在 2WikiMultihopQA 上计全部检索轮次。单查询 P99 从 Dedicated 的 1,342.0 s 降至 593.4 s，Disagg-PD 为 617.0 s，同卡同质批为 700.6 s。<br>**[takeaway]** 以相同卡数比较，换成分离基线后差距明显收窄。合成混合负载的 1.28–4.52× 是吞吐对照，不能代替迭代问答的尾延迟。 [全文](https://aclanthology.org/2026.emnlp-main.28.pdf) |
 | 2026 | [FastTTS: Accelerating Test-Time Scaling for Edge LLM Reasoning](https://doi.org/10.1145/3779212.3790161) | ASPLOS 2026 | **[problem]** 端侧 test-time scaling 用 generator 和 verifier 搜多条思维链，KV 与模型/验证权重争空间。<br>**[gap]** 贪心并行或反复淘汰会让长链重算，并浪费大批次尚未验证的分支。<br>**[approach]** 通过 speculative beam extension 隐藏不规则验证等待，按动态前缀排 beam，并给 generator 和 verifier 不对称分配 KV 空间。<br>**[evidence]** 作者稿 §6.2 图 12，RTX 4090 上一次解一道 AIME/AMC 题，8–512 条 beam；相对 vLLM 0.9.2 双实例，Precise Goodput（平均每 beam 的 token 数除以平均完成时间）为 1.2–5.4×，平均 2.2×。最高点对应 AIME、512 beams、Qwen2.5-Math-7B 生成和 1.5B 验证。<br>**[takeaway]** 固定搜索预算并另报正确率，更多 beam tokens/s 不等于更多正确答案/s。 [全文](https://arxiv.org/pdf/2509.00195v2) |
+| 2026 | [Weir: Elastic Serving of Test-Time Search under Quality-Aware SLOs](https://arxiv.org/abs/2612.28028v1) | arXiv 2026 (preprint) | **[problem]** 每个请求并行搜索多条解，忙时继续展开低收益分支，会挤掉其他请求按时答对的机会。<br>**[gap]** 固定宽度无法适应难度变化，按到达率换档也看不到同一 QPS 下搜索量的变化。<br>**[approach]** 保留搜索程序的排序和聚合，跨请求按候选名次的倒数或校准收益排序，用在途容量决定每步保留哪些候选。<br>**[evidence]** §6.1 图 9a，2×H100 分跑 Llemma-7B 与 34B RM，REBASE、2 req/s、每 60 s 切换 MATH 难度。28 s 内答对的比例比另一条流选定的固定预算高 3.2 个百分点（95% CI 1.6–4.9）。<br>**[takeaway]** 5–10 s 窗口调档与它的差异未显著。阈值未考虑剩余时限，随时可交卷的 MCTS 收益较小。 [全文](https://arxiv.org/pdf/2612.28028v1) |
 
 <a name="routing--load-balancing-20"></a>
 
 <a name="routing--load-balancing-21"></a>
 
-### Routing & Load Balancing (22)
+### Routing & Load Balancing (23)
 
 **Across replicas.** Preble and LMetric compare cache locality with load; BalanceRoute examines sticky KV and DP decode barriers; ELDR tests expert locality in MoE. Distinguish selecting a replica for a new request from rescheduling a running one or choosing a different model.
 
@@ -385,7 +389,7 @@ Place new requests using load, cache or expert locality, or move active work wit
 
 ##### 怎样纠正在途工作与容量失衡？
 
-**同题辨析** · Cap-and-Track 控制派发，STAR 在 decode 中修正，PackServe 主动集中负载。分别回放流量突增与回落，检查是否出现积压后再过度迁移。
+**同题辨析** · Cap-and-Track 控制派发，EvoDP 在绑定 decode rank 前扣除在途占用，STAR 在解码中修正，PackServe 主动集中负载。分别回放流量突增与回落，检查是否出现积压后再过度迁移。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -394,6 +398,7 @@ Place new requests using load, cache or expert locality, or move active work wit
 | 2026 | [STAR: Decode-Phase Rescheduling for LLM Inference](https://doi.org/10.1145/3806645.3807813) | HPDC 2026 | **[problem]** PD 切换后请求的真实生成长度才逐步显露，最初 decode 放置可变成热斑。<br>**[gap]** 仅在接入时按已知长度分配，不能修正后续同一路塞满的负载。<br>**[approach]** 利用模型早期 decode 状态预测剩余输出，再做多阶段重调度及选择是否迁移在途 KV。<br>**[evidence]** 图 10c 的小集群为 4×RTX 4090D（1P3D，W8A8），测试含 DeepSeek-R1-Distill-Qwen-7B。固定 ShareGPT 0.17 req/s，vLLM→只迁移→迁移加剩余长度预测的 P99 TPOT 为 96.3→28.3→24.3 ms；oracle 与大规模模拟不是这一组实验。<br>**[takeaway]** 重调度前提是下游有余量且能移动 KV；不是成本为零的普通接入分流。 [全文](https://arxiv.org/pdf/2510.13668v2) |
 | 2026 | [The Price of Anarchy in Disaggregated Inference](https://arxiv.org/abs/2606.17081) | arXiv 2026 (preprint) | **[problem]** PD 多 worker 各自按局部目标调度时，局部决策会让负载不均和长尾延迟在高压下放大。<br>**[gap]** 只把负载导到瞬时最空 worker 未计后续送 KV 与持续占用，不等于全局公平。<br>**[approach]** 将失衡纳入 price of anarchy 模型，再用闭环控制协调入口与执行节点。<br>**[evidence]** §8 表 8，三节点 B200、Llama-3.1-70B FP8（TP4、1P5D），突发饱和段三轮均值，Dynamo 静态→自适应的动态 PoA 从 66.42 到 21.53，吞吐也从 50.9 降至 44.3 req/s。<br>**[takeaway]** 低负载与恢复段的 PoA 几乎不变。静态组 P99 TTFT 三次分别为 2.6、13.8、8.2 s，不能把该比值的改善当成稳定的尾延迟倍率。 [全文](https://arxiv.org/pdf/2606.17081v1) |
 | 2026 | [PackServe: SLO-Aware Request Scheduling for Agentic LLM Serving at Scale](https://arxiv.org/abs/2609.33224) | arXiv 2026 (preprint) | **[problem]** 低并发 Agent 请求均摊到所有副本时，每个 decode 批都很小，很多 GPU 只有零星工作。<br>**[gap]** 单独最大化 prefix 命中和避免任何热副本，都可能激活太多 GPU。<br>**[approach]** 预测可达标工作，主动压到较少副本，并在召回时计 cache affinity 和接入余量。<br>**[evidence]** §8.2 图 6e，64×H20、16 个 TP4 的 MiniMax-M2.5 实例回放生产衍生会话。30/50 ms TPOT 目标下，LMetric、llm-d+、PackServe 的活跃 GPU 小时分别约为 49/49、52/52、43/39（图中取整）。<br>**[takeaway]** 摘要与正文对基线的百分比归属不同，按图中同档绝对量比较。活跃时长按有请求的实例计，另报生产窗的实例数变化，不能推算断电节能。 [全文](https://arxiv.org/pdf/2609.33224v1) |
+| 2026 | [EvoDP: Capacity- and Prefix-Aware Decode Rank Scheduling for Disaggregated LLM Serving](https://arxiv.org/abs/2612.26085v1) | arXiv 2026 (preprint) | **[problem]** 多轮请求绑定 decode rank 后，热前缀所在 rank 可能已无空间预分配 KV，其他 rank 却空闲。<br>**[gap]** 按 token 数均衡会重复搬运共享前缀，只看命中又会漏计快照之后已派发的请求。<br>**[approach]** 在绑定前按冷启动占用检查容量，从快照扣掉未确认派发量。每个键优先考虑至多两个 rank，等太久再外溢或为队首留位。<br>**[evidence]** §6.1 表 1，GLM-5.3、24 张预填和 16 张解码 H200，用占位块占去约 86% 的 KV 空间，1,675 条请求回放两次。对同栈 SGLang Token，4 s TTFT 达标率 84.3%→92.0%。<br>**[takeaway]** 压力经人工校准。图 11 的 18 对竞争请求中，保护队首让其 30 s 达标数从 0 升至 18，同一目标上后继请求的 4 s 达标数却从 18 降至 0。 [全文](https://arxiv.org/pdf/2612.26085v1) |
 
 ##### 如何同时计入缓存位置、就绪和队列？
 
@@ -684,7 +689,7 @@ Coordinate shared clock, memory and thermal domains. Compare time and quality on
 
 <a name="agent--workflow-serving-39"></a>
 
-### Agent & Workflow Serving (42)
+### Agent & Workflow Serving (44)
 
 **With a workflow above the request.** Parrot and Pie expose dependencies and controls; Agentix schedules across an agent's lifetime; Stream2LLM and FlashAgents move prefill earlier when upstream inputs arrive while work is in flight. Distinguish whole-workflow latency, per-call TTFT, task quality and trace-simulated capacity.
 
@@ -709,7 +714,7 @@ Coordinate shared clock, memory and thermal domains. Compare time and quality on
 
 ##### 怎样对整个程序调度、预测后继并保障公平？
 
-**同题辨析** · [ThunderAgent](https://proceedings.mlr.press/v306/kang26j.html) 追踪程序与工具寿命，Agentix 按已获服务排队，Justitia 衡量显存占用时间。DyOrc 和 SPEX 还会为后继预做工作。检验公平性时要包括被放弃分支的卡时，并在程序结束后核对状态是否真的释放。
+**同题辨析** · [ThunderAgent](https://proceedings.mlr.press/v306/kang26j.html) 追踪程序与工具寿命，Agentix 按已获服务排队，Justitia 衡量显存占用时间。DyOrc 和 SPEX 还会为后继预做工作。CONDUCTOR 分配整项作业的时间，决定每次调用能否等便宜的批 API。检验公平性时要包括被放弃分支的卡时，并在程序结束后核对状态是否真的释放。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -719,6 +724,7 @@ Coordinate shared clock, memory and thermal domains. Compare time and quality on
 | 2026 | [Breaking the Reward Barrier: Accelerating Tree-of-Thought Reasoning via Speculative Exploration](https://www.usenix.org/conference/osdi26/presentation/zhong) | OSDI 2026 | **[problem]** Tree-of-Thought 搜索必须等 reward 才能决定扩展哪些节点。<br>**[gap]** 优化 token 生成并不能消除搜索决策的串行 barrier。<br>**[approach]** SPEX 提前生成可能被选中的后继 thought，按查询分预算并提早停止低回报探索。<br>**[evidence]** §6.2 Fig. 10，Llemma-7B 与 DeepSeek 蒸馏 8B 用 A6000，Llemma-34B 与 Qwen3-30B-A3B 用 A100。按每分钟完成的问题计吞吐，相对原搜索的平均倍率 DFS 1.8–3×、BFS 1.2–1.9×；REBASE-16 的 query batch 8 在投机前就可能发出 128 个分支请求。<br>**[takeaway]** 推测的是待奖励裁决的 thought 分支，不是 target 的下一个 token；额外分支可使单 token 延时稍增，batch 已饱和时额外可并行性也不再值钱。 [全文](https://www.usenix.org/system/files/osdi26-zhong.pdf) |
 | 2026 | [Murakkab: Resource-Efficient Agentic Workflow Orchestration in Cloud Platforms](https://www.usenix.org/conference/osdi26/presentation/chaudhry) | OSDI 2026 | **[problem]** 云上多模态 agent 的可选模型、采样频率和资源配置共同影响质量与延迟。<br>**[gap]** 给每个组件单独调优可能让串行关键路径或昂贵设备成为新瓶颈。<br>**[approach]** Murakkab 用显式工作流接口联合选择其实现和资源配置，按任务目标交付。<br>**[evidence]** OSDI §4.3 Table 2 在同一条 24 小时视频问答＋代码生成 trace（70% 重质量、30% 重延时）比较固定 LangGraph→Murakkab 联合优化和复用，所需 A100 数 2568→912，能耗 82.1→22.1 MWh，成本 211.7→47.2 千美元。<br>**[takeaway]** LangGraph 加 autoscaling 已把成本降至 112.3 千美元。固定为 Murakkab 的优化策略后，单独增加跨工作流复用才是 1164→912 张卡、57.2→47.2 千美元。 [全文](https://www.usenix.org/system/files/osdi26-chaudhry.pdf) |
 | 2026 | [Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering](https://arxiv.org/abs/2510.17015) | [NeurIPS 2026 Poster](https://neurips.cc/virtual/2026/poster/155554) | **[problem]** 多分支 agent 长期占有 KV，可能与消耗同样计算但短驻留的 agent 不公平。<br>**[gap]** token 或算力成本无法表达 KV 的空间与驻留时间，单纯 favor 短任务会饿死长尾。<br>**[approach]** Justitia 以显存×时间度量服务，预测剩余成本并在有最坏延迟约束的公平队列中选择性倾斜。<br>**[evidence]** §4 图 7–8，300 个 agent 按 Mooncake 到达，分别以 A100 上的 LLaMA-7B、4×V100 上的 13B 和 H800 上的 Qwen2.5-32B 测试。对 VTC 平均 JCT 缩短 57.5%，92% 的 agent 无延迟损失，最差一个延缓 26.0%。<br>**[takeaway]** 实验的比较对象是 VTC，而附录 B 的延迟界相对理想的 fair sharing 并依赖其服务模型；不能把平均收益写成具体任务的无条件 deadline 保证。 [全文](https://arxiv.org/pdf/2510.17015v3) |
+| 2026 | [Now or Later: Scheduling Agent Inference Across Real-Time and Batch to Meet SLOs at Lower Cost](https://arxiv.org/abs/2612.27277v1) | arXiv 2026 (preprint) | **[problem]** 一次 agent 作业有多次依赖调用。早期调用选便宜的批 API，可能耗尽后续步骤的时间。<br>**[gap]** 整项作业固定一种模式，既无法利用局部余量，也不能在批结果迟到时补救。<br>**[approach]** CONDUCTOR 按预计剩余步数重分截止期，逐调用选实时或批处理。提交后若将超时，另发一次实时调用并计两份费用。<br>**[evidence]** §5 表 1，Sonnet 级 10K 上下文模型、32×2,000 作业离散事件仿真。已知步数、按批周转 p50 决策，补救与全实时均 100% 达标，相对成本分别为 0.791 和 1。关掉补救后达标率为 79.1%，成本为 0.695。<br>**[takeaway]** 图 2b 另固定截止期，步数估计误差 σ=0.25 时达标率降至 93.7%。未模拟服务端限流和独立工具长尾。 [全文](https://arxiv.org/pdf/2612.27277v1) |
 
 #### W2 Tool return, downstream readiness and session pressure
 
@@ -751,13 +757,14 @@ Predict or react to external readiness, active-state growth and stale KV. Accoun
 
 ##### 突发结束后为什么仍会反复重算？
 
-**同题辨析** · Prefix-Cache Thrashing 区分长期稳定边界和有限时窗内的首次失效。BASIN 检验负载回落后能否自行恢复，RampMeter 测限制新会话能否避免进入坏状态。配对相同到达序列，依次撤去突发、暂停新会话、恢复准入，同时报入口等待和旧会话进度。
+**同题辨析** · Prefix-Cache Thrashing 区分长期稳定边界和有限时窗内的首次失效。BASIN 检验负载回落后能否自行恢复，RampMeter 测限制新会话能否避免进入坏状态。SALT 追问，恢复后门外还积压多少会话？用相同到达序列比较即时拒收和入口排队，拒收计失败，分别报新会话首字达标率与旧会话进度。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Understanding and Preventing KV Capacity Driven Metastability in Agentic LLM Serving](https://arxiv.org/abs/2612.38927v1) | arXiv 2026 (preprint) | **[problem]** 工具回返会话积累的 KV 超过容量后，短时突发结束了，前缀重算和排队却可能持续。<br>**[gap]** 只看当下运行批量会漏掉尚未结束、暂时没有模型调用的会话。<br>**[approach]** RampMeter 在引擎外估计开放会话对 GPU 和主机缓存的需求，只延后新会话的首个请求，已接入会话可继续发起调用。<br>**[evidence]** [图 18 与实机设置](https://arxiv.org/pdf/2612.38927v1#page=16) 在 H200、vLLM 0.31、Qwen3-30B-A3B、60 GiB GPU 与 211.5 GB 主机缓存下施加 20 分钟突发，无准入时 TTFT 达标率跌至零后未恢复，开启后从约 65% 回到约 90%。<br>**[takeaway]** 达标线是空载 TTFT 的 5 倍，含入口排队。将首轮和回返分开统计，避免平均恢复掩盖新会话的等待。 |
 | 2026 | [Prefix-Cache Thrashing: Stability Limits and Admission Control in LLM Agent Serving](https://arxiv.org/abs/2612.29390v2) | arXiv 2026 (preprint) | **[problem]** 多轮会话靠前缀复用维持吞吐，短测稳定的到达率可能在数小时后使队列持续增长。<br>**[gap]** 平均命中率掩盖了首次失去复用的时间，也看不到限制并发后移到入口的等待。<br>**[approach]** 在泊松到达、私有整段上下文、LRU、不可跳队的贪心 FCFS 和忙时恒速下，推导无准入上限时由全未命中成本决定的稳定边界，再给出处理器共享下会话并发上限的充分条件。<br>**[evidence]** [定理 1–2 与图 1](https://arxiv.org/pdf/2612.29390v2#page=2) 区分渐近边界和有限时窗；SGLang、A100、Qwen2.5-7B 在无缓存参考速率的 2.5 倍下，30 万 token 池五次均在 8 小时内失去复用，60 万池同五组到达均保住复用。<br>**[takeaway]** 用[作者制品](https://github.com/AkshatValse/prefix-cache-thrashing/tree/8c5f5c7fbfcc2dc28caab9967c435c966eed1704)对齐到达序列，连同门外等待报告首次崩塌时间；共享页和混合检查点需要另验。 |
 | 2026 | [When Cache Pressure Becomes a Trap: Metastability in Agent Serving](https://arxiv.org/abs/2611.02543) | arXiv 2026 (Nov 2 preprint) | **[problem]** 有限突发会把 agent cache 推入长期抖动，即使流量回落也可能恢复不了。<br>**[gap]** 纯 HiCache 扩容量或静态限并发未处理会话寿命和工作集的正反馈。<br>**[approach]** 通过干预测量触发和维持条件，BASIN 用自适应 admission 在短时高压下保护可复用状态。<br>**[evidence]** §7.2 图 12，4×H200、1P3D、Qwen3.6-35B-A3B，在 Terminal-Bench 和 SWE-bench Pro 施加 5 倍突发。按到达顺序、当前上下文准入的原型对 Continuum 与 HiCache，goodput 分别为 1.20–1.70× 与 2.35–3.59×。<br>**[takeaway]** 只计 slowdown ≤4 且至少 95% 解码步满足 ITL 的完成会话。撤掉突发后仍未恢复、限制并发后可恢复是判据。含预测的完整控制器另用仿真评估。 [全文](https://arxiv.org/pdf/2611.02543v1) |
+| 2026 | [SALT: Fail-Fast Session Admission for Prefix-Cached LLM Serving under Overload](https://arxiv.org/abs/2612.11196v1) | arXiv 2026 (preprint) | **[problem]** 多轮流量过载时，限制活跃会话能止住前缀抖动，门外积压却会拖慢突发过后的新会话。<br>**[gap]** 逐轮拒绝可能中断已开始的会话。CONCUR 等将新会话排队，会为最终完成量牺牲首字期限。<br>**[approach]** 在 vLLM 前按各轮存活率与 KV 足迹估计会话全程平均占用，动态设置窗口。仅首轮可即时拒绝，后续轮次直接放行。<br>**[evidence]** §5.3 图 5–6，单 A800、Llama 8B、Synth 过载 15 分钟后降载 30 分钟。计拒收为失败，3 s 内启动的会话占比从三种不设超时的排队策略的 24%–33% 升至 82%。<br>**[takeaway]** SALT 拒收 17%，默认不重试。排队方案在降载后的达标轮次吞吐反高 9%–16%，应同时报告及时启动和最终完成。 [全文](https://arxiv.org/pdf/2612.11196v1) |
 
 ##### 如何限制活跃会话避免缓存拥塞扩散？
 
