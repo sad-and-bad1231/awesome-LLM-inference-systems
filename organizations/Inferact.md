@@ -11,6 +11,14 @@ Inferact was founded by vLLM maintainers. Its [commercial platform](https://infe
 
 **What moved upstream?** The pinned K3 port contains the decode, sequence-parallel prefill and DSpark programs; its Phase 1 scope explicitly excludes the serving runner, scheduler/platform hooks and connector fixes. Use the benchmark guide’s exact image for its result, not a generic current install. A [partnership announcement](https://inferact.ai/news/google-tpu-partnership) or project-wide CI does not validate every model/parallelism/quantization combination.
 
+## Where does a remote Kimi K3.1 Pro block land on TPU v7?
+
+In [Inferact and Google’s December work](https://inferact.ai/news/scaling-kimi-k3-1-pro-agentic-serving-on-tpu), two attention groups share a decode KV pool. Filling the oldest free blocks with remote KV could evict a recent prefix from the other group. A coordinator now prefers blocks the other group does not hold. Along with group assignment and prompt transfer changes, local prompt-token hits rose from 31% to 75%, and KV tokens loaded from P fell 64%. The report does not isolate the allocator’s share of that change.
+
+**Two records for the same topology.** For a one-hour AgentX run at concurrency 260, PP8 × PCP8 prefill on 32 chips and three 16-chip decode slices, the report lists **17,330.7 total tokens/s/chip**. The [branch’s DSpark c260 row](https://github.com/vllm-project/vllm-torchtpu/blob/1785d034de8b3cd4ce2499662597d3d40679bc26/recipes/kimi_k31_pro_tpu7x_1pxd_pp8_prefill_dp2_decode.md#L100-L121) lists **17,172.9**. Both label 122.5 tokens/s/user as p90 interactivity. The recipe takes the reciprocal of p90 TPOT (8.17 ms) and counts input plus output over all 80 chips for throughput. The sources do not explain the throughput difference.
+
+The [recipe environment](https://github.com/vllm-project/vllm-torchtpu/blob/1785d034de8b3cd4ce2499662597d3d40679bc26/recipes/README.md#L13-L23) uses vLLM 0.32.0 with TorchTPU, synthetic mean acceptance lengths of 3.957 for seven drafts and 3.006 for three. The quality run verifies drafts on another revision. Sharing the Core version with the [fixed Ascend platform](../topics/README.md#固定实验平台) does not transfer the TPU backend or results to 910B2.
+
 ## Kimi K3.1 Pro: which DSpark checkpoint and which depth?
 
 The [preview](https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark-preview/blob/187f8f6f792d931af93f96c8d2271a084e00280d/README.md) has 2.7B parameters and full causal MLA. [Inferact and Red Hat AI’s replacement](https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark/blob/50f5a10c9385fb9a225c534dda8f7a1f5ae87110/README.md) uses 2.5B parameters and 2,048-token sliding-window GQA in each of five layers. This bounds the **draft’s** attention history, not the target’s context or verification cost.

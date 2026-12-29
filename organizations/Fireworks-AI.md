@@ -18,10 +18,24 @@ A production-oriented inference infrastructure provider with **first-party discl
 
 On eight SWE-bench Verified issues, mini-swe-agent 2.4.6 ran two agents at once with session affinity. Both endpoints solved 8/8. Reported streaming rose from ~250 to ~1,200 tokens/s, but model wait fell from 14.8 to 6.0 minutes (2.47×), with only a 1.4× improvement in median TTFT per call. Short turns repeatedly pay first-token latency. The wait measure excludes tool execution; the separate production cache-hit rate is not this sample’s hit rate.
 
+## Did the receiver get the intended state?
+
+In [FireAttention’s production checks](https://fireworks.ai/research/privacy-by-design-fireworks-approach-to-the-dangers-of-context-corruption), tags travel with the cache through host offload and P/D transfer. The receiver checks on device before attention. GQA and MLA tags identify the expected prefix, position and layer, with an optional check of the values themselves. A recurrent snapshot always includes a content check because it lacks individually addressable token rows. A tag can catch a page from the wrong sequence. Detecting damaged values in the right page needs the content check. Synchronization and [safe page release](Cloudflare.md#research-contract) still matter.
+
+## Can an agent reuse documents in a different order?
+
+An independently cached document lacks attention to the documents preceding it in the new prompt. In [Fireworks’ Dec 21 study, Figs. 3 and 5](https://fireworks.ai/research/reusing-document-kv-caches), DeepSeek V4.1 Flash 1214 recomputes the first 128 positions of each later document and spends another 5% of later-document rows on question-selected 16-token blocks.
+
+- **Quality.** On 4,000 held-out questions with 8K–42K prompts and FP4 expert weights, this repaired 12.5% of later-document rows on average. Reviewed accuracy fell from 85.5% to 83.8%, missing the one-point target. Cross-document questions accounted for 64 of 69 net losses.
+- **Latency.** With ten synthetic 100K-token documents already in GPU cache, a 1K query, four GB300s and batch one, median time through first-token selection fell from 183.8 to 9.1 s. Full prefill ran twice. Cache construction, fetch from storage, queueing and network time were outside the timer. The authors did not test accuracy at this length.
+
+This research result does not establish which repair policy, if any, the hosted prompt cache uses.
+
 ## What can an operator actually test?
 
 - **Prefix reuse:** keep the prefix and target fixed; `x-session-affinity` encourages repeat routing, while `x-prompt-cache-isolation-key` forces separation even for identical text. On dedicated deployments compare the response headers `fireworks-cached-prompt-tokens` and `fireworks-prompt-tokens` with TTFT. A routing hint is not proof of a cache hit. [Prompt caching](https://docs.fireworks.ai/guides/prompt-caching)
 - **Speculation:** compare the inherited deployment default, an explicit drafter or n-gram policy, and speculation disabled on the same target, shape and traffic. Dedicated deployments can return acceptance by proposal position; compare it with ITL and sustainable throughput, not in isolation. [Deployment controls and counters](https://docs.fireworks.ai/deployments/speculative-decoding)
+- **Background agents.** [Fireworks’ Flex and Spot contract](https://fireworks.ai/blog/flex-spot-generally-available) protects running Flex requests from preemption. Spot admits work on spare capacity and prioritizes existing sessions over new starts. Track time spent waiting and retrying under `Retry-After` alongside time spent generating. [Groq’s Flex tier](Groq.md#systems-comparison-boundary) has a different failure contract despite the similar name.
 - **Admission vs. backlog:** on vLLM/SGLang deployments, the [autoscaler’s](https://docs.fireworks.ai/deployments/autoscaling.md) `concurrent_requests` counts running work, not the engine queue. With multiple targets it chooses the largest replica recommendation, then takes the minimum across the scale-up window. A burst can vanish before replicas start; plot engine-queued requests, recommended replicas and ready replicas separately.
 
 **Evidence scope:** M3 kernel, tests and shape-level results are public. Whole-engine routing and commercial deployment results are vendor disclosures. Hosted checkpoints remain attributed to their model authors.

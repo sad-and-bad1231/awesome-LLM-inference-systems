@@ -1,6 +1,6 @@
 # Baseten
 
-An inference infrastructure company with a useful public **deployment artifact**, plus kernel/engine selection guidance. This is a practical software operational layer, not a publicly complete proprietary decoder source release.
+Baseten publishes Truss deployment code and describes production routing, kernel selection and rollout scheduling. The public Truss configuration and the hosted runtime expose different decisions.
 
 [← Organizations](README.md)
 
@@ -18,6 +18,18 @@ An inference infrastructure company with a useful public **deployment artifact**
 |---|---|---|
 | CPU encoding before prefill | [Kimi K3 typed segments](https://www.baseten.co/blog/making-kimi-k3-tokenization-18x-faster-for-million-token-agentic-workloads/): keep the special-token permission on each segment and move chunking, BPE and ordered token-array assembly behind one Rust call. | The same special-token literal must produce different IDs in user text and structural markup. The 54-segment benchmark starts **after** rendering, with 52 pinned vCPUs and internally parallel encoding versus single-threaded public tiktoken. The separate 9.233 ms figure at 1M tokens is for a plain **K2.7** string, not K3 chat TTFT. |
 | GPU dependency or host launch gap? | [DeepSeek V4.1 Flash 1017](https://www.baseten.co/blog/how-to-make-flash-models-even-faster-optimizing-deepseek-v41-flash-1017-fast/): programmatic dependent launch lets the mHC projection prefetch fixed weights while the preceding fused all-reduce finishes. In SGLang **prefill**, breakable CUDA graphs group submissions. | Prefetch can overlap, but the projection must still wait for its residual. Look for an earlier independent kernel prologue in the first case and fewer CPU submissions in the second. Neither observation alone establishes a service-level gain. |
+
+## What did Dynamo change?
+
+In [Baseten’s Qwen3 Coder 480B A35B stress test](https://www.baseten.co/blog/how-baseten-achieved-2x-faster-inference-with-nvidia-dynamo/), four replicas served prompts averaging about 50K tokens and outputs averaging 1K. Combining prefix overlap with GPU load reduced mean TTFT by 50% and mean TPOT by 34% versus **random placement**. The article reports an 89% hit rate. It leaves open the gain over a load-aware baseline. Compare [Ray’s session-hash control](Anyscale.md#who-chooses-decode-after-prefill) before attributing the full difference to KV locality.
+
+The [operator’s stack description](https://www.baseten.co/blog/nvidia-dynamo-day-baseten-inference-stack/) separately names TensorRT-LLM for KV offload. Dynamo routing in this experiment establishes neither a particular offload tier nor that the replicas ran split P/D.
+
+## How many policies can share a rollout worker?
+
+[Base Labs’ December multi-LoRA study, Table 2 and Fig. 12](https://labs.baseten.co/articles/running-multi-lora-rl-inference-at-scale) gives a capacity example for GLM-5.3-Flash across eight GPUs. Preallocating 16 rank-64 adapter slots reserves about 29 GB per GPU even when idle. Including runtime buffers, available KV falls from 96 to 65 GB per GPU. The stated ceiling for concurrent 25,000-token rollouts falls from 230 to 156. Those are capacity limits, with no implied completion rate.
+
+A request can wait for an adapter even with free KV blocks. Draining a resident policy lets active turns finish, while mid-turn eviction brings a waiting policy forward at the cost of copying weights and losing KV. Figure 14 also shows why recency can mislead. A superseded checkpoint can leave newer, unusable blocks in memory while LRU evicts an older prefix from a paused tool call. Compare wait by policy and repeated prefill after tool calls. [Historical LoRAX](Predibase.md#historical-runtime-one-base-model-many-adapters) exposes a different decision about which waiting adapter can enter.
 
 ## Engineering focus
 
