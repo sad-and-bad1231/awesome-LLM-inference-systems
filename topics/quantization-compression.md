@@ -105,19 +105,19 @@
 
 | Direction | Papers | What to work on |
 |---|---:|---|
-| [Weight-Only & Rotation](#weight-only--rotation-12) | 12 | 权重读带宽或装卡受限：先校准层输出，再问码本/旋转/稀疏残差有没有可执行的低开销读法。 |
-| [Weight-Activation & Hardware Formats](#weight-activation--hardware-formats-16) | 16 | 在当前形状上，异常值修正、scale 和类型转换会不会吃掉低位矩阵乘的收益？ |
+| [Weight-Only & Rotation](#weight-only--rotation-15) | 15 | 权重读带宽或装卡受限：先对齐码本、索引和异常值的总预算，再看在线补偿能否赶在下一层使用前到达。 |
+| [Weight-Activation & Hardware Formats](#weight-activation--hardware-formats-19) | 19 | 在当前形状上，异常值修正、scale 和类型转换会不会吃掉低位矩阵乘的收益？ |
 | [Mixed Precision & Bit Allocation](#mixed-precision--bit-allocation-12) | 12 | 显存或时延预算给定时，精度应留给哪层、哪个 expert、哪些 token，切换本身要付多少？ |
-| [KV Cache Quantization](#kv-cache-quantization-11) | 11 | 拆开历史 KV 的写入成本、页容量、每个 decode step 的实际读集与长程质量。 |
+| [KV Cache Quantization](#kv-cache-quantization-16) | 16 | 拆开历史 KV 的写入成本、页容量、每个 decode step 的实际读集与长程质量。 |
 | [Recurrent State Quantization](#recurrent-state-quantization-4) | 4 | 同一状态将被读回并更新，何时量化、哪些通道保真，才不会让误差随步数累积？ |
 | [Lossless & Delta Compression](#lossless--delta-compression-6) | 6 | 区分精确重建、跨模型近似 delta；确认省下的是常驻容量、存储链路流量还是服务时间。 |
-| **Total** | **61** | |
+| **Total** | **72** | |
 
 ## 同题对照
 
 沿 checkpoint、加载后布局、算子输入、累加、输出五处查 dtype。有效位宽还要加尺度、零点、残差与对齐。固定质量看速度，固定显存看可承载并发，两次对照分别回答算术与容量收益。
 
-**前沿问题 · 当前这一步省下的 bit 会否在后续步骤被误差或恢复成本抵消？** 渐进 KV 读取允许晚些决定精度，循环状态一旦被舍入却可能无法重建。相同平均位宽下，分别保留高精历史、周期检查点和无备份状态，看何时发生首次输出分歧，再核算备份字节。
+**前沿问题 · 当前这一步省下的 bit 会否在后续步骤被误差或恢复成本抵消？** [KeyWi](#访问时能否只取一部分-bit) 用局部注意力误差决定是否取回原件，[Downshift](#突发负载下应合并缓存池还是降低精度) 可延迟提交并回验 INT8 输出，[循环状态](#如何减少循环状态反复舍入) 却可能已覆盖旧值。给定同一内存上限，分别计入主机备份、高精缓冲与未提交 token，比较首次输出分歧、回传字节和 P99 可见输出间隔。仍待验证的是在持续负载下能否同时保住质量与尾延迟。
 
 **从上游到企业实现**
 
@@ -133,7 +133,7 @@
 | **旋转把异常值摊平后还差什么？**<br>[QuaRot](#怎样旋转或分解通道来控制联合误差) · [SpinQuant](#怎样旋转或分解通道来控制联合误差) | QuaRot 在 RTX 3090、2048 输入的 Llama2-7B 单 block prefill 为 1.97–2.16×。SpinQuant 学习旋转，W4A4KV4 的 7B/13B/70B 八任务均分仍距浮点 2.9/1.4/1.7 个百分点。 | 分开记录能离线吸收入权重的变换与在线旋转。先查整模型误差，再查在线变换能否融合。<br>**额外条件** · 分别导出等价折叠、显式在线旋转的两份模型，先验浮点等价，再比较低位误差。记录新增算子和形状，避免将离线折叠也计入每步成本。 |
 | **激活离群值应旁路还是迁移？**<br>[GPT3.int8()](#离群激活该保留高精迁移还是拆分) · [SmoothQuant](#离群激活该保留高精迁移还是拆分) | 混合旁路让 BLOOM-176B 在 3 张 A100 上以 247 ms/token 解码，8 张卡的 BF16 为 239 ms/token（B=1）。SmoothQuant 则在单 A100 上将 OPT-30B、512 token 的 context 时延从 186 降到 119 ms。 | 旁路要看高精列比例，迁移要看校准分布漂移。prefill 的矩阵收益不能代替小批 decode。<br>**代理实验** · 对同一动态 W8A8 层，按输入类型抽样激活幅值与每 token 尺度，配对 BF16 输出误差。定位离群切片后仍需单独实现旁路或迁移。 |
 | **混合精度是为了快还是为了装得下？**<br>[MixLLM](#任意位宽如何转成硬件能执行的乘法) · [PagedWeight](#运行时如何把额外位宽分给重要权重) | MixLLM 在 H100 上测 4096→4096 单层，W4A8 对朴素、重排 W4A16 的平均加速分别为 1.81×、1.39×。PagedWeight 把 Qwen1.5-MoE-A2.7B 的进程预留显存峰值从 35.25 降到 9.86 GB，三个 LongBench 任务均分同为 17.0%，但检索从 15.5% 升至 17.5%，NarrativeQA 从 11.9% 降至 10.0%。 | 先换更强的打包基线，再查单项质量；单层倍率和任务均分都可能掩盖代价。<br>**本版观测** · 对可加载的精度方案，分别记装载完成后的常驻字节与首轮峰值、可分配块数。在同一 batch 已无提速时，再报告等显存的容量收益。 |
-| **KV 位宽能线性预测速度吗？**<br>[Oaken](#kv-容量下降能否减少每步读取时间) · [BitDecoding-FP4](#kv-容量下降能否减少每步读取时间) | Oaken-LPDDR 的 ASIC 评估在 B256 平均吞吐为 A100 vLLM 的 1.79×。BitDecoding-FP4 的 Hy4-preview 770B、1M KV 从 90.46 降到 34.41 GiB，稀疏 MLA 每次只读 2048 token。 | 总驻留与每步访存增长不同。分别核算元数据、读取比例和转换成本，ASIC 估计也不能当 GPU 实测。<br>**代理实验** · 用实测页大小和每步访问页数估算整页读取的字节数，另外记录反量化和选页时间。若只看到总块数变化，仍缺带宽证据。 |
+| **KV 位宽能线性预测速度吗？**<br>[KV-Kashin](#kv-容量下降能否减少每步读取时间) · [PN-Mix](#哪些-kv-通道或层值得保留高精度) | 同为 Qwen3-8B，KV-Kashin 在 H200、B=16、32K 入 512 出时相对 BF16 降低 TPOT 却拉长冷 TTFT。PN-Mix 在 A100-40GB、141 入 32K 出时 B=1 慢于 FP16，B=32 才显示容量优势。 | 两组实验不能横排名次。按 [SAGE 的 KV 量化分析](https://workbench.sage.org.ai/#/topics/kv-quantization)分开测等批与等显存，另列 prefill 写入成本。<br>**代理实验** · 用实测页大小和每步访问页数估算整页读取的字节数，另外记录反量化和选页时间。若只看到总块数变化，仍缺带宽证据。 |
 | **循环状态能像静态权重一样逐步量化吗？**<br>[LeapQuant](#如何减少循环状态反复舍入) · [PACE](#如何减少循环状态反复舍入) | LeapQuant 的 Qwen3.5-9B 消融显示逐步舍入会累积，AIME 2026 从 FP32 的 87.9 降到 BF16 的 72.1。PACE 在 H100 PCIe、Qwen3.5-4B、512 上下文，周期 INT4 相对逐步 BF16 的 TPOT 在 B=1 高 1.4%，B=128 低 18.6%；仅加缓冲已贡献大部分降幅。 | 保留 BF16 加缓冲这一对照，按生成长度画误差。先弄清少写几次的贡献，再判断低位收益。<br>**额外条件** · 需要可切换更新精度与写回周期。先在相同 token 序列上逐步比较状态，再开放生成，区分舍入累积和生成分叉。 |
 | **多版本差分与无损压缩能互换吗？**<br>[DeltaZip](#同一基座怎样同时服务多个全量微调版本) · [ZipServ](#无损解码吞吐能否跟上推理算子) | DeltaZip 共享基座压缩差分，13B 指定到达分布对 vLLM 为 2–12×。ZipServ 解压原权重，4090/L40S 三组端到端平均为 vLLM 的 1.22×，单算子并非总胜。 | 前者依赖版本分布和允许的误差，后者要验 bit pattern 与解压供给。单模型无版本复用时应另算。<br>**额外条件** · 需多版本到达轨迹、共享基座和可执行解码器。对无损方案先逐层验权重字节，对有损差分验任务质量，再量切换冷启动。 |
 
@@ -141,18 +141,22 @@
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Weight-Only & Rotation** · [如何用少量校准样本降低权重误差？](#如何用少量校准样本降低权重误差)（3） · [极低平均位宽下如何保护异常权重？](#极低平均位宽下如何保护异常权重)（4） · [怎样旋转或分解通道来控制联合误差？](#怎样旋转或分解通道来控制联合误差)（5）
-- **Weight-Activation & Hardware Formats** · [离群激活该保留高精、迁移还是拆分？](#离群激活该保留高精迁移还是拆分)（5） · [共享尺度与非标准编码怎样适配硬件？](#共享尺度与非标准编码怎样适配硬件)（7） · [残差补偿或阶段专用精度要额外花多少计算？](#残差补偿或阶段专用精度要额外花多少计算)（4）
-- **Mixed Precision & Bit Allocation** · [任意位宽如何转成硬件能执行的乘法？](#任意位宽如何转成硬件能执行的乘法)（5） · [运行时如何把额外位宽分给重要权重？](#运行时如何把额外位宽分给重要权重)（3） · [怎样按层级带宽和上下文动态取精度？](#怎样按层级带宽和上下文动态取精度)（4）
-- **KV Cache Quantization** · [KV 容量下降能否减少每步读取时间？](#kv-容量下降能否减少每步读取时间)（5） · [访问时能否只取一部分 bit？](#访问时能否只取一部分-bit)（2） · [怎样量化长程生成中的质量累积损失？](#怎样量化长程生成中的质量累积损失)（4）
+- **Weight-Only & Rotation** · [如何用少量校准样本降低权重误差？](#如何用少量校准样本降低权重误差)（3） · [极低平均位宽下如何保护异常权重？](#极低平均位宽下如何保护异常权重)（4） · [权重残差要从哪里取、何时取？](#权重残差要从哪里取何时取)（3） · [怎样旋转或分解通道来控制联合误差？](#怎样旋转或分解通道来控制联合误差)（5）
+- **Weight-Activation & Hardware Formats** · [离群激活该保留高精、迁移还是拆分？](#离群激活该保留高精迁移还是拆分)（5） · [共享尺度与非标准编码怎样适配硬件？](#共享尺度与非标准编码怎样适配硬件)（4） · [低位编码如何还原为乘法操作数？](#低位编码如何还原为乘法操作数)（4） · [稀疏乘法何时胜过低位稠密乘法？](#稀疏乘法何时胜过低位稠密乘法)（1） · [位翻转后应怎样保护共享尺度？](#位翻转后应怎样保护共享尺度)（1） · [残差补偿或阶段专用精度要额外花多少计算？](#残差补偿或阶段专用精度要额外花多少计算)（4）
+- **Mixed Precision & Bit Allocation** · [任意位宽如何转成硬件能执行的乘法？](#任意位宽如何转成硬件能执行的乘法)（5） · [运行时如何把额外位宽分给重要权重？](#运行时如何把额外位宽分给重要权重)（3） · [怎样按层级带宽和上下文动态取精度？](#怎样按层级带宽和上下文动态取精度)（2） · [突发负载下应合并缓存池还是降低精度？](#突发负载下应合并缓存池还是降低精度)（2）
+- **KV Cache Quantization** · [KV 容量下降能否减少每步读取时间？](#kv-容量下降能否减少每步读取时间)（6） · [访问时能否只取一部分 bit？](#访问时能否只取一部分-bit)（3） · [哪些 KV 通道或层值得保留高精度？](#哪些-kv-通道或层值得保留高精度)（3） · [怎样量化长程生成中的质量累积损失？](#怎样量化长程生成中的质量累积损失)（4）
 - **Recurrent State Quantization** · [如何减少循环状态反复舍入？](#如何减少循环状态反复舍入)（2） · [哪些通道或时间点应保留更高精度？](#哪些通道或时间点应保留更高精度)（2）
 - **Lossless & Delta Compression** · [同一基座怎样同时服务多个全量微调版本？](#同一基座怎样同时服务多个全量微调版本)（1） · [无损解码吞吐能否跟上推理算子？](#无损解码吞吐能否跟上推理算子)（3） · [权重搬运或解压能否退出关键路径？](#权重搬运或解压能否退出关键路径)（2）
 
 <a name="papers-53"></a>
 
-## Papers (61)
+<a name="papers-61"></a>
 
-### Weight-Only & Rotation (12)
+## Papers (72)
+
+<a name="weight-only--rotation-12"></a>
+
+### Weight-Only & Rotation (15)
 
 #### 以低开销校准控制权重误差
 
@@ -174,14 +178,24 @@
 
 ##### 极低平均位宽下如何保护异常权重？
 
-**同题辨析** · AQLM 依靠多码本，SqueezeLLM 另存稀疏异常，DecDEC 从 CPU 补残差。把码本、索引和旁路都算入总字节，分开看常驻与每步取回。
+**同题辨析** · AQLM 把多个向量码本相加，DuetQ 联合优化标量码本与索引，SqueezeLLM 另存稀疏异常，Q-Palette 还把层融合纳入选择。对齐实际字节、微调预算和解码内核，区分重建质量与读带宽。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2024 | [Extreme Compression of Large Language Models via Additive Quantization](https://proceedings.mlr.press/v235/egiazarian24a.html) | ICML 2024 | **[problem]** 压到接近 2 bit/权重时，独立量化标量很难同时保住大小、方向和输出质量。<br>**[gap]** 小码本只表示少数格点，普通 GPTQ/SpQR 在此极低位宽区质量明显退化。<br>**[approach]** AQLM 把权重组重构为多码本向量之和，用 beam search 更新离散索引、交替优化码本，并校准 transformer block 输出。<br>**[evidence]** [作者全文 Tables 1、4](https://arxiv.org/html/2401.06118)：Llama 2-7B、2.02 bits/param 的 WikiText-2 PPL，AQLM 对 QuIP# 是 6.59 对 8.22；两者均经端到端微调后变成 6.14 对 6.19，FP16 为 5.12。<br>**[takeaway]** 表 4 的五任务均分反而是 58.27 对 58.48，须对齐微调与任务指标，再另外计码本查表和合成时间。 |
 | 2024 | [SqueezeLLM: Dense-and-Sparse Quantization](https://proceedings.mlr.press/v235/kim24f.html) | ICML 2024 | **[problem]** batch 1 的生成需要大量读取权重，少比特能省带宽，但共享均匀格点难覆盖长尾敏感值。<br>**[gap]** 均匀分组或 activation-order 置换可能同时牺牲低位宽质量和访存合并效率。<br>**[approach]** SqueezeLLM 用基于敏感度的非均匀密集查表，外加稀疏 FP16 路径处理少量极值和敏感权重。<br>**[evidence]** [作者全文 Table 3 与附录 C](https://arxiv.org/html/2306.07629)：A6000/LLaMA-7B 生成 128 token，3.24-bit、0.45% FP16 残差的 balanced sparse kernel 用 1.7 s，标准稀疏核同样保留 0.45% 却需 3.9 s，比 FP16 的 3.2 s 更慢。<br>**[takeaway]** 同一附录的纯稠密版本只用 1.5 s，加入残差后是否仍快取决于稀疏行的负载均衡。 |
 | 2025 | [Q-Palette: Fractional-Bit Quantizers Toward Optimal Bit Allocation for Efficient LLM Deployment](https://openreview.net/forum?id=l4F50jpiVH) | NeurIPS 2025 | **[problem]** 给定严格显存或时延预算时，只允许整数 N bits 或统一量化配方会错过更好的质量点。<br>**[gap]** 混合整数精度也不保证 layer fusion 后更快，因为不同编码与查表并行性不同。<br>**[approach]** Q-Palette 组成分数 bit 的标量/向量/格点量化器族，把选择量化器与 layer fusion 放进同一个资源约束优化。<br>**[evidence]** [表 4](https://arxiv.org/pdf/2509.20214v2#page=9) 的 RTX 4090、Llama 2-7B、2 bit，MSQ-Mem 对 QTIP 的 WikiText-2 PPL 为 6.47 对 6.84，B=1 吞吐 272 对 209 tok/s，B=8 为 1684 对 386 tok/s。<br>**[takeaway]** QTIP 只支持单批单样本，B=8 由重复调用模拟；图 4 的免校准比较另用 Llama 3.1-8B。 |
+| 2026 | [DuetQ: Jointly Optimizing Codebooks and Assignments for Low-Bit Post-Training Quantization](https://arxiv.org/abs/2612.41241v1) | arXiv 2026 (v1 preprint) | **[problem]** 每个输出通道只留四个重建值时，码本选得好也可能因权重分配错误而放大层输出误差。<br>**[gap]** 先定格点再逐值舍入会限制可选分配，非均匀码本也需要同预算对照。<br>**[approach]** DuetQ 用 ADMM 分开层输出重建与量化投影，非均匀分支用一维聚类的动态规划联合更新码本和索引。<br>**[evidence]** [表 1](https://arxiv.org/pdf/2612.41241v1#page=6) 的 Mistral-7B-v0.3 W2A16 按通道打包均为 2.136 GiB，DuetQ-N 对 GuidedQuant + LNQ 的 WikiText-2 PPL 为 8.615 对 9.447，六任务均分 65.20% 对 62.56%。<br>**[takeaway]** FP16 的 PPL 为 5.352，容量按每通道另计 8 B 码本估算，作者把 CUDA 内核列为后续工作。 |
+
+##### 权重残差要从哪里取、何时取？
+
+**同题辨析** · DecDEC 随激活从主存取显著通道，AquaPIC 预测下一块需要哪组低秩补偿，QUESO 按本轮 token 数给 SSD 读取定预算。用无补偿、常驻补偿、按需预取三组分开测补算和等待，再比较相同质量下是否仍省设备内存。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2025 | [DecDEC: A Systems Approach to Advancing Low-Bit LLM Quantization](https://www.usenix.org/conference/osdi25/presentation/park-yeonhong) | OSDI 2025 | **[problem]** 端侧 GPU 只能常驻低位宽模型时，质量损失常由少量随 token 变化的通道误差主导。<br>**[gap]** 静态保留离群值无法按输入改变补偿对象，把全部残差留 GPU 又浪费显存。<br>**[approach]** DecDEC 把压缩残差留 CPU，按当前激活选择需要恢复的通道，流水融合选择、PCIe 传输及残差计算。<br>**[evidence]** [§5.3 图 17、表 3](https://www.usenix.org/system/files/osdi25-park-yeonhong.pdf#page=13) 的 RTX 4090、AWQ 3-bit Llama-3-8B-Instruct 生成 1024 token，2.5% 延时预算对应相对不补偿的同一基座实际 TPOT +1.3%，质量另取 PPL 曲线。<br>**[takeaway]** 这是小开销换质量，不是比同一 3-bit base 更快；预算与剩余带宽、基线 GEMV 都耦合。 |
+| 2026 | [AquaPIC: Boosting On-Device LLM Quantization via Prefetching Input-Wise Compensation](https://arxiv.org/abs/2612.36316v1) | arXiv 2026 (v1 preprint) | **[problem]** 本地 2-bit 解码的误差随输入变化，给所有输入共用一个低秩补偿器会损失精度。<br>**[gap]** 分簇补偿需要更多参数，等下一块收到输入后才从主存或 SSD 取回又会阻塞解码。<br>**[approach]** AquaPIC 按输出误差聚类，用当前块的残差预测下一块分区，提前取回对应的低位低秩补偿器。<br>**[evidence]** [表 2–3](https://arxiv.org/pdf/2612.36316v1#page=8) 的 Llama-3.1-8B-Instruct、2-bit QuIP# 加 rank 64 修正后 WikiText-2 PPL 从 13.45 降到 10.29，RTX 4060 解码 4096 token 时无补偿、常驻单组、主存预取分别为 40.11、41.43、42.35 ms/token。<br>**[takeaway]** 表 3 的 2.22% 开销相对常驻补偿，整套方案相对无补偿约多 5.6%，迁到统一内存还要单测 SSD。 |
+| 2026 | [QUESO: Storage-Assisted Quantization Error Compensation for On-Device LLM Inference](https://arxiv.org/abs/2612.44512v1) | arXiv 2026 (v1 preprint) | **[problem]** 统一内存的端侧设备要给多 token 前向补回权重误差，却没有多余 DRAM 常驻残差。<br>**[gap]** DecDEC 依赖独显到主存的独立通路，验证树或扩散块又会改变一次前向可掩盖的 I/O。<br>**[approach]** QUESO 按单次处理的 token 数测算存储与 GEMM 带宽余量，逐层分配残差位宽，从 SSD 流水预取。<br>**[evidence]** [表 I](https://arxiv.org/pdf/2612.44512v1#page=5) 在 Jetson Orin NX 25 W、Llama-3.1-8B-Instruct、EAGLE-3、SpinQuant 3-bit 下，补偿使 GSM8K 从 58.2% 升至 72.5%，吞吐从 7.48 变为 7.46 tok/s。<br>**[takeaway]** 表 II 的 Fast-dLLM v2 是另一种执行路径，比较吞吐要同时看每轮提交数，表 I 的 Qwen3-8B 4-bit 在 GSM8K 还掉了 1 个百分点。 |
 
 #### 换坐标或拆子空间，再量化 W/A/KV
 
@@ -201,7 +215,9 @@
 
 <a name="weight-activation--hardware-formats-14"></a>
 
-### Weight-Activation & Hardware Formats (16)
+<a name="weight-activation--hardware-formats-16"></a>
+
+### Weight-Activation & Hardware Formats (19)
 
 先看低精度主路径在哪失效：少数通道或 token 拖累误差、块尺度不能匹配数据分布，还是补偿与阶段切换吃掉收益。
 
@@ -223,16 +239,40 @@
 
 ##### 共享尺度与非标准编码怎样适配硬件？
 
-**同题辨析** · MX+ 在块内留额外尾数，MacroFit 让一整行共享额外尺度，FR-FP4 则防位翻转。把尺度与索引开销一起计入；非均匀 3 bit 条目全文待核。
+**同题辨析** · ScaleSearch 搜索合法尺度，MacroFit 改变额外尺度的共享范围，MX+ 借最大项的指数位扩展尾数，MXpand 借尺度位选择码本。前两者要查缩放花多少时间，后两者还要查解码后的操作数与设备实际支持的乘法。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [MacroFit: Hardware-Efficient Macro Scaling for MXFP4 Quantization](https://arxiv.org/abs/2612.40738v1) | arXiv 2026 (preprint) | **[problem]** MXFP4 的块尺度只能取二的幂，额外的细粒度缩放又需要在点积中途反复重标定。<br>**[gap]** 逐块最小化权重误差会忽略各组误差在同一输出上相互抵消或叠加。<br>**[approach]** MacroFit 按点积误差为每个输出行离线选择 16 个候选因子之一，在 GEMM 尾部只缩放一次。<br>**[evidence]** [表 2](https://arxiv.org/pdf/2612.40738v1#page=6) MI355X、vLLM、Qwen3-8B W4A4、并发 128、8K 输入与 1K 输出，MXFP4 RTN、逐行和每 128 元素缩放分别为 1853.2、1845.0、1741.4 tok/s。<br>**[takeaway]** 逐行吞吐仍低于 RTN 0.44%，[表 1](https://arxiv.org/pdf/2612.40738v1#page=5) 的模拟量化显示逐行改为每 128 列，WikiText-2 PPL 从 13.31 降至 13.19。 |
 | 2025 | [MX+: Pushing the Limits of Microscaling Formats for Efficient Large Language Model Serving](https://doi.org/10.1145/3725843.3756118) | MICRO 2025 | **[problem]** FP4 microscaling 让同块少数大值挤占大量普通值的有效尾数，直接格式转换误差明显。<br>**[gap]** 为整个块加位耗掉带宽，而把个别项丢回高精度标量核又可能抵消低位收益。<br>**[approach]** MX+ 用块内绝对值最大项的指数位扩展尾数，每块另存 8 bit 位置索引，并设计识别该项和修正点积的硬件（图 7、9）。<br>**[evidence]** [表 7](https://jungi-lee.github.io/assets/pdf/micro25-mx_plus.pdf#page=11) 的 Llama-3.1-8B 直接转换，MXFP4+、Atom INT4+INT8 和 BF16 的 WikiText-2 PPL 分别为 7.22、7.43 和 6.27。<br>**[takeaway]** [§5.1](https://jungi-lee.github.io/assets/pdf/micro25-mx_plus.pdf#page=6) 在 RTX 5090 上用 CUDA core 补算会比只用 MX 块的矩阵乘慢逾 5 倍，改造硬件的估计另计。 |
-| 2026 | [High-Throughput Non-Uniformly Quantized 3-bit LLM Inference](https://doi.org/10.1145/3774934.3786423) | PPoPP 2026 | [full-text pending] Quantix 的 3 bit 是非均匀**权重索引**，不是 INT3×INT3。[CUDA 内核](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/include/core/compute_mma_fp3.cuh#L97-L132)分开读取 1-bit 与 2-bit 位段，查表还原 FP16 后做 MMA。[PyTorch 入口](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/fpx_linear.cu#L370-L416)注释把 `_scales` 写成每输出通道一个值，但 [3-bit 核](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/include/kernel/gemm_3bit_reg.cuh#L9-L30)按[每行 8 个 FP16 中心值](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/include/kernel/gemm_3bit_reg.cuh#L124-L131)读取；只算索引和码本，输入宽度 K 时每权重占 `3 + 128/K` bit。[PPoPP 摘要](https://ppopp26.sigplan.org/details/PPoPP-2026-papers/13/High-Throughput-Non-Uniformly-Quantized-3-bit-LLM-Inference)中 L40 的核级对照是 FP16 cuBLAS，端到端对照另为量化系统，不能把两种倍率连乘。<br>**待核问题** [启动器](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/fpx_linear.cu#L161-L216)只对激活行数 N 分桶，要求输出宽度 M、输入宽度 K 分别按 256、64 对齐；论文的端到端对照如何处理不对齐层、是否计入转换成本？ |
 | 2026 | [Search Your Block Floating Point Scales!](https://proceedings.mlsys.org/paper_files/paper/2026/hash/633b0e871a48d542280c3ad03928e60d-Abstract-Conference.html) | MLSys 2026 | **[problem]** 块浮点 shared scale 的离散指数既决定裁剪也决定低幅值的可分辨率，absmax 并不保证模型误差小。<br>**[gap]** 最近于绝对最大值的标度只保护极端值，忽略了相邻合法指数可能使块内误差更低。<br>**[approach]** ScaleSearch 在合法候选中按误差选尺度；完整的 ScaleSearchAttention 另做去相关变换、幅值压缩和混精 KV。<br>**[evidence]** [表 3](https://proceedings.mlsys.org/paper_files/paper/2026/file/633b0e871a48d542280c3ad03928e60d-Paper-Conference.pdf#page=10) 在 Llama-3.1-70B 上模拟 FP4 attention，WikiText-2 PPL 从 3.4000 降到 3.3441（仅加搜索），整套方案才到 2.6348（约降 22%）。<br>**[takeaway]** [图 9](https://proceedings.mlsys.org/paper_files/paper/2026/file/633b0e871a48d542280c3ad03928e60d-Paper-Conference.pdf#page=11) 的 SageAttention3 加搜索在 32K causal 核最高保留 97.5% 吞吐，同页表 6 的独立 FP32→NVFP4 量化时间却增至 1.27–1.74 倍。 |
+| 2026 | [Extracting a Bit More from Microscaling Formats](https://arxiv.org/abs/2612.45276v1) | arXiv 2026 (v1 preprint) | **[problem]** MXFP4 的 16 个数值限制了重建精度，直接存 MXFP6 又多读权重。<br>**[gap]** 统一用更宽的格式会放弃四位存储的容量优势，逐块展开到更高精度也有成本。<br>**[approach]** MXpand(4,6) 借尺度的 1 bit 在两套 E2M3 码本中选择，解码时在 tile 内展开四位索引，大矩阵可先展开到 workspace 再做 MXFP6 GEMM。<br>**[evidence]** [图 5 及 §5.1](https://arxiv.org/pdf/2612.45276v1#page=8) 单 MI355X、SGLang v0.5.21、Llama 3.1 70B、1024 入 1024 出，同并发下输出吞吐为 MXFP6 的 1.01–1.04 倍、MXFP4 的 0.87–0.91 倍。<br>**[takeaway]** 相对 MXFP6 的 TTFT 还增至 1.02–1.22 倍，先确认设备有相应 FP6 算术，再计展开和工作区。 |
+
+##### 低位编码如何还原为乘法操作数？
+
+**同题辨析** · Quantix 以三位索引还原 FP16（全文待核），Chiral 按组选择重建格点，TWLA 把三值打包，eTorch-QNN 将块尺度移到激活侧。记录索引、尺度与对齐后的字节，再看查表、解包和乘法是否同核完成。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [High-Throughput Non-Uniformly Quantized 3-bit LLM Inference](https://doi.org/10.1145/3774934.3786423) | PPoPP 2026 | [full-text pending] Quantix 的 3 bit 是非均匀**权重索引**，不是 INT3×INT3。[CUDA 内核](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/include/core/compute_mma_fp3.cuh#L97-L132)分开读取 1-bit 与 2-bit 位段，查表还原 FP16 后做 MMA。[PyTorch 入口](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/fpx_linear.cu#L370-L416)注释把 `_scales` 写成每输出通道一个值，但 [3-bit 核](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/include/kernel/gemm_3bit_reg.cuh#L9-L30)按[每行 8 个 FP16 中心值](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/include/kernel/gemm_3bit_reg.cuh#L124-L131)读取；只算索引和码本，输入宽度 K 时每权重占 `3 + 128/K` bit。[PPoPP 摘要](https://ppopp26.sigplan.org/details/PPoPP-2026-papers/13/High-Throughput-Non-Uniformly-Quantized-3-bit-LLM-Inference)中 L40 的核级对照是 FP16 cuBLAS，端到端对照另为量化系统，不能把两种倍率连乘。<br>**待核问题** [启动器](https://github.com/yuang-chen/Quantix-PPoPP26/blob/742268af54eb02ef72d9ebee182276645048bb2f/quantix/csrc/fpx_linear.cu#L161-L216)只对激活行数 N 分桶，要求输出宽度 M、输入宽度 K 分别按 256、64 对齐；论文的端到端对照如何处理不对齐层、是否计入转换成本？ |
+| 2026 | [Chiral: A 3.5-Bit Mirrored-Coset Format and Microarchitecture for Low-Bit LLM Inference](https://arxiv.org/abs/2612.42837v1) | arXiv 2026 (v1 preprint) | **[problem]** 小批解码想把权重压到 4 bit 以下，普通三位标量只有八个重建值。<br>**[gap]** 扩大码本可保质量，但逐权重增加索引位或查表会增加访存与解包成本。<br>**[approach]** Chiral-3.5 每 8 个权重共选一行镜像码本，每 32 个三位索引再加 1 B 选择信息和 1 B 尺度，合计 14 B。<br>**[evidence]** [表 VI](https://arxiv.org/pdf/2612.42837v1#page=12) 的 RTX 4090、Qwen2.5-7B、L=1024、在线分块 A8，Chiral 对 IQ3-S 在 B=1 为 154.79 对 143.95 tok/s，B=4 为 515.74 对 516.43 tok/s。<br>**[takeaway]** B=4 已无吞吐优势，RTX 5090 同表还混用中位与高分位时延，另列的 28 nm 单元估计不能替代 GPU 测量。 |
 | 2026 | [TWLA: Achieving Ternary Weights and Low-Bit Activations for LLMs via Post-Training Quantization](https://proceedings.mlr.press/v306/zhao26bi.html) | ICML 2026 | **[problem]** ternary 权重加低位激活会复合误差，单独调好 W1.58 还不够让 W1.58A4 可用。<br>**[gap]** 直接用普通低位激活标度处理异质通道，或只对权重做轮换，通常难兼顾两侧失真。<br>**[approach]** 用 E2M-ATQ 拟合三值权重，配合 Kronecker 旋转，按相邻层的误差相互作用分配激活位宽，A4 是平均预算，权重打包时每 5 个三值共用 1 B。<br>**[evidence]** [§4.4 图 3b](https://raw.githubusercontent.com/mlresearch/v306/main/assets/zhao26bi/zhao26bi.pdf#page=9) 报告 RTX A6000、llama.cpp、LLaMA2-13B、B=4、128 入 256 出，TWLA 为 86.35 tok/s，FP16 与 QuaRot W2A4 为 23.70 与 66.42。<br>**[takeaway]** 作者公开的 [PPL/QA 脚本](https://github.com/Kishon-zzx/TWLA/blob/805cbb9887c66fb894f88935e2bcfd5399f384a5/run_twla.py#L609-L634) 用[激活伪量化](https://github.com/Kishon-zzx/TWLA/blob/805cbb9887c66fb894f88935e2bcfd5399f384a5/quantize/quantizer.py#L97-L122)后还原浮点值，不能复现该吞吐；需另核对 llama.cpp 版本、打包格式和实际算子。 |
+| 2026 | [eTorch-QNN: An Open and Extendable Low-Bit LLM Deployment Framework with ExecuTorch and QNN on Qualcomm NPUs](https://arxiv.org/abs/2612.40642v1) | arXiv 2026 (v1 preprint) | **[problem]** 在 Qualcomm NPU 上执行分块 FP8 Linear，尺度读取和部分和写回可能抵消少搬权重的收益。<br>**[gap]** 直接逐块重标定输出会打断累加，W4 查表路径也不能直接消费 E4M3 权重。<br>**[approach]** eTorch-QNN 离线为 HMX 打包 E4M3 和尺度，双缓冲搬入 TCM，由 HVX 缩放激活，HMX 跨输入维累加，输入输出仍为 FP16。<br>**[evidence]** [图 4、表 3](https://arxiv.org/pdf/2612.40642v1#page=11) 的 SA8797、Qwen3.5-0.8B、CL512、五套图文任务各 20 条，文本 Linear 从原生 QNN FP16 换成 FP8 后均速 26.42→28.18 tok/s，端到端均时 17.12→15.83 s。<br>**[takeaway]** 百例均分 65%→66% 只差一题，不能据此主张质量提升，表 2 的 W4A16 多进程吞吐另算。 |
+
+##### 稀疏乘法何时胜过低位稠密乘法？
+
+**同题辨析** · 在相同设备和最低可用稠密精度下，先固定权重比较稀疏与稠密布局，再计入重训预算与任务损失。硬件稀疏模式改变时需重做质量对照。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2026 | [Is 2:4 Sparsity Still Worth It? Semi-Structured Sparsity versus Quantization in LLM Inference](https://arxiv.org/abs/2610.28947) | arXiv 2026 (preprint; Oct 22 announcement) | **[problem]** 硬件已支持低比特 dense 时，2:4 是否仍值取决于稀疏索引、可执行格式与训练后的真实质量。<br>**[gap]** 只把非零值计入位宽会高估稀疏；在 NVFP4 上实际支持的配对掩码也比独立选元素更受限。<br>**[approach]** 将索引计入存储并按硬件最低算术精度对照，再用 retraining 与 dense/sparse 同权重试验隔离收益。<br>**[evidence]** [§6 表 5](https://arxiv.org/pdf/2610.28947#page=9) 单 H100、vLLM、64 条 2048-token 提示，dense Llama-3.1-8B 与重训的 2:4 Sparse-Llama 在 FP8 下 prefill 为 58.9 与 74.6 千 tok/s，BF16 下为 41.4 与 40.7 千 tok/s，GSM8K 差异均不显著。<br>**[takeaway]** FP8 下的收益在 BF16 下消失，Blackwell 稀疏 FP4 又要求成对 4:8，作者在给定重训预算内未恢复质量。 |
+
+##### 位翻转后应怎样保护共享尺度？
+
+**同题辨析** · 分别翻转权重位和尺度位。把分组大小与尺度格式分开消融，并单列掩码及元数据的保护成本，才能判断容错来自哪一项。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
 | 2026 | [FR-FP4: Designing a Fault-Resilient FP4 Quantization for LLMs](https://arxiv.org/abs/2612.15379) | arXiv 2026 (v1 preprint) | **[problem]** FP4 权重发生位翻转时，共享尺度使各行承受的数值风险不同。<br>**[gap]** 所有行统一缩小分组会增加元数据，统一大组又让异常行缺少保护。<br>**[approach]** 假设分组元数据受保护，普通行每 64 个值共享 E4M3 尺度，离群行缩至 16 个值并换用 FP16 尺度。<br>**[evidence]** [表 1](https://arxiv.org/pdf/2612.15379#page=6) 的 Llama-3.1-8B 对 3% 权重注入位翻转，10 次试验中 WikiText-2 PPL 相对各自无故障基线的倍率为统一 E4M3 的 15.98±1.07 对 FR-FP4 的 4.64±0.56。<br>**[takeaway]** 分组和尺度精度同时改变，不能单独归功于 FP16；注入比例也不是设备故障率。 |
 
 #### 误差补偿与阶段专用算术的成本
@@ -262,11 +302,11 @@
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [ULMoE: Algorithm-System Co-design for Efficient Ultra-Low-Bit MoE Compression and Serving](https://openreview.net/forum?id=wcQVK7UR0H) | [ICLR 2027 · Accept](https://openreview.net/forum?id=wcQVK7UR0H&noteId=hc63X2rNzy) | **[problem]** 稀疏路由使每个专家收到的行数较少，权重读取在较大服务批量下仍限制分组矩阵乘。<br>**[gap]** 超低位表示如果需要不规则查表或额外解码，容量下降未必能转成吞吐。<br>**[approach]** ULMoE 为专家分组矩阵乘设计两级整数尺度，每 64 个权重的元数据合并成对齐的 32 位字，连同权重平均 2.5 bit。<br>**[evidence]** [匿名稿 图 9](https://huggingface.co/datasets/ngocquanofficial/iclr2027-submissions/resolve/063d1e8e2404221fee796fbeb90058763265818e/pdfs/w/wcQVK7UR0H.pdf#page=18) 双 RTX PRO 6000、Qwen3-235B TP2、输入 122–130、输出 1024，离线 batch 128 时 GPTQ-Int4 与 ULMoE 分别为 1901 和 2376 tok/s。<br>**[takeaway]** Int4 最大批量 209，ULMoE 可到 256。固定批量的 1.25× 和在线同交互速度的包络差距要分开看，另验质量。 |
-| 2026 | [Kameleo: In-Situ Activation-Precision Selection for Bit-Serial LLM Accelerators](https://arxiv.org/abs/2611.25971) | arXiv 2026 (Nov preprint) | **[problem]** bit-serial GEMM 的时间随激活尾数位数上升，但各层可接受的截断幅度不同。<br>**[gap]** 固定每层位宽的离线配置不能直接利用当前输入在执行时暴露的误差信号。<br>**[approach]** 同一次 bit-serial 累加沿途采集多个截断候选，用完整累加值作对照选择后续使用的尾数长度。<br>**[evidence]** [全文](https://arxiv.org/html/2611.25971) Fig. 2b 的 WikiText2 四模型的 MXU cycle reduction 随容差扫描为 1.91–2.83×，PPL 在容差不高于 0.32 时满足 1% 预算；cycle 由 RTL 模拟核对。<br>**[takeaway]** 这是 bit-serial 加速器的结果，不是 GPU 或请求级 latency。 |
-| 2026 | [ADAngel: Accelerating Arbitrary-Precision Quantized LLMs with Adaptive Computing Mapping](https://www.usenix.org/conference/osdi26/presentation/liu-yao) | OSDI 2026 | **[problem]** 任意 W/A 位宽无法直接映射到固定形状的 Tensor Core，最优拆法随矩阵 M 改变。<br>**[gap]** 总向上补到 INT8 浪费算术，逐 bitplane 执行又让中间值与 launch 开销放大。<br>**[approach]** 让 dispatcher 按形状和硬件在 bitwise、分解后低精度与填充等算术路径中选择。<br>**[evidence]** [OSDI 全文](https://www.usenix.org/system/files/osdi26-liu-yao.pdf) §6.4：A100-80GB 上相对 QServe 的报告加速为 TTFT 2.12×、TPS 1.72×；Jetson Orin 无法跑同一 QServe 对照。<br>**[takeaway]** 任意位宽的价值取决于映射表与权重物化成本，不能从逻辑 bit 数直接推导时延。 |
-| 2026 | [MixLLM: LLM Quantization with Global Mixed-precision between Output-features and Highly-efficient System Design](https://proceedings.mlsys.org/paper_files/paper/2026/hash/a66caa1703fe34705a4368c3014c1966-Abstract-Conference.html) | MLSys 2026 | **[problem]** 按输出 feature 灵敏度分配比特可比统一 W4 更保质，却容易生成难执行的混精形状。<br>**[gap]** 散落的高精度元素若靠稀疏 kernel 补算，会牺牲 Tensor Core 利用率。<br>**[approach]** 全模型联合选高精度输出列，重排连续化，再用统一 activation 精度和融合 GPU kernel 执行。<br>**[evidence]** [MLSys §§4.1、4.3](https://proceedings.mlsys.org/paper_files/paper/2026/file/a66caa1703fe34705a4368c3014c1966-Paper-Conference.pdf#page=8) 报告单 A100、vLLM、B2、1000 入/1000 出下 W4.4A8 输出吞吐为 FP16 的 1.41×，但模型清单写 Mistral 7B v0.3，测速段写 Mixtral-7B。<br>**[takeaway]** [作者基准脚本补丁](https://github.com/microsoft/MixLLM/blob/00263510f9760d3a1d958a388e0e7c25961a7d59/vllm_v0.9.0_patch/0003-add-more-benchmark-results.patch#L20-L71) 测的是 Qwen2.5-7B，且只给 10% INT8 权重组加 `--enforce-eager`；复测要对齐执行模式，不能把 1.41× 归给 MoE。 |
-| 2026 | [DartMoQP: A Unified Framework for Mixed-Precision Quantization and Pruning of Mixture-of-Experts Models](https://arxiv.org/abs/2612.18252) | arXiv 2026 (v1 preprint) | **[problem]** MoE 权重只剩一两位预算时，剪掉部分神经元和给保留部分多分一位要共同决策。<br>**[gap]** 先剪后量化会锁死分配，任意混排又会把一次专家计算拆成许多小核。<br>**[approach]** 把剪枝作为 0 bit 候选，按重建损失做动态规划，排序后把同位宽的微专家合并成连续块再执行。<br>**[evidence]** 附录 A.2：单张 32 GB 消费卡、Qwen3-30B-A3B、B=1，1 和 2 bpw 原型最佳生成速度分别为 14.2 与 13.2 tok/s，仍低于统一 FP8 的 16.5 tok/s。<br>**[takeaway]** 对照[作者另测的整模开销](https://github.com/zzningxp/DartMoQ/blob/91d0f499b8014b1b571fb37cbfb44c9f501d9321/roadmaps/inference_bench_1031.md#L27-L36)，名义 1/2 bpw 含元数据和未量化部分后为 1.695/2.626，不宜按权重位宽线性推算速度。 |
+| 2026 | [ULMoE: Algorithm-System Co-design for Efficient Ultra-Low-Bit MoE Compression and Serving](https://openreview.net/forum?id=wcQVK7UR0H) | [ICLR 2027 · Accept](https://openreview.net/forum?id=wcQVK7UR0H&noteId=hc63X2rNzy) | **[problem]** 稀疏路由使每个专家收到的行数较少，权重读取在较大服务批量下仍限制分组矩阵乘。<br>**[gap]** 超低位表示如果需要不规则查表或额外解码，容量下降未必能转成吞吐。<br>**[approach]** ULMoE 为专家分组矩阵乘设计两级整数尺度，每 64 个权重的元数据合并成对齐的 32 位字，连同权重平均 2.5 bit。<br>**[evidence]** [匿名稿 图 9](https://huggingface.co/datasets/ngocquanofficial/iclr2027-submissions/resolve/063d1e8e2404221fee796fbeb90058763265818e/pdfs/w/wcQVK7UR0H.pdf#page=18) 双 RTX PRO 6000、Qwen3-235B TP2、输入 122–130、输出 1024，离线 batch 128 时 GPTQ-Int4 与 ULMoE 分别为 1901 和 2376 tok/s。<br>**[takeaway]** Int4 到 B=209 为 2379 tok/s，ULMoE 到 B=256 为 3156 tok/s；等批的 1.25×、各自容量上限与在线 30 tok/s/user 的包络比 1.93× 口径不同。 |
+| 2026 | [Kameleo: In-Situ Activation-Precision Selection for Bit-Serial LLM Accelerators](https://arxiv.org/abs/2611.25971) | arXiv 2026 (Nov preprint) | **[problem]** bit-serial GEMM 的时间随激活尾数位数上升，但各层可接受的截断幅度不同。<br>**[gap]** 固定每层位宽的离线配置不能直接利用当前输入在执行时暴露的误差信号。<br>**[approach]** 同一次 bit-serial 累加沿途采集多个截断候选，用完整累加值作对照选择后续使用的尾数长度。<br>**[evidence]** [图 2b](https://arxiv.org/pdf/2611.25971#page=3) 在 WikiText-2 上扫容差 0.15–0.6，Llama2-13B、Llama3.1-8B、Qwen2.5-7B 和 Yi1.5-34B 的 prefill MXU 周期相对 W4A16 缩短 1.91–2.83 倍。<br>**[takeaway]** 四模型的 PPL 增幅均不超过 1% 只验证到容差 0.32，不能将上端倍率当等质量点，周期来自解析计数及 RTL 仿真。 |
+| 2026 | [ADAngel: Accelerating Arbitrary-Precision Quantized LLMs with Adaptive Computing Mapping](https://www.usenix.org/conference/osdi26/presentation/liu-yao) | OSDI 2026 | **[problem]** 任意 W/A 位宽无法直接映射到固定形状的 Tensor Core，最优拆法随矩阵 M 改变。<br>**[gap]** 总向上补到 INT8 浪费算术，逐 bitplane 执行又让中间值与 launch 开销放大。<br>**[approach]** 离线在目标设备上测量候选实现，运行时按矩阵形状查派发表，在 bitwise、分解与填充等算术路径中选择。<br>**[evidence]** [§6.4 图 12–13](https://www.usenix.org/system/files/osdi26-liu-yao.pdf#page=13) 的 A100-80GB、Llama-3-8B，对 QServe W4A8KV4 报告 TTFT 加速 2.12×、TPS 提高至 1.72 倍，分别扫 B=1/4 下的提示长度与 64/512 token 提示下的批量。<br>**[takeaway]** 两个指标来自不同扫描，Jetson AGX Orin 未能运行 QServe，不能沿用 A100 的对照。 |
+| 2026 | [MixLLM: LLM Quantization with Global Mixed-precision between Output-features and Highly-efficient System Design](https://proceedings.mlsys.org/paper_files/paper/2026/hash/a66caa1703fe34705a4368c3014c1966-Abstract-Conference.html) | MLSys 2026 | **[problem]** 按输出 feature 灵敏度分配比特可比统一 W4 更保质，却容易生成难执行的混精形状。<br>**[gap]** 散落的高精度元素若靠稀疏 kernel 补算，会牺牲 Tensor Core 利用率。<br>**[approach]** 全模型联合选高精输出通道，先重排成连续分区，分区共用 A8 输入，用融合 GPU kernel 处理不同权重位宽。<br>**[evidence]** [MLSys §§4.1、4.3](https://proceedings.mlsys.org/paper_files/paper/2026/file/a66caa1703fe34705a4368c3014c1966-Paper-Conference.pdf#page=8) 报告单 A100、vLLM、B2、1000 入/1000 出下 W4.4A8 输出吞吐为 FP16 的 1.41×，但模型清单写 Mistral 7B v0.3，测速段写 Mixtral-7B。<br>**[takeaway]** [作者基准脚本补丁](https://github.com/microsoft/MixLLM/blob/00263510f9760d3a1d958a388e0e7c25961a7d59/vllm_v0.9.0_patch/0003-add-more-benchmark-results.patch#L20-L71) 测的是 Qwen2.5-7B，且只给 10% INT8 权重组加 `--enforce-eager`；复测要对齐执行模式，不能把 1.41× 归给 MoE。 |
+| 2026 | [DartMoQP: A Unified Framework for Mixed-Precision Quantization and Pruning of Mixture-of-Experts Models](https://arxiv.org/abs/2612.18252) | arXiv 2026 (v1 preprint) | **[problem]** MoE 权重只剩一两位预算时，剪掉部分神经元和给保留部分多分一位要共同决策。<br>**[gap]** 先剪后量化会锁死分配，任意混排又会把一次专家计算拆成许多小核。<br>**[approach]** 把剪枝作为 0 bit 候选，按重建损失做动态规划，排序后把同位宽的微专家合并成连续块再执行。<br>**[evidence]** [附录 A.2](https://arxiv.org/pdf/2612.18252v1#page=13) 的单张 32 GB 消费卡、Qwen3-30B-A3B、B=1，1 和 2 bpw 原型最佳生成速度分别为 14.2 与 13.2 tok/s，仍低于统一 FP8 的 16.5 tok/s。<br>**[takeaway]** 对照[作者另测的整模开销](https://github.com/zzningxp/DartMoQ/blob/91d0f499b8014b1b571fb37cbfb44c9f501d9321/roadmaps/inference_bench_1031.md#L27-L36)，名义 1/2 bpw 含元数据和未量化部分后为 1.695/2.626，不宜按权重位宽线性推算速度。 |
 
 #### 用实时预算决定哪些权重值得保留精度
 
@@ -276,26 +316,35 @@
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [PagedWeight: Efficient MoE LLM Serving with Dynamic Quality-Aware Weight Quantization](https://arxiv.org/abs/2607.16184) | arXiv 2026 (preprint) | **[problem]** MoE 中请求、token 与被路由 expert 对低位误差的敏感度不同，统一 bit 预算会浪费显存或损伤质量。<br>**[gap]** 静态混精即使选对了敏感专家，也不能随 KV 压力回收或补回权重页。<br>**[approach]** 按请求的 KV 块占比汇总路由与 prompt 信号，结合离线灵敏度，优先移出每释放一字节预计损失最小的专家位平面，恢复时先回迁再提高位宽。<br>**[evidence]** [表 2–4](https://arxiv.org/html/2607.16184v1#S5.SS2) 中 Qwen1.5-MoE-A2.7B 在 RTX 6000 Ada 上的 LongBench 三项均分，约 10 GB 时为 17.0% 对 APL-3bit 的 12.2%，约 15 GB 时为 16.8% 对 APL-6bit 的 17.0%。<br>**[takeaway]** 长度 2048、B4、同占 12.28 GB 时，394.8 对 404.1 tok/s 比的是统一量化；要隔离动态迁页，另看关闭迁页的静态混精消融（C4 困惑度 10.06→10.33）。 |
-| 2026 | [Context-Aware Precision Scheduling for Small Language Models](https://arxiv.org/abs/2610.15640) | arXiv 2026 (preprint; Oct 11) | **[problem]** context 拉长后 attention 与 KV 时间侵蚀 decode deadline，短 prompt 上选出的静态权重档可能失效。<br>**[gap]** 按模型字节估时会忽略格式不同所走的 kernel，而永久采用最终低位档会提前损失质量。<br>**[approach]** 按上下文长度预排逐组权重切换，沿用 KV；[流式预取](https://arxiv.org/html/2610.15640v3#A6.T1)能重新载入高精度副本，只在原地降位则无法恢复已丢的信息。<br>**[evidence]** [表 A3.4](https://arxiv.org/html/2610.15640v3#A3.T4)：Radeon 780M、Llama-3.2-1B、16K、77 ms 目标下，动态方案与固定 Q8 的单步 P99 为 72.86/85.18 ms，KL 为 0.00574/0。<br>**[takeaway]** 同一 16K 实验把最终低位组合从第一步用到底，p99 还能降至 70.66 ms，但 KL 升至 0.03785；动态换档买的是质量与 deadline 的折中，不是全局最快。 |
-| 2026 | [The Price of Precision: A Calibrated Cost Model for Mixed-Precision LLM Serving](https://arxiv.org/abs/2610.15629) | arXiv 2026 (preprint; submitted Oct 11) | **[problem]** 跨后端用平均位宽直接预测 TTFT 或 TPOT 会漏掉 attention、固定开销和格式对应的 kernel。<br>**[gap]** 相同字节数的配置不保证相同延迟，某些更低位路径在 prefill 甚至更慢。<br>**[approach]** 从少量实测拟合分阶段、分组且随 context 变化的代价，加入预算求解后再运行混精配置。<br>**[evidence]** [表 A7.2、图 A7.3](https://arxiv.org/html/2610.15629v3#A7.SS3) 的 MI355X、Qwen3-4B、B8 decode，全量块 FP8 配置相对 BF16 的时延比从默认 vLLM Triton 的 2.22 降到调优 AITER Triton split-K 的 0.81，重校准后分配器才转向 FP8。<br>**[takeaway]** 换核要重估时间，均值也不保尾部：[表 A10.1](https://arxiv.org/html/2610.15629v3#A10.T1) 的 Radeon 780M、Llama-3.2-1B 上，校准与按字节估时的方案各测 4,608 步，均值 38.4/39.4 ms、KL 0.0066/0.0101，超过 60 ms 却有 13/7 步。 |
+| 2026 | [PagedWeight: Efficient MoE LLM Serving with Dynamic Quality-Aware Weight Quantization](https://arxiv.org/abs/2607.16184) | arXiv 2026 (preprint) | **[problem]** MoE 中请求、token 与被路由 expert 对低位误差的敏感度不同，统一 bit 预算会浪费显存或损伤质量。<br>**[gap]** 静态混精即使选对了敏感专家，也不能随 KV 压力回收或补回权重页。<br>**[approach]** 按请求的 KV 块占比汇总路由与 prompt 信号，结合离线灵敏度，优先移出每释放一字节预计损失最小的专家位平面，恢复时先回迁再提高位宽。<br>**[evidence]** [表 2–4](https://arxiv.org/pdf/2607.16184v1#page=9) 中 Qwen1.5-MoE-A2.7B 在 RTX 6000 Ada 上的 LongBench 三项均分，9.86 GB 时为 17.0% 对 APL-3bit 的 12.2%（9.40 GB），约 15 GB 时为 16.8% 对 APL-6bit 的 17.0%。<br>**[takeaway]** 长度 2048、B4、同占 12.28 GB 时，394.8 对 404.1 tok/s 比的是统一量化；要隔离动态迁页，另看关闭迁页的静态混精消融（C4 困惑度 10.06→10.33）。 |
+| 2026 | [Context-Aware Precision Scheduling for Small Language Models](https://arxiv.org/abs/2610.15640) | arXiv 2026 (preprint; Oct 11) | **[problem]** context 拉长后 attention 与 KV 时间侵蚀 decode deadline，短 prompt 上选出的静态权重档可能失效。<br>**[gap]** 按模型字节估时会忽略格式不同所走的 kernel，而永久采用最终低位档会提前损失质量。<br>**[approach]** 按上下文长度预排逐组权重切换，沿用 KV；[流式预取](https://arxiv.org/html/2610.15640v3#A6.T1)能重新载入高精度副本，只在原地降位则无法恢复已丢的信息。<br>**[evidence]** [表 A3.4](https://arxiv.org/pdf/2610.15640v3#page=17) 的 Radeon 780M、Llama-3.2-1B、两段留出文本、16K 上下文、77 ms 目标，动态方案与固定 Q8 的单步 P99 为 72.86/85.18 ms，KL 为 0.00574/0，达标率为 99.7%/83.1%。<br>**[takeaway]** 同一 16K 实验把最终低位组合从第一步用到底，p99 还能降至 70.66 ms，但 KL 升至 0.03785；动态换档买的是质量与 deadline 的折中，不是全局最快。 |
+| 2026 | [The Price of Precision: A Calibrated Cost Model for Mixed-Precision LLM Serving](https://arxiv.org/abs/2610.15629) | arXiv 2026 (preprint; submitted Oct 11) | **[problem]** 跨后端用平均位宽直接预测 TTFT 或 TPOT 会漏掉 attention、固定开销和格式对应的 kernel。<br>**[gap]** 相同字节数的配置不保证相同延迟，某些更低位路径在 prefill 甚至更慢。<br>**[approach]** 从少量实测拟合分阶段、分组且随 context 变化的代价，加入预算求解后再运行混精配置。<br>**[evidence]** [表 A7.2](https://arxiv.org/pdf/2610.15629v3#page=29) 的 MI355X、Qwen3-4B、B=8，块缩放 FP8 对 BF16 的 decode 时延比从默认 vLLM Triton 的 2.22 降到调优 AITER Triton split-K 的 0.81，后者 prefill 仍为 1.21。<br>**[takeaway]** 换核要重估时间，均值也不保尾部：[表 A10.1](https://arxiv.org/html/2610.15629v3#A10.T1) 的 Radeon 780M、Llama-3.2-1B 上，校准与按字节估时的方案各测 4,608 步，均值 38.4/39.4 ms、KL 0.0066/0.0101，超过 60 ms 却有 13/7 步。 |
 
 #### 在不同存储层和上下文按需购买精度
 
 ##### 怎样按层级带宽和上下文动态取精度？
 
-**同题辨析** · StrataFlux 把细化位放到慢层，Coffee 在 GEMM 与 KV 间选择精度。若 KV 各分区一满一空，先看 Allotrope 能否合池；若总容量或步时仍超限，再看 Downshift 如何让活跃请求降位。
+**同题辨析** · StrataFlux 让细化位留在慢层，Coffee 在 GEMM 与 KV 读路径上选择精度。先固定可运行批次与读取比例，再提高上下文长度，看节省的读取时间能否覆盖恢复与判定成本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
-| 2026 | [StrataFlux: Memory-Hierarchy-Native Low-Bit LLM Inference](https://arxiv.org/abs/2611.08363) | arXiv 2026 (Nov 5 preprint) | **[problem]** 单一低位 resident 权重或 KV 在容量紧张时可装下模型，但最敏感的请求遇到难例会掉质量。<br>**[gap]** 把全部高精度副本也常驻显存会丢掉可服务容量；同步搬运全部修正同样会破坏 decode。<br>**[approach]** 显存保留低位主体，把细化位放在更低存储层，只选择少量权重或 KV 并异步恢复。<br>**[evidence]** [全文](https://arxiv.org/pdf/2611.08363) Table A39：PG-19 128K、Llama-3.1-8B-Instruct 的 KVQuant 2-bit +1% outliers 加细化后 PPL 11.71→10.46，抓取比例为 1/128。<br>**[takeaway]** 应同时复测 fetch fraction、链路和 PPL；离线质量对照不是无限并发服务吞吐。 |
-| 2026 | [Elastic Precision: Software-Hardware Co-Design of a Mixed-Precision Architecture for Long-Context LLM Inference](https://arxiv.org/abs/2611.00915) | arXiv 2026 | **[problem]** 长上下文 decode 读 KV 的代价占比上升，统一低位又会在重要 token 和乘法中放大误差。<br>**[gap]** 固定精度不会随着上下文和访问分布改变；短上下文额外元数据还可能挤掉可用 batch。<br>**[approach]** Coffee 将逐 GEMM 精度选择与 KV 混精读取及低重要性 V 跳读共同设计到专用数据通路。<br>**[evidence]** [全文](https://arxiv.org/html/2611.00915) §6.3–6.4：288-accelerator 建模配置在长上下文最高是同模拟 PLENA 的 2.55× 吞吐，短上下文能效反低约 5–9%；4×B200 是另行实测参照。<br>**[takeaway]** 是专用架构与上下文长度的交互，不是现有 GPU 的可移植加速倍数。 |
-| 2026 | [Downshift: Workload-Adaptive LLM Serving with Dynamic KV Precision](https://arxiv.org/abs/2612.18060) | arXiv 2026 (v1 preprint) | **[problem]** 突发期间请求入场后仍会增长，KV 池可能在解码中途耗尽。<br>**[gap]** 仅在准入时限流预知不了增长，固定低精度又让轻载请求也承担质量损失。<br>**[approach]** 把嵌套 INT8 的低位独立成块，按缺页或步时压力释放到 INT4/K4V2，同一图通过逐页描述符读混合精度。<br>**[evidence]** Table 2b：单 RTX PRO 6000、Qwen3-8B、Azure Code 中档负载、KV 池限至 70%，在内存控制上加时延控制，SLO 达标率 65.2%→89.2%，抢占 483→199。<br>**[takeaway]** 这项消融测的是何时降精度，既不证明输出等同 BF16，也不能消化持续超过最低位容量的流量。 |
-| 2026 | [Unifying Mixed-Precision KV Cache Policies for LLM Serving with Allotrope](https://arxiv.org/abs/2612.14202) | arXiv 2026 (v1 preprint) | **[problem]** 多轮服务把同一模型的历史分成不同格式，各格式的容量需求随会话变化。<br>**[gap]** 按格式均分内存会一池满而另一池空，每步全量还原还会抵消压缩收益。<br>**[approach]** 虚拟页表把异构页映射到共享 slab，按查询量选择融合读取或还原后调用原生 attention，再合并分段结果。<br>**[evidence]** §7.5 Fig. 13a：RTX PRO 6000、Qwen3-32B-FP8、18 会话，在组合 attention 上再加共享池，TriAxialKV 命中率 40.4%→93.8%、吞吐 3.17×，DiffKV 仅 1.12×。<br>**[takeaway]** 先看各格式的闲置容量；若共享后总工作集仍装不下，消除分区浪费也救不了命中率。 |
+| 2026 | [StrataFlux: Memory-Hierarchy-Native Low-Bit LLM Inference](https://arxiv.org/abs/2611.08363) | arXiv 2026 (Nov 5 preprint) | **[problem]** 单一低位 resident 权重或 KV 在容量紧张时可装下模型，但最敏感的请求遇到难例会掉质量。<br>**[gap]** 把全部高精度副本也常驻显存会丢掉可服务容量；同步搬运全部修正同样会破坏 decode。<br>**[approach]** 显存保留低位主体，把细化位放在更低存储层，只选择少量权重或 KV 并异步恢复。<br>**[evidence]** [表 A39](https://arxiv.org/pdf/2611.08363#page=34) 的 PG-19 128K、KVQuant 2-bit + 1% outliers，按两 token 一组取回 1/128 的细化数据、K/V 各补 4 bit，Llama-3.1-8B-Instruct 的 PPL 从 11.71 降至 10.46，Qwen3-8B 从 14.40 降至 13.07。<br>**[takeaway]** 应同时复测 fetch fraction、链路和 PPL；离线质量对照不是无限并发服务吞吐。 |
+| 2026 | [Elastic Precision: Software-Hardware Co-Design of a Mixed-Precision Architecture for Long-Context LLM Inference](https://arxiv.org/abs/2611.00915) | arXiv 2026 | **[problem]** 长上下文 decode 读 KV 的代价占比上升，统一低位又会在重要 token 和乘法中放大误差。<br>**[gap]** 固定精度不会随着上下文和访问分布改变；短上下文额外元数据还可能挤掉可用 batch。<br>**[approach]** Coffee 将逐 GEMM 精度选择与 KV 混精读取及低重要性 V 跳读共同设计到专用数据通路。<br>**[evidence]** [表 3](https://arxiv.org/pdf/2611.00915#page=10) 的 PG-19、Llama-3.1-8B、114K 入 5K 出，288 颗加速器的建模吞吐为 Coffee 17960 tok/s（B=119）对 PLENA 7030 tok/s（B=147）。<br>**[takeaway]** 两者取各自最大可用批次，1.4K 入 0.2K 出、同为 B=4096 时能效反为 140.07 对 146.81 tok/J，4 张 B200 的实测是另一组。 |
+
+##### 突发负载下应合并缓存池还是降低精度？
+
+**同题辨析** · 某种格式频繁逐出而其他池空闲时，先用 Allotrope 的合池消融检查静态分区。总容量或步时仍超限时，再看 Downshift 降位与回验，观测抢占率、未提交输出和 SLO 达标率。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [Downshift: Workload-Adaptive LLM Serving with Dynamic KV Precision](https://arxiv.org/abs/2612.18060) | arXiv 2026 (v1 preprint) | **[problem]** 突发期间请求入场后仍会增长，KV 池可能在解码中途耗尽。<br>**[gap]** 仅在准入时限流预知不了增长，固定低精度又让轻载请求也承担质量损失。<br>**[approach]** 把嵌套 INT8 的低位独立成块，按缺页或步时压力释放到 INT4/K4V2，同一图通过逐页描述符读混合精度。<br>**[evidence]** [表 2b](https://arxiv.org/pdf/2612.18060#page=11) 的单 RTX PRO 6000、Qwen3-8B、Azure Code 中档负载、KV 池限至 70%，在内存控制上加时延控制，TTFT≤2 s 且平均 TPOT≤100 ms 的请求占比从 65.2% 升到 89.2%，抢占 483→199。<br>**[takeaway]** 此消融只检验何时降位，若需逐 token 匹配 INT8 还要按 §3.5 缓发并回验，持续过载时可能没有空闲算力。 |
+| 2026 | [Unifying Mixed-Precision KV Cache Policies for LLM Serving with Allotrope](https://arxiv.org/abs/2612.14202) | arXiv 2026 (v1 preprint) | **[problem]** 多轮服务把同一模型的历史分成不同格式，各格式的容量需求随会话变化。<br>**[gap]** 按格式均分内存会一池满而另一池空，每步全量还原还会抵消压缩收益。<br>**[approach]** 虚拟页表把异构页映射到共享 slab，按查询量选择融合读取或还原后调用原生 attention，再合并分段结果。<br>**[evidence]** [§7.5 图 13a](https://arxiv.org/pdf/2612.14202#page=12) 的 RTX PRO 6000、Qwen3-32B-FP8、18 会话，在组合 attention 上加共享池，TriAxialKV 命中率从 40.4% 升到 93.8%、吞吐 3.17×，DiffKV 从 32.3% 升到 39.5%、吞吐 1.12×。<br>**[takeaway]** TriAxialKV 的 2-bit 页占缓存的 79.2% 却只分到约三分之一容量，DiffKV 合池后工作集仍溢出，先区分分区浪费与总容量不足。 |
 
 <a name="kv-cache-quantization-9"></a>
 
-### KV Cache Quantization (11)
+<a name="kv-cache-quantization-11"></a>
+
+### KV Cache Quantization (16)
 
 区分压缩驻留字节、每步实际读流量、低位 attention 算术与容量改变后的排队。视频和扩散模型单独比较。
 
@@ -303,7 +352,7 @@
 
 ##### KV 容量下降能否减少每步读取时间？
 
-**同题辨析** · Oaken 评估硬件设计，JanusQuant 处理运行时异常，BitDecoding-FP4 面向稀疏 MLA。BiTonic 的同格式对照固定了驻留位宽，仍要对齐实际访问的历史子集。
+**同题辨析** · Oaken 评估专用硬件，JanusQuant 处理运行时异常，BitDecoding-FP4 只读稀疏 MLA 选出的历史。对照 SAW-INT4、BiTonic 和 KV-Kashin 时先固定读集、页池与 batch，再拆开写入、转换和 attention。早期按轴与旋转位置的选择见 [KIVI、KVQuant](kv-cache-memory.md#位宽怎样随通道位置或用途变化)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -312,19 +361,31 @@
 | 2026 | [SAW-INT4: System-Aware 4-Bit KV-Cache Quantization for Real-World LLM Serving](https://arxiv.org/abs/2604.19157) | arXiv 2026 (preprint) | **[problem]** 线上短输入与长输入对 KV 压力不同，压缩率一样并不意味着整机吞吐都提升。<br>**[gap]** 复杂 quant/dequant 即使提高压缩率，也可能在不缺显存、带宽的曲线左侧输给 BF16。<br>**[approach]** [作者的 SGLang 分支](https://github.com/togethercomputer/saw-int4/blob/e51bfa7291d52cd14b86e4c6ded6c002d0444ff0/README.md#introduction)把分块 Hadamard 旋转与逐 token 的 INT4 KV 写入融合，可在同一实现对照 BF16、裸 INT4 与带旋转 INT4。<br>**[evidence]** [全文附录 D、Fig. 5–6](https://arxiv.org/html/2604.19157)：单 H100-80GB/Qwen3-8B、平均输入 16,384、输出 1,024、并发 64，裸 INT4 对 BF16 的平均 TTFT 由逾 44 s 降至约 19 s，系统 TPS 高 41.4%，但活跃请求自己的 decode TPS 反而低。<br>**[takeaway]** 服务曲线必须设质量门槛：同模型 Table 3 的五任务均分是 BF16 70.84、裸 INT4 0.00、K/V 均做 BDR-128 后 69.97；附录服务曲线的 BDR 是 **只转 K**，不能把两个配置拼成一个质量—速度点。 |
 | 2026 | [BitDecoding-FP4: Native FP4 KV Cache Decoding via Algorithm-System Co-Design](https://arxiv.org/abs/2611.09825) | arXiv 2026 (Nov 6 preprint) | **[problem]** 超长上下文解码读完整历史 KV 时受带宽限制，存成 FP4 后先展开到高精度仍会占据关键路径。<br>**[gap]** 朴素 NVFP4 产生异常值与舍入误差，传统解量化再计算也没有用到原生 FP4 attention 算术。<br>**[approach]** 联用精度修正和原生 NVFP4 decode attention，并单独适配 sparse MLA 的存储。<br>**[evidence]** [全文](https://arxiv.org/html/2611.09825) Table 2：Hy4-preview 770B、1M 上下文 KV 由 BF16 90.46 GiB 降到 34.41 GiB；该 sparse MLA 路径固定只读 2,048 token，作者未报告 latency 提速。<br>**[takeaway]** 同一方案在 dense attention 可能减少算术耗时，而 sparse MLA 的主收益可能只是容量。 |
 | 2026 | [BiTonic: Unlocking NVFP4 KV Cache for Long-Context LLM Decoding on FP8 Tensor Cores](https://arxiv.org/abs/2612.13790) | arXiv 2026 (v1 preprint) | **[problem]** Hopper 上 NVFP4 KV 少读了字节，却需在 attention 前还原成可计算的操作数。<br>**[gap]** 通用解量化与重排会占掉节省的带宽，单比 BF16 还混入可驻留容量差异。<br>**[approach]** 平滑数值范围，写页时排好布局，在寄存器内重建 K，让加载与 V 解量化、FP8 计算跨 warpgroup 流水。<br>**[evidence]** Fig. 6：H100、vLLM、2048 入/6144 出、B=256，四模型相对同为 NVFP4 KV 的 FlashInfer FA2 达到 1.36–1.53× 输出吞吐，Qwen3-30B-A3B 为 TP2，其余 TP1。<br>**[takeaway]** 匹配驻留格式才能看执行差异，不能把相对 BF16 的峰值全归于计算，也不是原生 FP4 MMA。 |
+| 2026 | [KV-Kashin: Codebook-Free Two-Bit KV-Cache Compression](https://arxiv.org/abs/2612.44913v1) | arXiv 2026 (v1 preprint) | **[problem]** 两位 K 的长距离检索容易失真，向量量化又会把查表引入每步 decode。<br>**[gap]** 只按白噪声假设选旋转无法覆盖实际的注意力误差方向，单看最大批吞吐还会掩盖编码开销。<br>**[approach]** KV-Kashin 以两组符号向量和增益表示 K，按 query 加权细化符号，逐头拟合变换，读取时直接算分。<br>**[evidence]** [表 2](https://arxiv.org/pdf/2612.44913v1#page=8) 单 H200、SGLang、Qwen3-8B、关闭 radix cache、B=16、32K 入 512 出，BF16→KV-Kashin 的 TPOT 从 58.14 降到 47.02 ms，冷 TTFT 却从 11.89 增至 15.02 s。<br>**[takeaway]** 同表 6.91 倍容量是池内 token 数之比，32K RULER-13 得分 90.39 对 BF16 的 91.84，热前缀还需单测。 |
 
 #### 在访问时才决定实际读取多少位
 
 ##### 访问时能否只取一部分 bit？
 
-**同题辨析** · 渐进位平面按 query 补精度，LoopKV 能跨循环引用。重复读取的索引、引用展开和未对齐事务决定实际带宽节省。
+**同题辨析** · ReadKV 按 query 选位平面，LoopKV 还可跨循环引用，KeyWi 在误差上界太宽时从主机取回原件。把位平面、引用展开、判定和回传分开计时，避免把恢复流量的降幅当作请求加速。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
 | 2026 | [Read What Matters: Query-Adaptive Quantization for KV Caches (ReadKV)](https://arxiv.org/abs/2610.11245) | arXiv 2026 (preprint; Oct 8) | **[problem]** 不同 query 需要的 K/V 重建精度不同，缓存落盘位宽不必等于每步读入位宽。<br>**[gap]** 固定宽度设计在敏感读取上易失真，同时在不敏感读取也支付全部流量。<br>**[approach]** 用可渐进恢复的位平面，根据 query 只读必要部分并选择性载入更细量化级。<br>**[evidence]** [全文 Tables 2、11–12](https://arxiv.org/pdf/2610.11245v1)：灵活 reader 的 (8,4) 在六模型 C4 上距 Dense PPL 不足 0.7%，逻辑读量约 1/4、驻留约 1/2；另测受限 reader，A10G / Qwen2.5-7B 单层 / 8K / batch 1 的 graph 延迟为 0.105 ms，TurboQuant 为 0.154，BF16 为 0.051。<br>**[takeaway]** 不要把质量配置和计时配置拼成一个点：GPU 版固定 K/V 平分读预算；warm 状态下 (8,4) 的读写合计 9.71 MiB，略高于 TurboQuant 的 9.38 MiB，论文未测容量受限的在线吞吐。 |
 | 2026 | [LoopKV: Loop-Aware KV Cache Compression for Serving Looped Transformers](https://arxiv.org/abs/2611.04137) | arXiv 2026 (preprint, Nov 3) | **[problem]** 循环 Transformer 的不同 loop 会放大 KV 足迹，但不是每个 loop/layer 都需独立完整历史。<br>**[gap]** 对整机套统一位宽不能利用 loop 间相容性，分类型 kernel 还会制造过多次 launch。<br>**[approach]** 离线给每个 loop/layer 选存储或引用其他 loop 的计划，在线按 attention 分数补读 V 低位面，最终融合内核并 capture 整步。<br>**[evidence]** [全文](https://arxiv.org/html/2611.04137) Table 6：RTX PRO 6000，memory-optimized plan 加 V 精度选择后存量不变，逻辑读取由 220 降到 189 KiB/token，8K peak decode 535.1→561.6 tok/s。<br>**[takeaway]** 循环态复用是模型结构前提，不应推广到无跨 loop 状态的普通 decoder。 |
+| 2026 | [Loose Bounds Move Bytes: Certifying Quantized KV Cache Reads](https://arxiv.org/abs/2612.31856v1) | arXiv 2026 (v1 preprint) | **[problem]** 保留 CPU 原始 KV 时，误差上界过松会让本可直接使用的量化读回退到主机取数。<br>**[gap]** 分带范数忽略残差方向，同一局部注意力总变差阈值下容易多取 K/V。<br>**[approach]** KeyWi 存储沿 prefill 查询方向的有符号投影，分别界定舍入与遗漏分量的误差，按共享 KV 头决定是否回取。<br>**[evidence]** [表 1](https://arxiv.org/pdf/2612.31856v1#page=6) 单 A800、B=1、Llama-3.1-8B-Instruct、8-bit KV、阈值 0.05，150 条 LongBench/RULER 请求中，相对 16 带范数法每请求回传从 27.79 降至 5.09 GB，均时仅从 8.701 降至 8.484 s。<br>**[takeaway]** HotpotQA 子集反而从 1.318 增至 1.403 s，证明只约束实数算术下单次注意力的局部误差，仍需主机保留原件。 |
 
 #### 针对生成任务的误差传播和长程质量
+
+##### 哪些 KV 通道或层值得保留高精度？
+
+**同题辨析** · PN-Mix 用当前提示选 RoPE 通道对，KeepL0 只保护首层 K，KVSteer 检查不同层组升降位对 MoE 路由的共同影响。固定每 token 的实占字节，依次比较层内误差、路由变化和长生成任务分数。
+
+| Year | Paper | Venue | Distinct mechanism |
+|---|---|---|---|
+| 2026 | [PN-Mix: Pair-Norm Guided Mixed-Precision Key Cache Quantization for Efficient Long-Output LLM Inference](https://aclanthology.org/2026.emnlp-main.1265/) | EMNLP 2026 Main | **[problem]** 长生成要在很少的高精位预算下保住对注意力最敏感的 K 通道。<br>**[gap]** Kitty 按 K 幅值选通道，未显式计入 Q 与 RoPE 通道对的共同影响。<br>**[approach]** PN-Mix 在 prefill 汇总 Q、K 通道对的范数，按两者乘积分配高低位，后续页沿用该选择。<br>**[evidence]** [§6.4 表 5](https://aclanthology.org/2026.emnlp-main.1265.pdf#page=9) 单 A100-40GB、Qwen3-8B、141 入 32K 出、B=1，FP16、Kitty 和 PN-Mix (1) 的 decode 分别为 1299、2121、2036 s，B=32 时仅 PN-Mix 能装下（37.12 GB）。<br>**[takeaway]** 效率实验使用 K3/1、V2，表 2 的推理与代码任务对照保留 V16，不能将其分数直接标给这个速度点。 |
+| 2026 | [Locating the Errors That Matter in a Quantized KV Cache](https://arxiv.org/abs/2612.38796v1) | arXiv 2026 (v1 preprint) | **[problem]** Qwen2.5 的全 FP8 KV 能腾出页，却在部分任务上大幅掉分。<br>**[gap]** 按缓存整体重建误差选位宽，无法分辨是哪个层的 K 或 V 改变了注意力。<br>**[approach]** 作者逐层干预并固定尺度检验 K 的偏移效应，KeepL0 只将首层 K 保留为 BF16。<br>**[evidence]** [表 13、15](https://arxiv.org/pdf/2612.38796v1#page=10) 的 RTX PRO 5000 或 6000 Blackwell、vLLM 0.11、Qwen2.5-7B、8 GiB 池，FP8→KeepL0 令 GSM8K 从 4/100 恢复到 85/100，可存 token 从 299568 降到 294320。<br>**[takeaway]** 4096 入、128 出、B=8 两者同为 209.2 tok/s，换模型应重新定位敏感层，百题结果也不能证明优于 BF16。 |
+| 2026 | [KVSteer: Configuration-Aware Mixed-Precision KV Cache Allocation for Sparse MoE Models](https://arxiv.org/abs/2612.40477v1) | arXiv 2026 (v1 preprint) | **[problem]** MoE 中提高某组 KV 的位宽会改变下游专家选择，收益还受其他组精度影响。<br>**[gap]** 按局部重建误差或独立升位收益排序，可能错判一次等预算交换的净收益。<br>**[approach]** KVSteer 在实际路由下评估组间精度互换，复用未改变的前缀，利用部分样本给出的损失下界提前排除候选。<br>**[evidence]** [表 2](https://arxiv.org/pdf/2612.40477v1#page=7) 的 Qwen3-30B-A3B-Instruct-2507-FP8 在 12 组中选 3 组 Q8、其余 Q4，四任务均分 67.86% 对 KVTuner 的 66.21%，RULER 却为 88.45% 对 92.85%。<br>**[takeaway]** 表 3 的 4.93→1.49 小时只计搜索中的前向计算，缺少同负载服务时延和可复用的硬件测量条件。 |
 
 ##### 怎样量化长程生成中的质量累积损失？
 
