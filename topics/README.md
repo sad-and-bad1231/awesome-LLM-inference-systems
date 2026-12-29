@@ -4,7 +4,7 @@
 
 Eight technical topics connect principles, upstream implementations, engineering developments, industry practice and research literature. Each publication has one primary home; cross-links are encouraged.
 
-The research inventory contains **1160 source-curated papers across 44 engineering directions and 266 questions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
+The research inventory contains **1171 source-curated papers across 44 engineering directions and 267 questions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
 | Mechanism | Canonical entries | Sub-groups | Start with this question |
 |---|---:|---:|---|
@@ -15,8 +15,8 @@ The research inventory contains **1160 source-curated papers across 44 engineeri
 | [MoE & Sparse Execution](moe-sparse-execution.md) | 113 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Diagnose a slow MoE layer](moe-sparse-execution.md#diagnose-a-slow-moe-layer). |
 | [Runtime & Scheduling](runtime-scheduling.md) | 188 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
 | [Distributed & Disaggregated Serving](distributed-serving.md) | 163 | 5 | Which phase owns the state, and who pays for moving it? [Locate the bottleneck](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy). |
-| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 116 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
-| **Total** | **1160** | **44** | |
+| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 127 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
+| **Total** | **1171** | **44** | |
 
 ## SAGE 剖析入口
 
@@ -121,7 +121,8 @@ The research inventory contains **1160 source-curated papers across 44 engineeri
 
 - **能直接比较**的首选是同一论文、同一测试床里只改变一项机制的消融。跨论文若模型、精度、输入与生成长度、并发、硬件、基线或统计窗口不同，只比较机制与适用条件。结果均沿用原条目的来源，未独立复现实验。
 - **研究、上游与生产各回答一层问题。** 论文支持指定条件下的实验或推导。代码支持某版本存在一条实现路径，还要查设备、模型、开关和回退。企业报告仅支持披露过的环境。服务 API、离线测试和生产流量不可互相替代。
-- **记录形式与全文状态分开看。** 1141 篇有五段记录，19 篇为简述。参见[12 月 12 日对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)，该批统计是历史记录。当前 35 篇全文待核或待重核，含全部 19 篇简述和 16 篇五段记录。[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)列出 32 篇，含 DepCache 和 FlashGen。此后另标记 [DiffSpec](decoding-acceleration.md#硬件专家集合和视觉历史如何改变验证预算)，已核对会议摘要和作者演示，正文的精度、批量与计时范围待核。其摘要、制品和旧定位可供追查，暂不据其做性能排名。Diff-MoE、MoE-APEX 和 oFFN 补成五段记录，全文仍待核。[RoMeo](quantization-compression.md#离群激活该保留高精迁移还是拆分) 和 [JanusQuant](quantization-compression.md#kv-容量下降能否减少每步读取时间) 保留历史五段记录，本轮未重新取得论文全文。其余条目也应按证据栏核对版本。
+- **记录形式与全文状态分开看。** 1154 篇有五段记录，17 篇为简述。参见[12 月 12 日对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)，该批统计是历史记录。当前 33 篇全文待核或待重核，含全部 17 篇简述和 16 篇五段记录。[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)列出 32 篇，含 DepCache 和 FlashGen。此后另标记 [DiffSpec](decoding-acceleration.md#硬件专家集合和视觉历史如何改变验证预算)，已核对会议摘要和作者演示，正文的精度、批量与计时范围待核。其摘要、制品和旧定位可供追查，暂不据其做性能排名。Diff-MoE、MoE-APEX 和 oFFN 补成五段记录，全文仍待核。[RoMeo](quantization-compression.md#离群激活该保留高精迁移还是拆分) 和 [JanusQuant](quantization-compression.md#kv-容量下降能否减少每步读取时间) 保留历史五段记录，尚未重新取得论文全文。
+- **基准测试的补核范围。** [IPDPS 跨加速器能耗研究](benchmarking-analysis.md#如何界定采样窗口与设备能耗边界)与 [Euro-Par 的 Tenstorrent 研究](benchmarking-analysis.md#端侧与异构设备的标称算力能兑现多少)已取得原文，从简述补齐五段。[LMTracer](benchmarking-analysis.md#如何低扰动关联请求主机和设备事件) 本轮仅复核计时内核，历史论文的图表与生产数据仍需复核，单独列出，未改变原有全文标记。
 
 [离线比较器生成方式](../CURATION.md#离线同题比较) · [企业档案](../organizations/README.md) · [上游项目](../communities/README.md)
 
