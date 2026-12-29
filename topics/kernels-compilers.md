@@ -240,7 +240,7 @@ Automated kernel engineering is an optimization loop: define the operator and wo
 
 ## Research directions (6)
 
-Six directions organize the full bibliography; use the short reading routes below before scanning the paper tables.
+先按真实批次找耗时最长的一段。长提示的注意力已有成熟的分块实现，短 query、稀疏选块和多卡归约还要按形状选路。下表从算子走到整步，重点看换成同机调优基线后，少读、少算或少等待是否仍能缩短交付时间。
 
 | Direction | Papers | What to work on |
 |---|---:|---|
@@ -365,7 +365,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 不同阶段或长度的任务怎样填满同一批？
 
-**同题辨析** · POD 需要两类阶段同时就绪，PackInfer 依靠长短任务互补。全部是短 decode 时，前一种机会消失，后一种仍取决于如何组包。
+**同题辨析** · POD 重叠 prefill 和 decode，PackInfer 则合并短请求、切分长请求。POD 表 5 的双 A100、Llama-3-8B 上，Sarathi 加 POD 后，两档请求的 P99 完成时间都缩短，遇到 200 ms 级停顿的请求占比在 1.1 QPS 从 2.05% 升至 3.17%，在 1.2 QPS 却从 5.07% 降至 2.29%。还需按混批比例查在途请求的停顿。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -376,7 +376,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 如何组织索引和稀疏块以减少不规则访问？
 
-**同题辨析** · AttentionIndex 先付建索引成本，CompactAttention 合并查询行的候选页，FSA 和 LightningMoBA 从 KV 侧组织复用。固定命中位置重放可隔离布局收益，再恢复在线选块，比较完整 prefill、混批停顿和长文质量。
+**同题辨析** · AttentionIndex 建索引，CompactAttention 合并候选页，FSA 从 KV 侧复用。LightningMoBA 表 1 改为每行动态选块，匹配 FlashMoBA Top-16 平均保留量后，RULER 总均分上升，64K 五个模型却都掉分。先固定选块重放以隔离布局收益，再恢复路由按长度验质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -387,7 +387,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 能否少做打分或复用旧选择？
 
-**同题辨析** · DTS 用代表点给 tile 打分，HISA 筛块，MISA 选头，IndexCache 跳层，Linear Indexer 改写打分式。LIGER 将 prefill 粗筛与 decode 分桶分开。逐层检验召回，再固定质量看总时延，尤其检查短输入下建表开销是否反超。
+**同题辨析** · HISA 筛块，MISA 选头，IndexCache 跳层，Linear Indexer 改打分式，LIGER 分阶段选策略。DTS 表 III 单计 LLaMA 的 32 层掩码构造，32K 慢于 XAttention，64K 几乎持平，128K 才明显占优。还要在同等质量下计入稀疏 attention，再找整段预填的交点。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -402,7 +402,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 找第 K 个阈值需要读完所有分数吗？
 
-**同题辨析** · 时序 GVR 借前一步猜阈值，自采样 GVR 从当前行猜，两者仍要验证候选。LiteTopK 把筛选并入打分，DoSA 则以安全界跳过部分点积。分别计实际打分数、写回显存前的候选数和重试次数，再按同一规则处理并列分数。
+**同题辨析** · 时序 GVR 借上一步猜阈值，自采样 GVR 从当前行猜，两者都要验证。自采样 GVR §5.3 的 B200 非拆分流式测试中，重试的 30 例有 20 例慢于最快无状态对手，首轮成功的 2,342 例仅 22 例落后。与 LiteTopK 的少写回、DoSA 的少算点积比较时，需统一同分规则并单计重试。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -415,7 +415,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 如何把不同 mask 和稀疏结构降成高效内核？
 
-**同题辨析** · FlexAttention 与 Flashlight 在相同掩码复用次数下才好比较，SAS 还管 KV 索引，STOF 把搜索扩到融合边界。HieraSparse 则要把压缩的 K 和 V 放到稀疏指令允许的操作数一侧。剪枝后线性层的 [SpMM](#少量请求如何高效读取剪枝权重) 另看。
+**同题辨析** · Flashlight 图 5 在 H100 上用 vLLM 重放 Mooncake 请求，Softcap 胜过 FlexAttention，Causal 却落后。FlexAttention 的因果核更快，还能复用块掩码。按形状复用次数比较首次与稳态耗时，再查 SAS 的 KV 索引、STOF 的融合边界和 HieraSparse 的稀疏操作数约束。剪枝权重另看 [SpMM](#少量请求如何高效读取剪枝权重)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -429,7 +429,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 低位 attention 怎样兼顾尺度、布局和累加误差？
 
-**同题辨析** · SageAttention 系列改乘法与累加，BitDecoding 解决解包供给，TriAttention 同时改变稀疏度。保持选中位置不变才能归因数值格式。
+**同题辨析** · SageAttention 改乘法与累加，BitDecoding 优化解包，FOSCAR 折叠尺度修正。FOSCAR §6.1 的 B200 解码核用 INT4 对 TensorRT-LLM FP8 的几何平均加速为 1.28×，对原生 NVFP4 为 1.00×（0.88–1.20×）。两种 4 位核分别输出 BF16 和 FP8，需计入下游转换。与 TriAttention 比还要固定稀疏读集。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -492,7 +492,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 如何去掉整数 attention 中的浮点转换？
 
-**同题辨析** · 只量化矩阵乘仍要为 softmax 进出浮点域。在同一 Arm 核上依次比较 FP16、Quant-Only 与整数流水的时延和能耗，再用相同模型查近似误差。
+**同题辨析** · Arm 上的 Quant-Only 仍为 softmax 进出浮点域。IntAttention 表 1 中 Qwen3-1.7B 换整数近似后，WikiText 困惑度降低，六项任务均分却从 55.12% 变为 55.02%。应在相同任务质量门槛下核对省下的转换时间与能耗。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -545,7 +545,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 改写计算图时，哪些中间结果能省掉或跨步复用？
 
-**同题辨析** · Mirage 在一次计算中寻找等价图，InferGen 从跨步依赖推导可保留的状态，AutoKernel 检查替换单核会否切断原图融合。先量整图差值，再用单项与组合消融定位原因。复用跨步状态时还要核对分叉和回退后的前缀。
+**同题辨析** · Mirage 搜索图内等价改写，InferGen 推导跨步状态。逐核择优可能错过组合。按 AutoKernel 表 5 的 TPU v7x、Llama-3.2-3B、B=4、KV=512 单步中位数相减，单换 RMSNorm 多花 0.342 ms，换过 attention 后再换它却省 0.410 ms。跨步复用还要核对回退后的状态。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -558,7 +558,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 如何让 tile 程序适配不同设备？
 
-**同题辨析** · TileLang 将调度写进程序，ThunderKittens 与 HipKittens 暴露设备组织。跨平台结论要同时给直接迁移与本机重调两条曲线。
+**同题辨析** · TileLang 可表达分工，但移植 ThunderKittens 时，专职搬运会占用寄存器。HipKittens 表 2 的 MI355X、8192 阶 BF16 方阵乘里，专设和不设搬运 wave 在 192×256 输出块上几乎持平，后者扩到 256×256 才从 1,281 升至 1,610 TFLOPS。迁移时要拆开测分工和块大小。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -604,7 +604,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 融合哪段中间张量最能减少往返？
 
-**同题辨析** · CODA 从 GEMM 尾处理切入，ZipFusion 在读取权重或 KV 时解压，LLMFolder 还引入函数近似。后者需独立报告误差，不能按等价变换处理。
+**同题辨析** · CODA 融合 GEMM 尾处理，LLMFolder 另引入函数近似。解压融合还要看显存带宽。ZipFusion 图 11 中固定批量，ZipServ 在 RTX PRO 6000 上快过 SGLang，在 H100 和 GB200 上却更慢。固定压缩格式，拆开测解码开销、少写的字节和扩批收益。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -619,7 +619,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 如何表达跨块依赖与软件流水？
 
-**同题辨析** · ClusterFusion 利用簇内协作，Event Tensor 显式记录就绪，Twill 搜索流水。依赖正确只是起点，还要确认等待方没有占满生产者所需资源。
+**同题辨析** · ClusterFusion 用簇内协作，Event Tensor 标明就绪，Twill 搜索流水。减少等待可能增加内核启动开销。DynaFlow 图 14 的双 B200、Llama-3-8B、ShareGPT 上，以启用 CUDA Graph 的 vLLM 为 1，完整优化吞吐为 1.14，禁用图后为 0.96。比较调度时需固定图模式，检查等待方是否挤占生产者资源。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -644,7 +644,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 何时拆开大核让多个阶段重叠？
 
-**同题辨析** · 多段方案让相邻阶段并行，整核测量说明形状改变会重排优劣。用独立调优过的图执行作底线，逐段加入同步。
+**同题辨析** · SubGPU 划分 SM，FuseFlow 按依赖切开通信与计算。Understanding GPU Megakernels 图 8 在八卡 H100 上分别调好 GEMM 和 AllReduce，同批量下注意力输出投影和 MLP 下投影的通信量相同，融合后快过 1% 的 11 个点中却有 10 个来自 MLP 下投影。应按形状比较隐藏的通信与让出 SM 后的 GEMM 减速。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -696,7 +696,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 谁发起通信，谁决定何时换计划？
 
-**同题辨析** · KIWI 把提交工作交给 CPU，Purlin 拆开算法与数据通路，Theseus 关注跨 rank 一致切换。分别测小消息提交、稳态带宽、切换暂停和积压清空，另查图捕获前是否已预热所有通信形状。
+**同题辨析** · 小批 MoE 可能卡在通信提交。KIWI 图 7 用 CPU 代理提交通信，MI300X 每节点八卡，两节点上每卡不超过 16 个 token 时，BF16 分发加合并延迟最低，四节点时边界移到 32。Purlin 分离算法与通路，Theseus 协调更换计划。路由突变时还需计预热、跨 rank 暂停与积压清空时间。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -733,7 +733,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 循环状态何时写回、缓存或重放？
 
-**同题辨析** · DeltaLog 存增量，KVBuffer 缓冲多步输入，ReplaySSM 从检查点重放。平均少写不保证尾部更短，单列刷新步和回滚步。
+**同题辨析** · DeltaLog 存增量，KVBuffer 缓冲多步输入，ReplaySSM 从检查点重放。KVBuffer 表 4 的 ShareGPT 常规解码中，Nemotron-3-Nano-4B 在每秒 1 个请求时与逐步更新吞吐持平，8 个时高约 7%。多请求同时刷新或回滚时，停顿能否满足 P99 时限？
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -753,7 +753,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 如何把设备瓶颈与测量环境分离？
 
-**同题辨析** · KPerfIR 决定收集什么，KREX 隔离计时区，Warpline 插桩到二进制。核对在途工作是否排空，以及排空本身会否破坏原有重叠。
+**同题辨析** · KPerfIR 选择探针，Warpline 插桩二进制，KREX 隔离计时区。共享卡调优时还能选对核吗？KREX 图 10 以 H20 独占首跑排序为准，各轨迹 Kendall τᵦ 中位数在无隔离、KREX、独占重测下分别为 0.432、0.857、0.820。还要检查排空在途工作是否破坏原有重叠。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -791,7 +791,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 给 agent 什么工具和真实任务上下文？
 
-**同题辨析** · KernelSeek 给可验证的最小环境，JustGoal 减少专用工具，KernelOPT 从真实 dispatch 出发。只有固定题目、预算和可见参考，才能归因工具。
+**同题辨析** · KernelSeek 给最小验证环境，JustGoal 减少专用工具，KernelOPT 把候选接回真实调用。KernelOPT 表 7 的 L1-052、L2-034 单核分别快 610.19×、30.75×，整图仅 1.01×、0.994×。固定题目、预算及参考可见性，沿原调用图查热点占比、布局转换和调度时间。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|

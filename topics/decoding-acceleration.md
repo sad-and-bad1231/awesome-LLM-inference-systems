@@ -203,12 +203,12 @@ Read [DeepSeek](../organizations/DeepSeek.md), [MiniMax](../organizations/MiniMa
 
 ## Research directions (5)
 
-Engineering directions organize the research literature by primary mechanism; related work may cross topic boundaries.
+投机解码先明确用哪个模型、哪种采样规则作参照。精确验证能保住目标分布，是否更快还取决于每轮真正交付多少 token，以及起草、验证和状态恢复要花多久。扩散模型则先确定哪些位置可以提交，再看单轮成本与总轮数。
 
 | Direction | Papers | What to work on |
 |---|---:|---|
 | [Draft Models & Candidate Generation](#draft-models--candidate-generation-34) | 34 | 先问谁生成候选。比较 MTP、并行块与目标状态复用，分开计训练代价、逐位存活率和起草时间。 |
-| [Training-Free & Self-Speculation](#training-free--self-speculation-28) | 28 | 没有独立草稿时，权衡保留多少历史、少执行多少层、从哪些旧片段检索候选。 |
+| [Training-Free & Self-Speculation](#training-free--self-speculation-28) | 28 | 减少独立草稿的训练或驻留成本时，怎样选历史、复用权重或检索候选？早退模型另查训练要求。 |
 | [Tree & Parallel Verification](#tree--parallel-verification-26) | 26 | 固定候选分布，对照树形、验证规则和跨轮并行。循环深度模型另查最深轮提交与纠错。 |
 | [Serving Control & State Management](#serving-control--state-management-34) | 34 | 比较固定及自适应预算，跟踪物理行、状态提交和路径重叠如何改变单请求延迟与全批吞吐。 |
 | [Diffusion & Non-AR Generation](#diffusion--non-ar-generation-18) | 18 | 说明哪个模型决定输出，再比较去噪轮数、缓存有效性、峰值显存与流式可交付前缀。 |
@@ -315,7 +315,7 @@ Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 
 ##### 怎样把连续接受和拒绝路径写进训练目标？
 
-**同题辨析** · SpecDiff-2 强调连续前缀，RCSD 引入偏好，REAL 估计期望接受长度，Draft-OPD 还重放被拒路径。固定块长、采样器与训练算力，按首个拒绝位置分层，比较只保留接受段、加入拒绝段及再加位置衰减后三者的后段存活率和吞吐。
+**同题辨析** · SpecDiff-2 优化连续前缀，RCSD 引入偏好，REAL 估计期望接受长度。Draft-OPD 还重放拒绝段。表 3 的 Qwen3-4B 去掉位置衰减后三项都变慢，但表 8 在 0.50–0.95 间换衰减因子，四项平均接受长度仅在 6.24–6.26 波动。换域后应先检验等算力下重放能否减少早期拒绝。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -340,7 +340,7 @@ Draft/Target 组合、MTP、候选生成与相关多模态 Speculation。
 
 ##### 如何低成本修正并行依赖或缩短串行尾部？
 
-**同题辨析** · Domino 修正一次生成的 logits，DSpine 在更早的骨干层逐层传入前驱信息，ChainFlow 外推潜变量，常驻投影路线减少访存。将提案质量变化和同一提案执行变快分开测。
+**同题辨析** · Domino 改 logits，DSpine 逐层传入前驱信息，ChainFlow 外推潜变量再展开树。ChainFlow 表 9 的 B300、Qwen3.5-4B 上，并发从 1 到 8，ChainFlow 对同并发 AR 吞吐从 1.85× 降到 0.94×，DFlash 为 1.66× 到 1.39×。前者每请求送验 33 行，应先配平行数再比较依赖修正。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -387,7 +387,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 长历史草稿只保留什么工作集？
 
-**同题辨析** · Windowed-MTP 用固定窗，MagicDec 联合选预算和长度，LongSpec 还读目标 KV。对循环模型，RIPE 检验能否只保留深轮 KV，另见[沿循环深度推进候选块](#循环模型怎样让起草和深层验证交叠)。
+**同题辨析** · Windowed-MTP 留近窗，MagicDec 联合选预算和长度，LongSpec 还读目标 KV。循环模型另有深度维。RIPE 表 5 中 Ouro-1.4B 在窗外只留最深一轮，窗口为 64 时，24 题中仅 2 题在 2,048 token 内生成结束符，全缓存为 23 题。需等字节比较保留提示各轮与扩大近窗，另见[循环验证](#循环模型怎样让起草和深层验证交叠)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -398,7 +398,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 怎样从目标验证或检索结果更新草稿历史？
 
-**同题辨析** · TriForce 检索目标历史，Dustin 合并多种信号，Vegas 借上轮验证信息。保存全历史的开销仍在，重点查每轮少读多少和检索花多久。草稿不变、只压验证传输的对照见[PanoSpec](kv-cache-memory.md#如何验证压缩草稿或补偿被删文本)。
+**同题辨析** · 先问选页会不会改变目标验证。TriForce、Vegas、ASPIRE 最后仍用全量 KV。Dustin 的效率实验连目标端也只读选集，默认预算 512 个位置（作者稿 v1 第 14 页）。RAPID 则改变验证 logits。固定候选，与全量目标比下一词分布及首拒位置，再计检索开销。只压验证传输见 [PanoSpec](kv-cache-memory.md#如何验证压缩草稿或补偿被删文本)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -412,7 +412,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 能否少跑几层再用深层验证？
 
-**同题辨析** · LayerSkip 需要训练，CATS 增加中间验证，KnapSpec 选子模块。比较相同模型的正常解码、早退提案和级联验证，才能分出训练与执行收益。
+**同题辨析** · LayerSkip 训练浅层早退，CATS 加中间验证，KnapSpec 挑子模块。LayerSkip §6.2 的 HumanEval 加速对照是未经这项训练的 AR。要判断执行本身能省多少，先用训练后同一权重跑完整 AR、早退草拟与逐层验证，比提交序列和总耗时，再单列训练前后的任务质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -446,7 +446,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 如何从后缀、重复片段或已有计算得到候选？
 
-**同题辨析** · Lookahead 从并行路径积累候选，SuffixDecoding 与 SSSD 搜历史，AgSpec 还将工作区文件转换成 agent 输出格式。JIT 从已验证的隐状态在线拟合，LiveDraft 则先判断新帧是否推翻了旧句，见 [Frontiers](../frontiers/README.md#real-time-multimodal--interactive-inference)。把请求内重复、跨请求重复和冷启动分开回放，另计索引更新。
+**同题辨析** · Lookahead 积累并行候选，JIT 在线拟合，SSSD 查后缀，AgSpec 转换工作区格式，LiveDraft 检查[新帧](../frontiers/README.md#real-time-multimodal--interactive-inference)是否推翻旧句。在 Spec-Bench 上，纯后缀落后于 EAGLE-3。SuffixDecoding 低分时回退到 EAGLE-3，相对 AR 快 2.5×，单用 EAGLE-3 为 2.4×（第 8 页）。按重复率拆分索引成本和回退频率。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -474,7 +474,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 节点预算给树宽、树深还是动态剪枝？
 
-**同题辨析** · EAGLE-2 按置信度展开，Sequoia 与 CAST 计入执行成本，AdaTree 在每轮起草后重估是否值得再扩一层。固定树可能仅因执行路径更短而变快；先用原树形走一遍固定路径，再换拓扑，分别量提交量和轮时。
+**同题辨析** · EAGLE-2 按置信度展开，Sequoia、CAST 计入执行成本，AdaTree 逐层决定是否扩展。How Far Can Draft Trees Go 表 13 在单 H800 上固定状态，合并 80 个请求的第 12、16、20 轮，冻结树对动态路径快 6.89%，对原树形的固定回放仅 −0.11%，区间跨零。换树形能否提高完整请求吞吐仍需同路径验证。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -576,7 +576,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 怎样根据历史收益改变提案和停止时机？
 
-**同题辨析** · 后缀树依赖重复，学习式停止依赖反馈，HedgeSpec 在草稿器间选择。突发切换任务时要量策略滞后和探索损失。
+**同题辨析** · 后缀法依赖重复，学习式停止依赖反馈，HedgeSpec 还要评估未选草稿器。表 2 的 Llama-3.1-8B 上，一次 EAGLE 前向 2.497 ms，已是一次 Hedge 更新的约 6 倍。任务突变时固定总算力，对照最佳静态单草稿，统计全部前向成本和切换后少提交的 token。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -589,7 +589,7 @@ N-gram/检索/自投机与模型自身的低成本草稿路径。
 
 ##### 同批请求的起草与验证深度如何分配？
 
-**同题辨析** · 给定全批预算，HeteroSpec 按上下文分档，ECHO 在少数深度门控，D-cut 逐请求裁验证前缀，ForeSpark 提前到起草前就决定哪些位置不算。固定可用验证行数，对照先起草再裁和直接少起草，分别量实际执行的草稿行、目标行、图填充和最终提交量。
+**同题辨析** · HeteroSpec 按上下文分档，ECHO 门控，D-cut 起草后裁验证前缀，ForeSpark 在起草前裁。D-cut 表 1 的 Qwen3-8B、并发 32 下，块长从 8 增至 16，平均接受量上升，五任务平均吞吐却从 AR 的 1.31× 降到 1.21×，MT-Bench 更从 1.09× 降到 0.97×。应先调好固定块长，再验提前裁剪省下的草稿成本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -632,7 +632,7 @@ SpecMemo 限制验证树的临时工作区；HybridSpec 管的是下一轮必须
 
 ##### 如何让起草与验证不再全程串行？
 
-**同题辨析** · Mirror 和 HeadStart 用验证中间层提前分支，后者要同时猜中边界与锚点。MineDraft 在两批之间流水，Spec-MK 把下轮工作放进验证空闲的 SM，SpecPilot 搜索系统配置。先分单请求与双批吞吐，再用相同图形状逐项扣回验证减速、未命中重算与同步时间。
+**同题辨析** · Mirror 和 HeadStart 从验证中间层分支，MineDraft 跨批流水，Spec-MK 利用空闲 SM。HeadStart 附录 C 的并行路径还用了融合草稿核，串行对照保留原核。要量出重叠本身的收益，应同核同图切换串并行，计入猜错边界或锚点的重算与验证减速，另报双批吞吐。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -683,7 +683,7 @@ SpecMemo 限制验证树的临时工作区；HybridSpec 管的是下一轮必须
 
 ##### 哪些位置、头和层可以跨轮复用？
 
-**同题辨析** · SparseD 与 Step-dLLM 复用稀疏模式，DyLLM 和 ES-dLLM 选择重算位置。分开量错过状态变化的影响与刷新成本。
+**同题辨析** · Step-dLLM 表 2 分开检验刷新和按头分配。在 LLaDA-1.5、GSM8K、90% 稀疏下，不刷新时均分预算的 SparseD 与按头分配的 Step-dLLM 分别得 29.64% 和 35.18%。每隔总步数的 20% 刷新一次，SparseD 的刷新变体与 Step-dLLM 分别得 43.90% 和 61.79%。与 DyLLM、ES-dLLM 比须计入刷新时间。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -711,7 +711,7 @@ SpecCTMC 的参照是明确定义的随机事件过程；Self-Speculative Masked
 
 ##### 生成单位或采样过程改变后怎样定义正确性？
 
-**同题辨析** · 按解掩码顺序验证、生成离散概念和连续时间事件采样的参考过程不同。先确定守恒的是哪种分布，再比较任务完成时间。
+**同题辨析** · NCM 改为生成多尺度代码，掩码自投机按解掩码顺序验证。SpecCTMC 保持相同事件时钟和标记规则下的 DirectCTMC 路径分布。图 3 在同样的接受率和调用削减量下换卡，GSM8K 深度 8 在 L40S 上超出显存。正确性确定后，还得按序列长度查合批代价和峰值显存。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|

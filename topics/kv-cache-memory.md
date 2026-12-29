@@ -275,16 +275,16 @@ The offline engine [defaults to truncation off](https://github.com/deepseek-ai/D
 
 ## Research directions (6)
 
-Start with the failing operation. For reuse, check which states are valid at the same position. For compression, distinguish what was discarded from what remains reachable. For offload, compare the last required read with the point at which computation would have to wait.
+以长会话回访为例。完整前缀命中可以省去对应的预填充计算。若文档改序、历史被压缩或索引已逐出，命中长度就无法单独预测质量与首字时间。沿下表追踪状态是否有效、能否访问、能否在计算前送达。
 
 | Direction | Papers | First problem to inspect |
 |---|---:|---|
-| [Prefix & Session Reuse](#prefix--session-reuse-48) | 48 | [P1](#p1-find-the-right-prefix-and-preserve-its-identity) · [P2](#p2-repair-a-moved-or-edited-context) · [P3](#p3-keep-sessions-and-workflow-state-between-calls) |
-| [Eviction, Compression & Quantization](#eviction-compression--quantization-64) | 64 | [C1](#c1-size-the-retained-working-set) · [C2](#c2-encode-the-retained-state-cheaply) · [C3](#c3-recover-quality-or-change-the-workload-contract) |
-| [Sparse KV Retrieval](#sparse-kv-retrieval-28) | 28 | [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
-| [Offloading & Tiered Storage](#offloading--tiered-storage-36) | 36 | [O1](#o1-restore-reusable-state-on-the-first-token-path) · [O2](#o2-feed-live-decode-history-or-move-attention-near-storage) · [O3](#o3-retain-idle-state-without-stalls-or-wear) |
-| [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-23) | 23 | [D1](#d1-reuse-state-across-replicas-and-model-variants) · [D2](#d2-place-and-move-state-for-an-active-request) |
-| [Paging & Cache Allocation](#paging--cache-allocation-7) | 7 | [A1](#a1-map-physical-pages-without-blocking-growth) · [A2](#a2-share-hbm-between-model-parameters-and-active-kv) |
+| [Prefix & Session Reuse](#prefix--session-reuse-48) | 48 | 相同文本换了前文，还能复用哪段状态？ [P1](#p1-find-the-right-prefix-and-preserve-its-identity) · [P2](#p2-repair-a-moved-or-edited-context) · [P3](#p3-keep-sessions-and-workflow-state-between-calls) |
+| [Eviction, Compression & Quantization](#eviction-compression--quantization-64) | 64 | 删掉哪些历史会伤及后续追问，保留部分怎样少占字节？ [C1](#c1-size-the-retained-working-set) · [C2](#c2-encode-the-retained-state-cheaply) · [C3](#c3-recover-quality-or-change-the-workload-contract) |
+| [Sparse KV Retrieval](#sparse-kv-retrieval-28) | 28 | 每轮少读历史，能覆盖建索引和补取的时间吗？ [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
+| [Offloading & Tiered Storage](#offloading--tiered-storage-36) | 36 | 冷前缀来得及读回吗，何时重算更快？ [O1](#o1-restore-reusable-state-on-the-first-token-path) · [O2](#o2-feed-live-decode-history-or-move-attention-near-storage) · [O3](#o3-retain-idle-state-without-stalls-or-wear) |
+| [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-23) | 23 | 远端副本能否被当前请求及时读到，改过权重后还能否沿用？ [D1](#d1-reuse-state-across-replicas-and-model-variants) · [D2](#d2-place-and-move-state-for-an-active-request) |
+| [Paging & Cache Allocation](#paging--cache-allocation-7) | 7 | 空闲字节能否组成下一步所需的页，代价由谁承担？ [A1](#a1-map-physical-pages-without-blocking-growth) · [A2](#a2-share-hbm-between-model-parameters-and-active-kv) |
 | **Total** | **206** | |
 
 ## 同题对照
@@ -352,7 +352,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 怎样暴露共享前缀并保持请求身份？
 
-**同题辨析** · Prompt Cache 预先划分模块位置，KaleidoKV 和 ContextPilot 调整证据顺序，SOLO 调整可交换字段。先测排列变化对答案的影响，再看规划开销和实际少算的 token。主机要不要接收逐出块，另见 [HotPrefix](#会话状态放在哪层以及怎样恢复)。
+**同题辨析** · RAG 文档改序后，即使前缀能精确复用，答案仍可能变化。ContextPilot 的 LoCoMo 对照中 k=100 时首字更快，评审分数却从 0.437 降至 0.420。对 KaleidoKV、SOLO 应先全重算检验改序，再同序比较复用时间。Prompt Cache 则预划模块位置。写回见 [HotPrefix](#会话状态放在哪层以及怎样恢复)。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -381,7 +381,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 前文未知时能在离线构造阶段纠偏吗？
 
-**同题辨析** · SurroKV 用固定占位前文改变写入的状态，在线仍能换用不同选择器。固定重算预算，交叉比较独立编码与占位编码、原选择器与新选择器，避免把构造收益归给选点。
+**同题辨析** · 占位前文的收益取决于在线选点。SurroKV 表 3 中 10% 重算、1,024 个占位 token 让 ProphetKV 在 LongBench 提高 2.3 分，CacheBlend 反降 0.7 分，换到 RULER 两者都提高。保持选点器不变，再换前文类型和位置，检验离线校正能否迁移。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -389,7 +389,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何延迟绑定位置或修正错位注意力？
 
-**同题辨析** · LazyAttention 与 MiniPIC 把位置绑定推迟到读时。位置能重映射仍可能残留旧前文的语义，应用换位置和换前文两个独立扰动检验。
+**同题辨析** · 文档移到第二段，LazyAttention 和 MiniPIC 可在读时给 K 绑定新位置，但换掉前文还会改变隐状态。CacheSlide 要求复用片段的相对次序不变（FAST 论文 PDF 第 7 页）。固定文档，分别只改位置编号、只替换等长前文，与各自全重算逐层比输出误差。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -411,7 +411,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 修改、删除或切换状态时旧影响如何处理？
 
-**同题辨析** · HYPIC 组合线性段状态，KVEraser 学习消除影响，LRAgent 区分基座和适配器。[Same Text, Different Cache](benchmarking-analysis.md#缓存改变后怎样验证决策保持一致) 在可见文本相同的情况下分别改旧状态和位置编号，能分开检查删除与重排的影响。
+**同题辨析** · HYPIC 的线性段组合要求输入隐状态相同。独立编码后，即使关闭全注意力层，表 4 中 Qwen3.5-35B-A3B 与全重算的状态差异仍达 8.92%（平均相对 L2 误差）。对 KVEraser 的擦除和 LRAgent 的适配器切换，可按 [Same Text, Different Cache](benchmarking-analysis.md#缓存改变后怎样验证决策保持一致) 分开改变旧状态与位置编号。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -422,7 +422,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何在预算内分配并执行修补？
 
-**同题辨析** · Budgeted Repair 按连续语义单元分配预算，CARE-PIC 先选要加载的块。CacheSmith 和 DARIC 关心修补何时执行，SpliceServe 进一步限制每轮占用的层数。固定选择和重算量，同时报新请求的 TTFT 与在途请求的最长输出停顿，均值可能掩盖一次长停顿。
+**同题辨析** · Budgeted Repair 选语义单元，CARE-PIC 选加载块，SpliceServe 将修补按层拆开。RaReCache 图 9 的 A100 跨模型复用中，已有源 KV、重算 30% 时，P99 TTFT 约在每秒 20 个请求时优于全预填，中位数约需 30 个。固定重算量再换调度，检查在途请求最长停顿。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -495,7 +495,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何从近期注意力和连续片段选历史？
 
-**同题辨析** · StreamingLLM 保留起始与近窗，H2O 累积历史贡献，SnapKV 在提示末尾决策，ChunkKV 保持片段。长生成切换主题最能区分这些信号。
+**同题辨析** · 流式生成稳定不保证还能找到旧证据。StreamingLLM 表 8 同留 3,500 个位置，Llama-2-7B-chat 的 NarrativeQA 得分在保留开头 4 个和近窗时为 11.6，首尾平分为 18.2。把证据移到中段再切换主题，对照 H2O 的累积贡献、SnapKV 的末尾观察和 ChunkKV 的整段保留。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -508,7 +508,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 被删内容再次变重要时如何补回？
 
-**同题辨析** · ArkVale 与 FlexiCache 保留外部副本，RefreshKV 定期刷新，SmallKV 借小模型补充。算上完整备份与刷新峰值后再判断容量收益。
+**同题辨析** · 长文转表格时，偶尔全读能替代重选吗？RefreshKV 表 4 的 Llama-3.1-8B、0.5K 预算、每 10 步刷新，只有全读而不重选时 F1 为 0，重选但不用全读输出时为 16，完整缓存为 43。对 ArkVale、FlexiCache 的外部召回和 SmallKV 的补选，还需计入后备空间和刷新停顿。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -519,7 +519,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何把总预算分到层、头和上下文？
 
-**同题辨析** · PyramidKV 按层分配，DuoAttention 选头，HAPC 同时改头预算与头内选点。先给每头相同的最低配额，再只替换分数，检查收益是否只是救回了近空的头。GQA 下还要核对保留项实际释放了多少物理页。
+**同题辨析** · PyramidKV 分层，DuoAttention 分头。HAPC 表 6 以 KVzip 为基础，在 20% 预算下做了 20 组配对。每头已有保底配额时，用探针选 token 使准确率平均再增 4.1 个百分点，再用探针分配头间预算仅增 0.8 个百分点。GQA 下还需验证同样的保留量能释放多少物理页。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -555,7 +555,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何按输出扰动选择或补偿被删信息？
 
-**同题辨析** · CriticalKV、DropKV 估算删除扰动，OBCache 与 MomentKV 补偿被删项，L-C1/L-C2 则修正合并槽位。先固定删除或合并集合再开补偿，同时计入统计量的字节和每步额外读取。
+**同题辨析** · CriticalKV、DropKV 估计删除扰动，OBCache、MomentKV 补偿删除。按 L-C1/L-C2 表 1 的头维 128 计算，9 个 token 合成一个带因子槽，每层每 KV 头从 4,608 B 变为 1,676 B，只省约 64%。先固定合并集合开关补偿，再按等字节比任务质量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -572,7 +572,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 位宽怎样随通道、位置或用途变化？
 
-**同题辨析** · KIVI、KVQuant 研究异常方向和旋转位置，Kitty 与 PM-KVQ 动态留位。只压草稿的方案还保留完整目标缓存，应按两者合计。
+**同题辨析** · KIVI、KVQuant 按轴与旋转位置处理异常，Kitty、PM-KVQ 动态留位。只压草稿时，K4V4 原型（附录 E）省下 67%–71% 的草稿缓存字节，峰值仍由 BF16 预填充决定，解码反比 BF16 投机慢 18%–33%。先校验批量验证的提交轨迹，再合计两端的峰值和逐步读量。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -672,7 +672,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何以近似索引缩小检索范围？
 
-**同题辨析** · PQCache 付出聚类成本，Twindex 多级精排，Self-Indexing 让压缩键兼任索引。短回答先算索引构建能否摊销，长回答再看索引增长。Coarse Semantic Blocks 在当前 prompt 就用上新建的索引，还要把首次拟合和峰值显存算进去。
+**同题辨析** · PQCache 先聚类，Twindex 多级精排，Self-Indexing 让压缩键兼作索引。Coarse Semantic Blocks 表 2 在 Qwen3.5-4B、512K、预算 1/16 下，用通用文本、RULER-5 样例、当前提示前 64K 拟合质心，MK-3 分别为 1%、91%、95%。换成未见领域，能否跨请求复用质心来省首次拟合？
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -716,7 +716,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 相邻查询何时能复用上一步的注意力结果？
 
-**同题辨析** · 跨头共享的是本步检索下标，MAC-Attention 则用先前查询的计算结果，并为新增尾部补算。保持完整 KV 不变，比较不同匹配率下的修补、回退和全扫时延，再检查近似匹配对输出的影响。
+**同题辨析** · MAC-Attention 复用先前查询的输出并补算尾段。表 5 的 H100、匹配窗 1,024、KV 预算 1% 下，匹配和负载均衡共约 38 μs，已占 32K 注意力路径过半。保留完整 KV，缩短上下文并降低匹配率，测何时全扫更快及近似匹配的误差。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -741,7 +741,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 主 KV 还在时为什么仍要重算前缀？
 
-**同题辨析** · UlaCache 处理已选地址怎样落到实页，FolioKV 先检查产生下一次选集所需的历史索引。固定主 KV 和解码路径，只换解锁时的回收次序，分开量冷请求和同会话第二轮。
+**同题辨析** · UlaCache 映射已选地址，FolioKV 还保护下轮选址用的索引。表 6 固定解码端，四个 512K 会话只换读取计划，后续轮预填仍零命中。只换回收顺序则恢复完整前缀命中，冷启动稍慢。主机空间缩小时，回访几次才值得同时保留索引和 KV？
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -781,7 +781,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 读压缩表示、恢复中间态还是直接重算？
 
-**同题辨析** · HCache 存中间态再恢复，CacheFlow 在 token 与层两个维度切分重算。把链路排队加入成本模型，找出从恢复切回重算的阈值。
+**同题辨析** · HCache 存隐状态再投影，CacheFlow 在层和 token 间拆分重算。按层同精度比较，隐层宽度大于 2 × KV 头数 × 头维时，存隐状态反而更大。HCache §7 的免改模型路径限于 MHA。换 GQA 后需把实际读量、投影及链路排队与重算比较。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -834,7 +834,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何组织设备直读、复用和流水缓冲？
 
-**同题辨析** · Dual-Blade 改存储通道，KVDrive 保热窗口，DirectKV 重排读取。固定热集后看重复字节和缓冲峰值，才能判断省的是容量还是带宽。
+**同题辨析** · Dual-Blade 改通道，KVDrive 留热窗，DirectKV 省中转。FlashOffloading §6.4.3 在 910C、GLM-5.2、64K、B=4 下开启双阶段卸载，ITL 多 15.2 ms，CopySFA 比 SFA 仅多 0.1 ms。作者把另 8.8 ms 归因于 MoE 同步等待，可配平各 rank 的缺页量再验。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -845,7 +845,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 超压时如何限制活跃集合与批量？
 
-**同题辨析** · TideCache 调整预留，OrbitFlow 允许暂停，SparseServe 限制批量。要把被暂停请求的等待也计入尾延迟，防止以少服务换稳定。
+**同题辨析** · TideCache 调预留，OrbitFlow 暂停请求，SparseServe 在工作集装不下前限制批量。SparseServe 图 15 的 LWM-7B、LongBench 消融里，关闭批量控制后到达率从 0.25 升至 0.30 请求/秒，反复加载让吞吐下降 29.52%。按相同到达流统计重载量和包含暂停的尾延迟。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -898,7 +898,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 ##### 跨副本如何定位状态并避免重复生产？
 
-**同题辨析** · TokenLake 在多个实例间拆分 attention，LMCache 提供共享层，Nebula 能登记尚未完成的生产，PTStore 处理所有权和热点复制，KVFlow 通过实例间访问压差决定何时增副本。CoRE 给出去重的反例：远端副本仍存在，访问路径却可能已经断了。
+**同题辨析** · Nebula 登记生成中的块，LMCache 共享已存块，PTStore、KVFlow 调整副本。CoRE 表 2 在四张 910B 上只做逐出下沉和读后删除，SWE-rebench 平均 TTFT 较基线增 21%，再开全局共享则较基线降 37.2%。SWE-agent 原已命中 94.7%，完整方案反慢 9.7%。先量新增的可达前缀，再算跨卡读成本。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -925,7 +925,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 ##### 链路上压多少才抵消编解码？
 
-**同题辨析** · CacheGen 按网络调码率，视频编码路线对量化后整数无损，KVServe 和其他方案把执行代价纳入选择。无损的参照物应写到具体张量。
+**同题辨析** · CacheGen 随链路调码率，KVServe 还可跳过压缩。KVServe 图 12 的 GSM8K、HumanEval 短输入上，固定压缩的编解码成本超过传输节省。按相同带宽和排队深度，找出压缩、直传、重算的完成时间交点。视频编码方案逐位恢复的是量化整数，原始浮点 KV 的误差另验。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -950,7 +950,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 ##### 首批数据该按块、热度还是层先发？
 
-**同题辨析** · FlowKV 按块流水，SmartGen 热块优先，ReKV 按层送完整提示。让第一步先开算以后，还要检查等待是否转移到第二个 token。
+**同题辨析** · FlowKV 按块流水，SmartGen 先送热块再补齐，ReKV 边收下层 KV 边重算上层。SmartGen 图 12 中，解码实例带宽从 32 降至 15 Gbps，相对传完整 KV，第二个 token 的加速比从 2.5× 升至 3.3×，但前两层和选页元数据已占满链路。再延后冷块会在哪一步开始拖慢输出？
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
