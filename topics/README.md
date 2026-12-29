@@ -4,19 +4,19 @@
 
 Eight technical topics connect principles, upstream implementations, engineering developments, industry practice and research literature. Each publication has one primary home; cross-links are encouraged.
 
-The research inventory contains **1171 source-curated papers across 44 engineering directions and 267 questions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
+The research inventory contains **1179 source-curated papers across 44 engineering directions and 267 questions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
 | Mechanism | Canonical entries | Sub-groups | Start with this question |
 |---|---:|---:|---|
 | [Kernels & Compilers](kernels-compilers.md) | 159 | 6 | Which kernel actually ran, and what dominates its cost? [Follow the dispatch](kernels-compilers.md#trace-the-dispatch-before-optimizing-a-kernel). |
 | [KV Cache & Context Memory](kv-cache-memory.md) | 206 | 6 | When is a prefix hit usable by attention? [Follow one request](kv-cache-memory.md#start-here-follow-one-request). |
-| [Decoding Acceleration](decoding-acceleration.md) | 141 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
+| [Decoding Acceleration](decoding-acceleration.md) | 140 | 5 | Which part of draft → verify → commit limits tokens/s? [Find the failing part of the round](decoding-acceleration.md#find-the-paper-by-the-failing-part-of-the-round). |
 | [Quantization & Compression](quantization-compression.md) | 74 | 6 | Does a smaller format reduce bytes, or also change arithmetic? [Diagnose the execution path](quantization-compression.md#quantization-diagnosis). |
-| [MoE & Sparse Execution](moe-sparse-execution.md) | 113 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Diagnose a slow MoE layer](moe-sparse-execution.md#diagnose-a-slow-moe-layer). |
-| [Runtime & Scheduling](runtime-scheduling.md) | 188 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
-| [Distributed & Disaggregated Serving](distributed-serving.md) | 163 | 5 | Which phase owns the state, and who pays for moving it? [Locate the bottleneck](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy). |
-| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 127 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
-| **Total** | **1171** | **44** | |
+| [MoE & Sparse Execution](moe-sparse-execution.md) | 112 | 4 | Is the bottleneck placement, activation exchange, expert compute, or history selection? [Diagnose a slow MoE layer](moe-sparse-execution.md#diagnose-a-slow-moe-layer). |
+| [Runtime & Scheduling](runtime-scheduling.md) | 190 | 6 | Where does queue, token budget, or execution shape create a stall? [Follow a batch](runtime-scheduling.md#source-lab-follow-a-batch-not-just-the-token-budget). |
+| [Distributed & Disaggregated Serving](distributed-serving.md) | 165 | 5 | Which phase owns the state, and who pays for moving it? [Locate the bottleneck](distributed-serving.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy). |
+| [Benchmarking & Systems Analysis](benchmarking-analysis.md) | 133 | 6 | Does the benchmark reproduce the target load and report the right latency? [Start with measurement boundaries](benchmarking-analysis.md#overview--principles). |
+| **Total** | **1179** | **44** | |
 
 ## SAGE 剖析入口
 
@@ -162,10 +162,10 @@ if __name__ == "__main__":
 
 - **能直接比较**的首选是同一论文、同一测试床里只改变一项机制的消融。跨论文若模型、精度、输入与生成长度、并发、硬件、基线或统计窗口不同，只比较机制与适用条件。结果均沿用原条目的来源，未独立复现实验。
 - **研究、上游与生产各回答一层问题。** 论文支持指定条件下的实验或推导。代码支持某版本存在一条实现路径，还要查设备、模型、开关和回退。企业报告仅支持披露过的环境。服务 API、离线测试和生产流量不可互相替代。
-- **记录形式与全文状态分开看。** 1171 篇有五段记录，0 篇为简述。参见[12 月 12 日对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)，该批统计是历史记录。当前仍有 33 篇全文待核或待重核。五段齐全仅表示记录结构完整。摘要、演示与制品能支持的结论和仍待查证的问题，见各条记录。[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)列出 32 篇，含 DepCache 和 FlashGen。此后另标记 [DiffSpec](decoding-acceleration.md#硬件专家集合视觉历史与输出进度如何改变验证预算)，已核对会议摘要和作者演示，正文的精度、批量与计时范围待核。其摘要、制品和旧定位可供追查，暂不据其做性能排名。
-- **算子、缓存与解码。** [算子与编译](kernels-compilers.md#papers-159)、[KV 缓存](kv-cache-memory.md#papers-206)和[解码加速](decoding-acceleration.md#papers-141)合计 506 篇均有五段记录。本次据公开制品、摘要或作者演示补全算子 5 篇、缓存 1 篇的记录，三个专题仍分别有 6、3、1 篇全文待核。InstAttention 另有可读前身稿，定稿的结论需单独查证。
-- **调度与分布式服务。** [运行时与调度](runtime-scheduling.md#papers-188)和[分布式服务](distributed-serving.md#papers-163)各有 7 篇全文待核或待重核。后者原有的 7 篇简述已依据可查摘要、会议资料或作者制品补成五段，每条都列出仍需查证的问题。此次未新增可读全文。
-- **量化、稀疏执行与评测。** [量化](quantization-compression.md#papers-74)、[MoE](moe-sparse-execution.md#papers-113) 和[评测](benchmarking-analysis.md#papers-127)分别有 4、3、2 篇全文待核或待重核。Quantix、LILo、EuroMLSys 工作负载选择研究和 HPCA 云原生推理研究依据公开摘要或制品补齐五段，四篇均保留待核标记。Diff-MoE、MoE-APEX 和 oFFN 仍待核实定稿。[RoMeo](quantization-compression.md#离群激活该保留高精迁移还是拆分) 和 [JanusQuant](quantization-compression.md#kv-容量下降能否减少每步读取时间) 已核对公开脚本，尚未重新取得论文全文。
+- **记录形式与全文状态分开看。** 1179 篇有五段记录，0 篇为简述。参见[12 月 12 日对照核验](../reviews/QUESTION_COMPARISONS_20261212.md)，该批统计是历史记录。当前仍有 33 篇全文待核或待重核。五段齐全仅表示记录结构完整。摘要、演示与制品能支持的结论和仍待查证的问题，见各条记录。[上次全文审核](../reviews/EIGHT_TOPIC_EVIDENCE_REVIEW_20261211.md)列出 32 篇，含 DepCache 和 FlashGen。此后另标记 [DiffSpec](decoding-acceleration.md#硬件专家集合视觉历史与输出进度如何改变验证预算)，已核对会议摘要和作者演示，正文的精度、批量与计时范围待核。其摘要、制品和旧定位可供追查，暂不据其做性能排名。
+- **算子、缓存与解码。** [算子与编译](kernels-compilers.md#papers-159)、[KV 缓存](kv-cache-memory.md#papers-206)和[解码加速](decoding-acceleration.md#papers-140)合计 505 篇均有五段记录。本次据公开制品、摘要或作者演示补全算子 5 篇、缓存 1 篇的记录，三个专题仍分别有 6、3、1 篇全文待核。InstAttention 另有可读前身稿，定稿的结论需单独查证。
+- **调度与分布式服务。** [运行时与调度](runtime-scheduling.md#papers-190)和[分布式服务](distributed-serving.md#papers-165)各有 7 篇全文待核或待重核。后者原有的 7 篇简述已依据可查摘要、会议资料或作者制品补成五段，每条都列出仍需查证的问题。此次未新增可读全文。
+- **量化、稀疏执行与评测。** [量化](quantization-compression.md#papers-74)、[MoE](moe-sparse-execution.md#papers-112) 和[评测](benchmarking-analysis.md#papers-133)分别有 4、3、2 篇全文待核或待重核。Quantix、LILo、EuroMLSys 工作负载选择研究和 HPCA 云原生推理研究依据公开摘要或制品补齐五段，四篇均保留待核标记。Diff-MoE、MoE-APEX 和 oFFN 仍待核实定稿。[RoMeo](quantization-compression.md#离群激活该保留高精迁移还是拆分) 和 [JanusQuant](quantization-compression.md#kv-容量下降能否减少每步读取时间) 已核对公开脚本，尚未重新取得论文全文。
 - **基准测试的补核范围。** [IPDPS 跨加速器能耗研究](benchmarking-analysis.md#如何界定采样窗口与设备能耗边界)与 [Euro-Par 的 Tenstorrent 研究](benchmarking-analysis.md#端侧与异构设备的标称算力能兑现多少)已取得原文，从简述补齐五段。[LMTracer](benchmarking-analysis.md#如何低扰动关联请求主机和设备事件) 已据 [SOSP 作者稿 §7](https://weiliu.pro/files/sosp26_lmtracer.pdf#page=11) 复核采集开销和优化消融。[修复瓶颈后的生产观测](https://weiliu.pro/files/sosp26_lmtracer.pdf#page=13)另列。该文此前未计入全文待核数。
 
 [离线比较器生成方式](../CURATION.md#离线同题比较) · [企业档案](../organizations/README.md) · [98 个上游仓库](../communities/README.md#open-source-systems--grouped-by-execution-boundary)
