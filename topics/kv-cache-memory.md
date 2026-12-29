@@ -182,13 +182,13 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 | Direction | Papers | First problem to inspect |
 |---|---:|---|
-| [Prefix & Session Reuse](#prefix--session-reuse-48) | 48 | [P1](#p1-find-the-right-prefix-and-preserve-its-identity) · [P2](#p2-repair-a-moved-or-edited-context) · [P3](#p3-keep-sessions-and-workflow-state-between-calls) |
-| [Eviction, Compression & Quantization](#eviction-compression--quantization-62) | 62 | [C1](#c1-size-the-retained-working-set) · [C2](#c2-encode-the-retained-state-cheaply) · [C3](#c3-recover-quality-or-change-the-workload-contract) |
-| [Sparse KV Retrieval](#sparse-kv-retrieval-27) | 27 | [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
+| [Prefix & Session Reuse](#prefix--session-reuse-49) | 49 | [P1](#p1-find-the-right-prefix-and-preserve-its-identity) · [P2](#p2-repair-a-moved-or-edited-context) · [P3](#p3-keep-sessions-and-workflow-state-between-calls) |
+| [Eviction, Compression & Quantization](#eviction-compression--quantization-63) | 63 | [C1](#c1-size-the-retained-working-set) · [C2](#c2-encode-the-retained-state-cheaply) · [C3](#c3-recover-quality-or-change-the-workload-contract) |
+| [Sparse KV Retrieval](#sparse-kv-retrieval-28) | 28 | [S1](#s1-choose-what-to-retrieve-under-an-accuracy-budget) · [S2](#s2-supply-a-live-sparse-read-without-stalling) · [S3](#s3-reduce-prefill-work-without-changing-decode-inference-claims) |
 | [Offloading & Tiered Storage](#offloading--tiered-storage-36) | 36 | [O1](#o1-restore-reusable-state-on-the-first-token-path) · [O2](#o2-feed-live-decode-history-or-move-attention-near-storage) · [O3](#o3-retain-idle-state-without-stalls-or-wear) |
-| [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-22) | 22 | [D1](#d1-reuse-state-across-replicas-and-model-variants) · [D2](#d2-place-and-move-state-for-an-active-request) |
+| [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-23) | 23 | [D1](#d1-reuse-state-across-replicas-and-model-variants) · [D2](#d2-place-and-move-state-for-an-active-request) |
 | [Paging & Cache Allocation](#paging--cache-allocation-7) | 7 | [A1](#a1-map-physical-pages-without-blocking-growth) · [A2](#a2-share-hbm-between-model-parameters-and-active-kv) |
-| **Total** | **202** | |
+| **Total** | **206** | |
 
 ## 同题对照
 
@@ -196,7 +196,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 **前沿问题 · 选页提前，为什么读盘仍会晚？** MFlashKV 从第 ℓ−2 层的 MoE 前开始选页，到第 ℓ 层 attention 前只有该 MoE 和第 ℓ−1 层的计算时间。选页、查缓存、规划和读回共用这段时间。固定选页结果，分别延后提交、打乱物理布局，区分提交太晚与随机读太慢。
 
-**回流后还要验证什么？** [FolioKV](#主-kv-还在时为什么仍要重算前缀) 的必要索引缺了一页，就无法从主 KV 的最长命中处继续。[PREMIX](#如何分开管理完整历史与循环检查点) 即使找到多个合法恢复点，也要比较回读与剩余重算。固定回流轨迹，依次记录主 KV 最长命中、所有必需状态共同可用的位置、实际恢复位置和首字时间。前两项之差查缺页，后两处位置之差查代价决策，再用同一到达流验证排队是否抵消节省。
+**回流后还要验证什么？** [FolioKV](#主-kv-还在时为什么仍要重算前缀) 的必要索引缺了一页，就无法从主 KV 的最长命中处继续。[PREMIX](#如何分开管理完整历史与循环检查点) 即使找到多个合法恢复点，也要比较回读与剩余重算。固定回流轨迹，依次记录主 KV 最长命中、所有必需状态共同可用的位置、实际恢复位置和首字时间。前两项之差查缺页，共同可用位置与实际恢复位置之差查代价决策，再用同一到达流验证排队是否抵消节省。
 
 **从上游到企业实现**
 
@@ -220,11 +220,11 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
-- **Prefix & Session Reuse** · [怎样暴露共享前缀并保持请求身份？](#怎样暴露共享前缀并保持请求身份)（4） · [如何识别拼接后需要补算的 token？](#如何识别拼接后需要补算的-token)（6） · [前文未知时能在离线构造阶段纠偏吗？](#前文未知时能在离线构造阶段纠偏吗)（1） · [如何延迟绑定位置或修正错位注意力？](#如何延迟绑定位置或修正错位注意力)（3） · [如何显式利用示例、子图和片段依赖？](#如何显式利用示例子图和片段依赖)（5） · [修改、删除或切换状态时旧影响如何处理？](#修改删除或切换状态时旧影响如何处理)（4） · [如何在预算内分配并执行修补？](#如何在预算内分配并执行修补)（7） · [能否训练模型适应非前缀复用？](#能否训练模型适应非前缀复用)（2） · [会话回流不确定时逐出谁？](#会话回流不确定时逐出谁)（4） · [会话状态放在哪层以及怎样恢复？](#会话状态放在哪层以及怎样恢复)（5） · [工作流如何暴露可保留或可丢弃的记忆？](#工作流如何暴露可保留或可丢弃的记忆)（7）
-- **Eviction, Compression & Quantization** · [如何从近期注意力和连续片段选历史？](#如何从近期注意力和连续片段选历史)（6） · [被删内容再次变重要时如何补回？](#被删内容再次变重要时如何补回)（4） · [如何把总预算分到层、头和上下文？](#如何把总预算分到层头和上下文)（5） · [能否学习未来价值并在写入时筛选？](#能否学习未来价值并在写入时筛选)（6） · [如何减少观察窗口和位置偏差？](#如何减少观察窗口和位置偏差)（4） · [如何按输出扰动选择或补偿被删信息？](#如何按输出扰动选择或补偿被删信息)（5） · [位宽怎样随通道、位置或用途变化？](#位宽怎样随通道位置或用途变化)（7） · [如何消除跨层或低秩冗余？](#如何消除跨层或低秩冗余)（6） · [如何联合编码相关块和变换分量？](#如何联合编码相关块和变换分量)（4） · [如何把解码融入实际读取和乘法？](#如何把解码融入实际读取和乘法)（3） · [压缩表示如何支持查询时选择或重建？](#压缩表示如何支持查询时选择或重建)（3） · [如何验证压缩草稿或补偿被删文本？](#如何验证压缩草稿或补偿被删文本)（3） · [音视频或分块任务怎样利用时序冗余？](#音视频或分块任务怎样利用时序冗余)（6）
-- **Sparse KV Retrieval** · [如何以近似索引缩小检索范围？](#如何以近似索引缩小检索范围)（6） · [如何按几何界、页和语义段限制候选？](#如何按几何界页和语义段限制候选)（5） · [如何提前发现并调度下一步要读的历史？](#如何提前发现并调度下一步要读的历史)（3） · [哪些头可以共用检索下标？](#哪些头可以共用检索下标)（1） · [相邻查询何时能复用上一步的注意力结果？](#相邻查询何时能复用上一步的注意力结果)（1） · [稀疏检索与分层存储如何共享接口？](#稀疏检索与分层存储如何共享接口)（6） · [主 KV 还在时为什么仍要重算前缀？](#主-kv-还在时为什么仍要重算前缀)（1） · [如何把零碎召回变成连续传输并隐藏等待？](#如何把零碎召回变成连续传输并隐藏等待)（3） · [只做稀疏预填充能省多少工作？](#只做稀疏预填充能省多少工作)（1）
+- **Prefix & Session Reuse** · [怎样暴露共享前缀并保持请求身份？](#怎样暴露共享前缀并保持请求身份)（4） · [如何识别拼接后需要补算的 token？](#如何识别拼接后需要补算的-token)（6） · [前文未知时能在离线构造阶段纠偏吗？](#前文未知时能在离线构造阶段纠偏吗)（1） · [如何延迟绑定位置或修正错位注意力？](#如何延迟绑定位置或修正错位注意力)（3） · [如何显式利用示例、子图和片段依赖？](#如何显式利用示例子图和片段依赖)（5） · [修改、删除或切换状态时旧影响如何处理？](#修改删除或切换状态时旧影响如何处理)（5） · [如何在预算内分配并执行修补？](#如何在预算内分配并执行修补)（7） · [能否训练模型适应非前缀复用？](#能否训练模型适应非前缀复用)（2） · [会话回流不确定时逐出谁？](#会话回流不确定时逐出谁)（4） · [会话状态放在哪层以及怎样恢复？](#会话状态放在哪层以及怎样恢复)（5） · [工作流如何暴露可保留或可丢弃的记忆？](#工作流如何暴露可保留或可丢弃的记忆)（7）
+- **Eviction, Compression & Quantization** · [如何从近期注意力和连续片段选历史？](#如何从近期注意力和连续片段选历史)（6） · [被删内容再次变重要时如何补回？](#被删内容再次变重要时如何补回)（4） · [如何把总预算分到层、头和上下文？](#如何把总预算分到层头和上下文)（5） · [能否学习未来价值并在写入时筛选？](#能否学习未来价值并在写入时筛选)（6） · [如何减少观察窗口和位置偏差？](#如何减少观察窗口和位置偏差)（4） · [如何按输出扰动选择或补偿被删信息？](#如何按输出扰动选择或补偿被删信息)（6） · [位宽怎样随通道、位置或用途变化？](#位宽怎样随通道位置或用途变化)（7） · [如何消除跨层或低秩冗余？](#如何消除跨层或低秩冗余)（6） · [如何联合编码相关块和变换分量？](#如何联合编码相关块和变换分量)（4） · [如何把解码融入实际读取和乘法？](#如何把解码融入实际读取和乘法)（3） · [压缩表示如何支持查询时选择或重建？](#压缩表示如何支持查询时选择或重建)（3） · [如何验证压缩草稿或补偿被删文本？](#如何验证压缩草稿或补偿被删文本)（3） · [音视频或分块任务怎样利用时序冗余？](#音视频或分块任务怎样利用时序冗余)（6）
+- **Sparse KV Retrieval** · [如何以近似索引缩小检索范围？](#如何以近似索引缩小检索范围)（6） · [如何按几何界、页和语义段限制候选？](#如何按几何界页和语义段限制候选)（6） · [如何提前发现并调度下一步要读的历史？](#如何提前发现并调度下一步要读的历史)（3） · [哪些头可以共用检索下标？](#哪些头可以共用检索下标)（1） · [相邻查询何时能复用上一步的注意力结果？](#相邻查询何时能复用上一步的注意力结果)（1） · [稀疏检索与分层存储如何共享接口？](#稀疏检索与分层存储如何共享接口)（6） · [主 KV 还在时为什么仍要重算前缀？](#主-kv-还在时为什么仍要重算前缀)（1） · [如何把零碎召回变成连续传输并隐藏等待？](#如何把零碎召回变成连续传输并隐藏等待)（3） · [只做稀疏预填充能省多少工作？](#只做稀疏预填充能省多少工作)（1）
 - **Offloading & Tiered Storage** · [读压缩表示、恢复中间态还是直接重算？](#读压缩表示恢复中间态还是直接重算)（5） · [如何调度 SSD 和多层读回以赶上首 token？](#如何调度-ssd-和多层读回以赶上首-token)（8） · [哪些页应先取以及猜错怎么办？](#哪些页应先取以及猜错怎么办)（5） · [能否把部分 attention 移到数据旁？](#能否把部分-attention-移到数据旁)（3） · [如何组织设备直读、复用和流水缓冲？](#如何组织设备直读复用和流水缓冲)（4） · [超压时如何限制活跃集合与批量？](#超压时如何限制活跃集合与批量)（3） · [等待工具期间何时逐出或预取？](#等待工具期间何时逐出或预取)（3） · [如何给闪存写入和寿命定价？](#如何给闪存写入和寿命定价)（1） · [如何分开管理完整历史与循环检查点？](#如何分开管理完整历史与循环检查点)（4）
-- **Distributed KV Sharing & Transfer** · [跨副本如何定位状态并避免重复生产？](#跨副本如何定位状态并避免重复生产)（6） · [权重不同的模型凭什么共享历史？](#权重不同的模型凭什么共享历史)（3） · [链路上压多少才抵消编解码？](#链路上压多少才抵消编解码)（4） · [远端容量如何参与本次推理？](#远端容量如何参与本次推理)（6） · [首批数据该按块、热度还是层先发？](#首批数据该按块热度还是层先发)（3）
+- **Distributed KV Sharing & Transfer** · [跨副本如何定位状态并避免重复生产？](#跨副本如何定位状态并避免重复生产)（6） · [权重不同的模型凭什么共享历史？](#权重不同的模型凭什么共享历史)（3） · [链路上压多少才抵消编解码？](#链路上压多少才抵消编解码)（4） · [远端容量如何参与本次推理？](#远端容量如何参与本次推理)（7） · [首批数据该按块、热度还是层先发？](#首批数据该按块热度还是层先发)（3）
 - **Paging & Cache Allocation** · [怎样隔离异构页、地址映射与动态增长？](#怎样隔离异构页地址映射与动态增长)（4） · [权重与 KV 争用 HBM 时，哪些页值得让出？](#权重与-kv-争用-hbm-时哪些页值得让出)（3）
 
 <a name="papers-180"></a>
@@ -239,13 +239,13 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 <a name="papers-192"></a>
 
-## Papers (202)
+## Papers (206)
 
 <a name="prefix--session-reuse-45"></a>
 
 <a name="prefix--session-reuse-47"></a>
 
-### Prefix & Session Reuse (48)
+### Prefix & Session Reuse (49)
 
 #### P1 Find the right prefix and preserve its identity
 
@@ -311,7 +311,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 修改、删除或切换状态时旧影响如何处理？
 
-**同题辨析** · HYPIC 组合线性段状态，KVEraser 学习消除影响，LRAgent 区分基座和适配器。分别验段边界、被删除信息与跨适配器输出，不能共用命中判据。
+**同题辨析** · HYPIC 组合线性段状态，KVEraser 学习消除影响，LRAgent 区分基座和适配器。Same Text, Different Cache 在可见文本相同的情况下分别改旧状态和位置编号，能分开检查删除与重排的影响。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -319,6 +319,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 | 2026 | [KVEraser: Learning to Steer KV Cache for Efficient Localized Context Erasing](https://arxiv.org/abs/2606.17034) | arXiv 2026 (preprint) | **[problem]** 删除 prompt 中间一段后，后缀 KV 仍可能依赖已删除信息，直接移除槽位不能清除语义影响。<br>**[gap]** 完整重算开销随剩余后缀增加，固定局部修补又未必覆盖仍依赖被删证据的状态。<br>**[approach]** 在冻结的模型上训练 LoRA eraser，对仍可用的 cache 做局部状态修正，以删除后的重算为参考。<br>**[evidence]** [全文 Fig. 3](https://arxiv.org/html/2606.17034)：单 A100 80 GB、Qwen3-8B，三个未见 QA 数据集上，完整重算的 exact match 更高，但延迟是 KVEraser 的 2.9–4.4×。<br>**[takeaway]** 局部语义擦除是受测任务上的近似操作，不是信息删除、隐私擦除或不泄露的保证。 |
 | 2026 | [LRAgent: Efficient KV Cache Sharing for Multi-LoRA LLM Agents](https://proceedings.mlr.press/v306/jeon26b.html) | ICML 2026 | **[problem]** Agent 共享基础模型却分别挂 LoRA，复用别的适配器所算的完整 KV 会改掉输出语义。<br>**[gap]** adapter 差异既限制直接共享，也让每个 Agent 重新 prefill 共同轨迹变昂贵。<br>**[approach]** BaseShared 共享基座 KV、逐 adapter 保存降维激活；BaseLRShared 还要求共用 LoRA 降投影 A 才共享低秩状态，各自用上投影 B 重建贡献。<br>**[evidence]** [作者全文 Table 13](https://arxiv.org/html/2602.01053)：单 A6000 48 GB、Llama3.1-8B-Instruct 的 qkvo/HotpotQA 条件，Non-Shared 为 38.43%，FullShared 34.88%，BaseLRShared 37.57%；吞吐由 Table 14 单独列出。<br>**[takeaway]** 选择共享粒度要同时控制适配器激活范围、跨 Agent 上下文重叠和任务质量。 |
 | 2026 | [Models Take Notes at Prefill: KV Cache Can Be Editable and Composable](https://arxiv.org/abs/2606.17107) | arXiv 2026 (preprint) | **[problem]** 修改缓存前部一项规则时，深层下游 token 可能已经把旧规则的结论写入自己的 KV。<br>**[gap]** 只替换被编辑 token 的 KV 会留下后续依赖状态，不能等价于重新 prefill。<br>**[approach]** 用受控 KV 干预区分规则本身与下游聚合状态；服务实验将修改作为后置更正并保留公共前缀。<br>**[evidence]** [全文 Fig. 14(a)](https://arxiv.org/html/2606.17107)：单 RTX PRO 6000、vLLM V1、CUDA graphs、连续批处理，约 8K 共享 policy，泊松负载每组 96 请求、每次输出 64 token，一处变字段的 append-only APC 命中 98.5%，in-prefix 对照 1.0%。<br>**[takeaway]** 这是对给定模板执行路径和编辑方式的证据；重写提示的语义仍要验证，不能推广到纯递推模型或任意可编辑 KV。 |
+| 2026 | [Same Text, Different Cache: Characterizing KV Cache Interventions in LLM Agents](https://arxiv.org/abs/2612.44916v1) | arXiv 2026 (preprint) | **[problem]** Agent 删掉旧工具响应后，保留的自身消息仍带有读过这些响应的状态。整条缓存被逐出后，按可见文本重建会改变下一步吗？<br>**[gap]** 把工具响应连同 Agent 消息一起删掉，无法区分可见文字和旧状态分别贡献了多少。<br>**[approach]** 固定调用轨迹，比较读完再删、从未读过但保留原位置、只将可见文本连续编号再预填。用多次抽样估计下一动作的分布距离。<br>**[evidence]** [表 2、附录 B](https://arxiv.org/pdf/2612.44916v1#page=6) 单 A100 80 GB、gpt-oss-20b、BrowseComp-Plus，空缓存恢复时，完整回放再删与连续编号预填的 TTFT 中位数为 14.06 和 1.11 s。两者动作距离估计 0.014（95% 区间 0.010–0.018）。<br>**[takeaway]** [恢复协议](https://github.com/raeesiarya/KVInterventions/blob/50cb1b16e643deeaee229fc82f4e2d7462c5bea6/docs/measurement.md#L67-L68)没有比较从另一设备取回副本。单步动作距离不能推算最终解题率，保留原位置的 Recompute 也不同于表中连续编号的 Prefill。 |
 
 ##### 如何在预算内分配并执行修补？
 
@@ -372,7 +373,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 工作流如何暴露可保留或可丢弃的记忆？
 
-**同题辨析** · TokenCake 依赖显式 DAG，KEEP 跟踪记忆依赖，MORTIS 在编译期辨认稳定字段。比较要说明应用交给系统多少先验信息。 KVBench 固定技能输入，允许后续轨迹分叉，用无技能与完整预填之间的奖励差衡量复用保留了多少收益。
+**同题辨析** · TokenCake 依赖显式 DAG，KEEP 跟踪记忆依赖，MORTIS 在编译期辨认稳定字段。比较要说明应用交给系统多少先验信息。KVBench 固定技能输入，允许后续轨迹分叉，用无技能与完整预填之间的奖励差衡量复用保留了多少收益。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -386,7 +387,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 <a name="eviction-compression--quantization-61"></a>
 
-### Eviction, Compression & Quantization (62)
+### Eviction, Compression & Quantization (63)
 
 #### C1 Size the retained working set
 
@@ -454,7 +455,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何按输出扰动选择或补偿被删信息？
 
-**同题辨析** · CriticalKV、DropKV 估算删除扰动，OBCache 与 MomentKV 进一步补偿。先固定删除集合再开补偿，区分选得准与补得好。
+**同题辨析** · CriticalKV、DropKV 估算删除扰动，OBCache 与 MomentKV 补偿被删项，L-C1/L-C2 则修正合并槽位。先固定删除或合并集合再开补偿，同时计入统计量的字节和每步额外读取。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -463,6 +464,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 | 2026 | [ReST-KV: Robust KV Cache Eviction with Layer-wise Output Reconstruction and Spatial-Temporal Smoothing](https://proceedings.iclr.cc/paper_files/paper/2026/hash/8be9c134bb193d8bd3827d4df8488228-Abstract-Conference.html) | ICLR 2026 | **[problem]** 按局部注意力估丢失代价会漏掉层间误差传播，同个重要位置还会因采样窗口抖动。<br>**[gap]** 单纯对热点取 top-k 不优化层输出重建，也不耐不稳定的空间和时间采样。<br>**[approach]** 以分层输出重建作为压缩目标，并对观察信号做时空平滑。<br>**[evidence]** §4 表 1 在 A800 80GB 上仅于 prefill 逐出一次。Llama-3.1-8B-Instruct 总预算为 64 × 层数时，LongBench 16 项均分 33.54，SnapKV 31.48、TOVA 30.63，单项 MuSiQue 仍低于 SnapKV（7.97 对 8.52）。<br>**[takeaway]** 该设计主要验证输入 KV 的保留质量，不能直接当成长输出中在线逐出或真实 serving goodput 的实证。 [全文](https://proceedings.iclr.cc/paper_files/paper/2026/file/8be9c134bb193d8bd3827d4df8488228-Paper-Conference.pdf) |
 | 2026 | [DropKV: Decoupling Residual-Output Perturbation for Near-Optimal KV-Cache Eviction](https://arxiv.org/abs/2610.22130v2) | [NeurIPS 2026 · Poster](https://neurips.cc/virtual/2026/poster/152246) · v2 | **[problem]** 不同 token 被删后对模型残差输出的影响跨通道不均匀，原始 attention 权重不完整。<br>**[gap]** 只用权重或 value 范数忽略丢弃项与当前 residual 方向的差异。<br>**[approach]** 拆分 residual-output 扰动，以可估计的贡献做同预算的重要度排序。<br>**[evidence]** v2 表 1 的 A100 80GB、Qwen2.5-7B-Instruct-1M、RULER 128K、5% 预算，DropKV 83.77、CriticalKV 77.43、Full KV 87.01。<br>**[takeaway]** 版本应固定为 v2；这证明强压缩下任务质量改善，不证明 decode 内核更快。 [全文](https://arxiv.org/html/2610.22130v2) |
 | 2026 | [MomentKV: Closing the Directional Gap in KV Cache Eviction for Long-Context Inference](https://arxiv.org/abs/2606.01563) | arXiv 2026 | **[problem]** 逐出后剩余 attention 的重归一化无法补偿被删 value 在方向上的偏差。<br>**[gap]** 继续优化 token 排名也不能重新得到已删项给 attention 输出的向量分量。<br>**[approach]** 维护被删 K/V 的紧凑矩，修正贡献方向及 attention 分母近似。<br>**[evidence]** §4 表 2 的 16K RULER、128-token 预算下，双 H200 上 Llama-3.1-8B、Qwen3-4B 相对 Ada-KV 高 3.4/3.5 分；但按附录 FP16、d=L=128 的公式，每头矩存储 33,280 B、保留 K/V 为 65,536 B，二者比值是 50.78%，不是表中 6.4%/7.2%。<br>**[takeaway]** 复核方法收益时同时列出矩和剩余 K/V 的字节；该比值不等于整卡显存占比。 [全文](https://arxiv.org/html/2606.01563) |
+| 2026 | [Learning to Correct Attention Output for Key-Value Cache Merging](https://arxiv.org/abs/2612.43487v1) | arXiv 2026 (preprint) | **[problem]** 多个 KV 合成一个槽位后，后来的 query 可能偏向其中某个 token，均值既错估权重也返回错误的 value。<br>**[gap]** 只校正 softmax 分数，仍让不同 query 读到同一均值。<br>**[approach]** L-C1/L-C2 在两种解析分数上逐层学习残差，用低秩 K/V 协方差随查询修正 value。训练目标是未合并的注意力输出。<br>**[evidence]** [§5、表 3–4](https://arxiv.org/pdf/2612.43487v1#page=8) Llama-3.1-8B-Instruct 在约 20% 缓存的 LongHealth 上，L-C2 比 C2 高 6.0 个百分点。另在单 H100、B1、NarrativeQA 63K 入、128 出的近等容量计时中，C2→L-C2 的 prefill 4.07→6.51 s，decode 8.34→9.57 ms/token。<br>**[takeaway]** 带因子的槽位每层每 KV 头达 1,676 B，原 token 仅 512 B。应按字节匹配预算，并单测下游质量，注意力误差下降未必换来答对更多题。 |
 
 #### C2 Encode the retained state cheaply
 
@@ -561,7 +563,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 <a name="sparse-kv-retrieval-23"></a>
 
-### Sparse KV Retrieval (27)
+### Sparse KV Retrieval (28)
 
 #### S1 Choose what to retrieve under an accuracy budget
 
@@ -569,7 +571,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何以近似索引缩小检索范围？
 
-**同题辨析** · PQCache 付出聚类成本，Twindex 多级精排，Self-Indexing 让压缩键兼任索引。短回答先算索引构建能否摊销，长回答再看索引增长。 Coarse Semantic Blocks 在当前 prompt 就用上新建的索引，还要把首次拟合和峰值显存算进去。
+**同题辨析** · PQCache 付出聚类成本，Twindex 多级精排，Self-Indexing 让压缩键兼任索引。短回答先算索引构建能否摊销，长回答再看索引增长。Coarse Semantic Blocks 在当前 prompt 就用上新建的索引，还要把首次拟合和峰值显存算进去。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -582,7 +584,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 
 ##### 如何按几何界、页和语义段限制候选？
 
-**同题辨析** · 范围查询可以按界剪枝，Quest 给页排优先级，RocketKV 先永久删除再检索。只有仍可访问的候选集合才有机会被后续查询找回。
+**同题辨析** · 范围查询可以按界剪枝，Quest 给页排优先级，RocketKV 先永久删除再检索。CertK 分两步做决定，跨卡合并能证明没有漏掉候选中的高分项，本地初筛却仍可能漏掉原始高分键。先报初筛召回率，再报合并回退率。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -591,6 +593,7 @@ Start with the failing operation. For reuse, check which states are valid at the
 | 2025 | [RocketKV: Accelerating Long-Context LLM Inference via Two-Stage KV Cache Compression](https://proceedings.mlr.press/v267/behnam25a.html) | ICML 2025 | **[problem]** 长输入的显存受限和解码阶段的读带宽不足是不同瓶颈，单一压缩维度往往牺牲质量。<br>**[gap]** 永久逐出压容量但失去召回，完全可召回的选择却不能单独消除全部存储成本。<br>**[approach]** 先永久去一部分 token，再对留存集合逐 query 作更细粒度注意力选择。<br>**[evidence]** 公开稿 §4.3 图 7 在 gpt-fast、Llama-3.1-8B-Instruct、FP16、batch 1 下对 Full KV 扫长度与预算，端到端加速最高 A100 3.7×、H100 3.3×，峰值显存降幅上限 32.6%。<br>**[takeaway]** 论文的 400× 是算法压缩口径，不是峰值 HBM 比或端到端加速，跨轮另有 RocketKV-MT。 [全文](https://arxiv.org/html/2502.14051) |
 | 2026 | [LouisKV: Efficient KV Cache Retrieval for Long Input-Output Sequences](https://proceedings.iclr.cc/paper_files/paper/2026/hash/6b241c515433caae3051266668d808b7-Abstract-Conference.html) | ICLR 2026 | **[problem]** 长输出的 query 重访语义片段，若把 prefill 和 decode 缓存都当固定页，会取回过多不连贯位置。<br>**[gap]** ArkVale 的页粒度和时序布局难区分 prompt 的语义簇与逐步写入的输出段。<br>**[approach]** 对输入做语义聚类、将生成按时间语义切段，按 GQA 组一致取回并保留 GPU 最近段。<br>**[evidence]** 公开稿 §5 图 6，单 A6000 48GB、PCIe 4.0 ×16，比较 ArkVale。Llama-3.1-8B-Instruct 与 Qwen3-8B 的三种输入/输出形状 32K/512、500/16K、32K/16K，端到端加速上限依次为 1.9×、2.9×、4.7×。图 7 单独拆解每层。<br>**[takeaway]** 最后一个峰值不代表所有短输出请求；全 GPU 基线在部分大 batch 下 OOM，不宜只看可运行组。 [全文](https://arxiv.org/html/2510.11292) |
 | 2026 | [Treecode Attention: Multipole Far-Field Approximations for Sub-Linear Long-Context LLM Decoding on GPUs](https://arxiv.org/abs/2612.18616v1) | arXiv 2026 (preprint; Dec 14 announcement) | **[problem]** 长上下文解码逐步扫全量 KV 费带宽，只读高分页面又会丢掉分散在远处的注意力权重。<br>**[gap]** 直接丢弃未选簇等于把它们对 softmax 分母和加权和的贡献同时置零。<br>**[approach]** BIRCH-HP 按 KV 头聚类，近场逐项精算，远场按重要性用质心或低秩二阶矩近似，再合并归一化。<br>**[evidence]** [表 2](https://arxiv.org/pdf/2612.18616v1#page=11)及[作者日志](https://gitlab.inria.fr/bramas/treecode-attention/-/blob/30e765bf175d43cbfdc0380a20fe252891ff3672/results/e2e_paper_128k_yarn.log#L38-120)：RTX 5090、B=1、Qwen2.5-7B + YaRN、128k Standard，SDPA→HP 为 26.1→18.0 ms/token，均找回 3/3 针；同树 DROP→HP 的 teacher-forced KL 为 0.0012→0.0007。<br>**[takeaway]** 64 个输出仅省约 0.52 s，另有 [prefill 后建树](https://gitlab.inria.fr/bramas/treecode-attention/-/blob/30e765bf175d43cbfdc0380a20fe252891ff3672/src/eval_e2e_qwen.py#L608-680) 4.53 s；若不共享、不重叠且每步差值不变，估算约 560 token 才能摊平。 |
+| 2026 | [CertK: Distributed Certified Indexing for Sharded Sparse Attention in Long-Context Language Models](https://arxiv.org/abs/2612.31652v1) | arXiv 2026 (preprint) | **[problem]** 索引键按上下文分片后，每卡逐键跑全头打分，再把本地 top-k 全发出去，算力与跨节点带宽轮流成为瓶颈。<br>**[gap]** 简单缩短候选列表遇到高分键集中在少数卡时可能漏选。<br>**[approach]** 轻量打分器先筛选，再用完整索引器打分。CertK-Short 交换短名单和未发送项的最高分，不能证明合并结果正确就回退到完整候选交换。<br>**[evidence]** [§5.5 图 7](https://arxiv.org/pdf/2612.31652v1#page=10) DeepSeek-V3.2、FP8 KV、4 节点 16×GH200、TP16/DCP8、1M 输入，相对同子块大小的 vLLM，选键、prefill 步和 TTFT 分别加速 1.82×、1.30×、1.26×。<br>**[takeaway]** 严格 top-k 只覆盖初筛幸存项。[作者开关](https://github.com/hpdic/certk_release/blob/428f9450d85b476d1dc3ada1dd42ca025bf1d894/README.md#L95-L96)允许保留全头仅换交换策略。128 卡结果只回放一层的选键，不能替代整模 TTFT。 |
 
 ##### 如何提前发现并调度下一步要读的历史？
 
@@ -786,7 +789,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 <a name="distributed-kv-sharing--transfer-21"></a>
 
-### Distributed KV Sharing & Transfer (22)
+### Distributed KV Sharing & Transfer (23)
 
 #### D1 Reuse state across replicas and model variants
 
@@ -832,7 +835,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 
 ##### 远端容量如何参与本次推理？
 
-**同题辨析** · TraCT 处理发布和可见性，SAC 选择性访问池内历史，SwiftCache 借同机空闲页，MonoKV 让前缀与稀疏解码共用同一物理页。远端容量相同，访问粒度和归还约束仍可能完全不同。
+**同题辨析** · TraCT 处理发布和可见性，SAC 选择性访问池内历史，SwiftCache 借同机空闲页，MonoKV 让前缀与稀疏解码共用物理页。Tianqu 用更宽的读路径换掉每请求热缓冲。对照时先固定活跃请求数，再逐步扩批，区分传输延迟和容量收益。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -842,6 +845,7 @@ Agent 回流不及时或不回来时，预取移走了谁的带宽，保留消�
 | 2026 | [ITME: Inference Tiered Memory Expansion with Disaggregated CXL-Hybrid Memories](https://arxiv.org/abs/2606.12556) | arXiv 2026 (preprint) | **[problem]** 大量多轮会话的旧前缀与模型权重超出主存时，offload 层需及时将下一轮要用的块带回；没有就绪的块会被迫重算。<br>**[gap]** 给远端地址分配容量并不解决时效：反复写回和读恢复可能争同一链路，等待存储时 HBM 仍在空转。<br>**[approach]** 将 CXL DRAM 与 SSD 组成字节可寻址远端层，用分级 DMA 预取可预测的权重/前缀，优先读；块未在 host staging buffer 及时就绪则回退重算。<br>**[evidence]** §5–6 Fig. 10，A100 80 GB、双 100 Gbps ConnectX-6，评测模型为 Llama-3.1-8B/70B。ShareGPT 256 并发、35 轮，1–9 轮主存都命中，10–20 轮远端块迟到时 ITME 反需重算。第 21 轮后 128 GB CPU-offload 命中率跌至零，30 GB staging 加远端层才带来至多 35.7% 吞吐提升。<br>**[takeaway]** §6.3 的 1.80× 另对本地 NVMe-oF 基线；§6.5 Fig. 14 的 FPGA 原型 miss 后带宽低于 1 GB/s，CMM 评估仍有 4–5 GB/s，不能把后者当原型实测。 [全文](https://arxiv.org/pdf/2606.12556) |
 | 2026 | [SAC: Disaggregated KV Cache System for Sparse Attention LLMs with CXL](https://arxiv.org/abs/2606.19746) | [ICLR 2027 · Accept](https://openreview.net/forum?id=KIsuZ4ObE5&noteId=doIpdwdTP7) | **[problem]** 稀疏 attention 每个 decode 层只需要不同的一小组历史 KV，远端细粒度访问易被往返延迟限制。<br>**[gap]** RDMA 按包读取不适合频繁的小块随机访问，按密集缓存全拉回则浪费容量。<br>**[approach]** 用 CXL pool 保存历史，在本地做 top-k 后只按需访问选出的 KV，并减轻稀疏访问放大。<br>**[evidence]** §5.1 Figs. 9–10 的 8×H20、2 TB pool、DeepSeek-V3.2-AWQ，512 条 ShareGPT 输入 16–128K、输出 1K。首轮并发 8 填池时两者相近，第二轮并发 64 复用时，吞吐相对 RDMA 基线**平均** 2.1×，RDMA 全量载入与 HiSparse 换入争 PCIe。<br>**[takeaway]** RDMA 对照先搬回完整 KV，并非两种互连执行相同的稀疏读取；Fig. 12 的低并发场景 HBM-only 更快，高并发才暴露其容量上限。 [全文](https://arxiv.org/pdf/2606.19746) |
 | 2026 | [SwiftCache: Efficient LLM Serving for Multi-turn Conversations with Heterogeneous KV Cache Sharing](https://arxiv.org/abs/2606.16135) | arXiv 2026 (preprint) | **[problem]** 多模型同机最吃长上下文的服务耗尽 HBM 时，其他 GPU 的 KV 池仍可能空闲。<br>**[gap]** 主存 offload 慢，而固定分配给不同模型的 HBM 无法借用。<br>**[approach]** 经 NVLink 借同机模型的空闲 KV 块作为 backing，并按层流并弹性返还空间。<br>**[evidence]** Fig. 7 在 4×H20 96 GB、NVLink 平台预热首轮后，取 LWM（>20K）和 Qwen3-14B/32B（约 20–40K）的 ShareGPT/L-Eval 多轮请求，P99 TTFT 相对 SGLang HiCache 分别低约 67%/69%，换作 vLLM LMCache 则为 54%/58%；这组比较含等待与复用，不是 NVLink 复制速率。<br>**[takeaway]** §5.3 Fig. 9 测容量时特意忽略模型声明的 context limit；1.58–3.98× 是相对 vLLM 8K chunked prefill 的可装长度，并不证明外推后的任务质量，更不是不同模型读取彼此的 KV。 [全文](https://arxiv.org/pdf/2606.16135) |
+| 2026 | [Beyond the PCIe Bottleneck: Attaching a KV Cache Memory Pool to the Scale-Up Fabric](https://arxiv.org/abs/2612.41702v1) | arXiv 2026 (preprint) | **[problem]** 主机 PCIe 已经饱和时，稀疏 decode 还要在保留每请求热缓冲与提高并发之间取舍。<br>**[gap]** 只增主存容量没有增加入口带宽，直接拿掉热缓冲又要逐步取回整个选集。<br>**[approach]** Tianqu 在 M100B 的 xLink 上桥接内存池，把逻辑地址编成批量访问计划。连续前缀与细粒度召回共用这条独立路径。<br>**[evidence]** [§5.4 图 11](https://arxiv.org/pdf/2612.41702v1#page=11) 8×H200 中 4 张 TP4 计算，另 4 张以 NVLink 对端显存代替池，DeepSeek-V4-Flash FP8、随机 ID、仅 decode、输出 1,024。32K、B320 都不留热缓冲，HiSparse-full→Tianqu 的 TPOT 为 61.8→38.0 ms。<br>**[takeaway]** 128K 相对带缓冲的 HiSparse 吞吐提高 53.6% 时，并发也从 141 升到 240。M100B 真池的带宽和前缀测量见[图 7–9](https://arxiv.org/pdf/2612.41702v1#page=8)，不能把 H200 解码结果归给该硬件。 |
 
 ##### 首批数据该按块、热度还是层先发？
 
