@@ -36,7 +36,7 @@ The [topic index](topics/README.md) lists papers, foundations and focused survey
 
 ## Emerging Frontiers
 
-[Frontiers](frontiers/README.md) tracks new execution or optimization contracts: agent-native inference, autonomous inference-engine evolution, diffusion-language-model serving and real-time multimodal / interactive inference. Concrete mechanisms are cross-linked to their topic homes.
+[Frontiers](frontiers/README.md) covers agent-native inference, autonomous inference-engine evolution, diffusion-language-model serving, [decisions over shared evidence](frontiers/README.md#serving-decisions-over-shared-evidence) and real-time multimodal / interactive inference. Concrete mechanisms are cross-linked to their topic homes.
 
 ## Organizations
 
