@@ -58,7 +58,7 @@
 
 ### 上游与跨平台资料
 
-以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。 12 月底的版本参照为 [vLLM v0.36.0](https://github.com/vllm-project/vllm/releases/tag/v0.36.0)、[vLLM-Ascend v0.35.0rc1](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc1)（候选版，配套 Core v0.35.0）与 [SGLang v1.0.1](https://github.com/sgl-project/sglang/releases/tag/v1.0.1)。以下按北京时间标注日期。12 月 29–30 日的合并记录只说明对应分支当时的行为。
+以下项目、PR、版本矩阵及 main 源码各有自己的适用范围。实验以本页上方的固定组合为准。12 月底的版本参照为 [vLLM v0.36.0](https://github.com/vllm-project/vllm/releases/tag/v0.36.0)、[vLLM-Ascend v0.35.0rc1](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc1)（候选版，配套 Core v0.35.0）与 [SGLang v1.0.1](https://github.com/sgl-project/sglang/releases/tag/v1.0.1)。以下按北京时间标注日期。12 月 29–30 日的合并记录只说明对应分支当时的行为。
 
 **升级后还需要等下一步吗？** 固定版 [OffloadingConnector](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py#L1080-L1097) 对命中的请求返回异步加载标记。vLLM [v0.36.0](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/docs/features/kv_offloading_usage.md#L189) 支持为每个 worker 设置每步预算 `sync_load_budget_bytes`，默认 0。[调度器按命中 token 数乘以每 token 的 KV 字节数扣减预算](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py#L1187-L1210)，滑窗组的实际读量可能更小。单测给同一步的两个 28-token 命中设置刚好够一笔的预算，[前者同步、后者异步](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/tests/v1/kv_connector/unit/offloading_connector/test_scheduler.py#L1557-L1570)。命中覆盖全部输入仍走异步。若有缓存组需要 Mamba 写时复制源，初始化时就会[将预算清零](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/offloading/state.py#L259-L268)。这是 Core 的调度选择，不能据此认定固定插件支持同步加载。
 
@@ -187,7 +187,7 @@ Refreshed source walk: [vLLM main 5cff913](https://github.com/vllm-project/vllm/
 
 | 状态决策 | 公开实现与验证入口 | 能从记录读出什么 |
 | --- | --- | --- |
-| 谁还能引用会话根 | [Session Lifecycle](https://github.com/intellistream/stateaxis-session-lifecycle/blob/8d5098fb07a1621d1562e135a9ef7eaa7da185bb/RESEARCH_MANIFEST.json#L5-L19) · [R3c 对照](https://github.com/intellistream/stateaxis-session-lifecycle/blob/8d5098fb07a1621d1562e135a9ef7eaa7da185bb/evidence/issue11-session-pressure-20260815-r3/RESULT.md) | 按代际跟踪持有者，最后一个持有者关闭后才回收共享状态，压力下允许打破软保护。910B2、Qwen2.5-14B BF16、17 个状态槽，每臂三轮。按每轮 19 个逻辑操作计算吞吐，排除仅对照组发生的过期请求。补算的提示 token 从 12 降到 0，TTFT P99 却从 63.965 升至 65.091 ms。 |
+| 谁还能引用会话根 | [Session Lifecycle](https://github.com/intellistream/stateaxis-session-lifecycle/blob/8d5098fb07a1621d1562e135a9ef7eaa7da185bb/RESEARCH_MANIFEST.json#L5-L19) · [R3c 对照](https://github.com/intellistream/stateaxis-session-lifecycle/blob/8d5098fb07a1621d1562e135a9ef7eaa7da185bb/evidence/issue11-session-pressure-20260815-r3/RESULT.md) | 按代际跟踪持有者，最后一个持有者关闭后才回收共享状态，压力下允许打破软保护。910B2、Qwen2.5-14B BF16、17 个状态槽，每臂三轮。两组每轮都按 19 个逻辑操作计算吞吐。仅对照组出现的 `409 StaleState` 计入墙钟时间，不另计一次操作。补算的提示 token 从 12 降到 0，TTFT P99 却从 63.965 升至 65.091 ms。 |
 | 驱逐选择快了多少 | [Incremental Eviction](https://github.com/intellistream/stateaxis-incremental-eviction/blob/687f01faec29979a8299c5791ca07ab494c816bc/evidence/bitmap-dynamic-age-crossover-kunpeng920-20261010/README.md#L6-L27) · [三对在线实验](https://github.com/intellistream/stateaxis-incremental-eviction/blob/687f01faec29979a8299c5791ca07ab494c816bc/evidence/qwen25-7b-matched-real-npu-20261010/README.md#L11-L65) | 在鲲鹏 920 上从 17 个状态中选一个，动态打分下选择耗时 P50 从全排序的 600 ns 降到位图索引的 300 ns。选多个或超过 64 个状态时退回全排序。单卡 910B2、Qwen2.5-7B-Instruct BF16、64 个串行请求，每轮启用时实际选择 47 次且零回退，输出一致，三对吞吐变化 −1.276%、+0.005%、+3.257%，方向不稳定。 |
 | 谁承担重算 | [Preemption Recompute](https://github.com/intellistream/stateaxis-preemption-recompute/blob/4402c6567d50105192b881916d0ed9edc3f0485b/evidence/ISSUE57_PREEMPTION_RECOMPUTE_CLOSURE_20260815.md#L45-L78) | Qwen2.5-14B BF16，一条长请求与四条短请求争用剩余状态槽。三次对照中，实验组每轮抢占并恢复一次，重算 2,178 token。短请求 TTFT P50 降 55.78%，长请求停留时间升 113.38%。只看整批墙钟会漏掉受损请求。 |
 | 预取有多少重叠 | [Host Tier Residency](https://github.com/intellistream/stateaxis-host-tier-residency/blob/d8f28487f5cf8d76b70991991eb8fd30d70dc920/README.md#L16-L29) · [Async KV Transfer](https://vllm-hust.sage.org.ai/plugins.html#stateaxis-async-kv-transfer) | 旧版单 worker、910B2、Qwen2.5-14B 的[一对实验](https://github.com/intellistream/stateaxis-host-tier-residency/blob/d8f28487f5cf8d76b70991991eb8fd30d70dc920/evidence/ISSUE9_HOST_TIER_PREFETCH_CLOSURE_20260815.md#L38-L62)中，预取排队 570.013 ms，H2D 只用 3.684 ms，主机命中墙钟从 596.474 增至 631.609 ms。异步组件另测了 H2D 与计算重叠，仍需复测在线墙钟。 |
@@ -281,7 +281,7 @@ Start from the failure mode. Each paper has one primary home; the smaller proble
 | [Offloading & Tiered Storage](#offloading--tiered-storage-34) | 34 | [O1](#o1-restore-reusable-state-on-the-first-token-path) · [O2](#o2-feed-live-decode-history-or-move-attention-near-storage) · [O3](#o3-retain-idle-state-without-stalls-or-wear) |
 | [Distributed KV Sharing & Transfer](#distributed-kv-sharing--transfer-21) | 21 | [D1](#d1-reuse-state-across-replicas-and-model-variants) · [D2](#d2-place-and-move-state-for-an-active-request) |
 | [Paging & Cache Allocation](#paging--cache-allocation-6) | 6 | [A1](#a1-map-physical-pages-without-blocking-growth) · [A2](#a2-share-hbm-between-model-parameters-and-active-kv) |
-| **Total** | **186** | |
+| **Total** | **192** | |
 
 ## 同题对照
 
