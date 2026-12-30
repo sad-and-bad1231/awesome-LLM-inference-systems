@@ -236,12 +236,12 @@ Systems analysis connects workload, hardware, execution traces and observable la
 | Direction | Papers | What to work on |
 |---|---:|---|
 | [Serving Benchmarks & Workloads](#serving-benchmarks--workloads-33) | 33 | 先确定要复现的到达与会话依赖，再用真实任务检验回放选出的配置。 |
-| [Performance & Efficiency Studies](#performance--efficiency-studies-41) | 41 | 对齐模型、任务质量和负载，分开计量容量、尾延迟、设备能耗与整机成本。 |
+| [Performance & Efficiency Studies](#performance--efficiency-studies-42) | 42 | 对齐模型、任务质量和负载，分开计量容量、尾延迟、设备能耗与整机成本。 |
 | [Profiling & Diagnosis](#profiling--diagnosis-8) | 8 | 慢请求在等设备、主机还是工具？关闭采集再复测，检查观测本身是否改写了尾延迟。 |
 | [Models & Simulators](#models--simulators-22) | 22 | 区分算子预测、排队仿真与部署选型，检查校准集外的误差、排序和决策损失。 |
 | [Correctness & Reliability](#correctness--reliability-18) | 18 | 换缓存、批次或后端后，首个数值分歧是否改变决策？故障恢复后，后续请求还能否正确完成？ |
 | [Kernel Benchmarks](#kernel-benchmarks-11) | 11 | 校验数值、强基线与实际调用覆盖率，再判定生成 kernel 是否值得替换。 |
-| **Total** | **133** | |
+| **Total** | **134** | |
 
 ## 同题对照
 
@@ -271,7 +271,7 @@ Systems analysis connects workload, hardware, execution traces and observable la
 括号为论文数。每篇只在一个小问题下完整收录，跨问题对照沿用同一条目。
 
 - **Serving Benchmarks & Workloads** · [回放是否保留突发、会话和缓存身份？](#回放是否保留突发会话和缓存身份)（9） · [回放能否保留调用依赖并选对部署配置？](#回放能否保留调用依赖并选对部署配置)（4） · [哪项延迟真正预示 SLO 或任务失败？](#哪项延迟真正预示-slo-或任务失败)（5） · [设备时间、等待占用和任务成本怎样分摊？](#设备时间等待占用和任务成本怎样分摊)（8） · [系统优化 agent 的成绩能否在新流量上复现？](#系统优化-agent-的成绩能否在新流量上复现)（7）
-- **Performance & Efficiency Studies** · [供给、调度和并行通信分别限制多少容量？](#供给调度和并行通信分别限制多少容量)（9） · [压缩、分片和访存如何改变实际瓶颈？](#压缩分片和访存如何改变实际瓶颈)（5） · [投机接受率何时无法预测速度？](#投机接受率何时无法预测速度)（8） · [如何界定采样窗口与设备能耗边界？](#如何界定采样窗口与设备能耗边界)（8） · [如何把能量分摊到有效输出和任务？](#如何把能量分摊到有效输出和任务)（5） · [端侧与异构设备的标称算力能兑现多少？](#端侧与异构设备的标称算力能兑现多少)（6）
+- **Performance & Efficiency Studies** · [供给、调度和并行通信分别限制多少容量？](#供给调度和并行通信分别限制多少容量)（9） · [压缩、分片和访存如何改变实际瓶颈？](#压缩分片和访存如何改变实际瓶颈)（6） · [投机接受率何时无法预测速度？](#投机接受率何时无法预测速度)（8） · [如何界定采样窗口与设备能耗边界？](#如何界定采样窗口与设备能耗边界)（8） · [如何把能量分摊到有效输出和任务？](#如何把能量分摊到有效输出和任务)（5） · [端侧与异构设备的标称算力能兑现多少？](#端侧与异构设备的标称算力能兑现多少)（6）
 - **Profiling & Diagnosis** · [怎样隔离冷启动、硬件与软件栈差异？](#怎样隔离冷启动硬件与软件栈差异)（3） · [如何低扰动关联请求、主机和设备事件？](#如何低扰动关联请求主机和设备事件)（4） · [怎样追踪跨工具调用的完整等待？](#怎样追踪跨工具调用的完整等待)（1）
 - **Models & Simulators** · [设备与算子模型怎样预测执行时间？](#设备与算子模型怎样预测执行时间)（5） · [模拟器能否重现排队、缓存和动态吞吐？](#模拟器能否重现排队缓存和动态吞吐)（5） · [如何预测拓扑、分离或卸载的收益边界？](#如何预测拓扑分离或卸载的收益边界)（9） · [怎样给不确定负载下的容量和排队设界？](#怎样给不确定负载下的容量和排队设界)（3）
 - **Correctness & Reliability** · [缓存改变后怎样验证决策保持一致？](#缓存改变后怎样验证决策保持一致)（6） · [如何定位数值漂移并检验批不变性？](#如何定位数值漂移并检验批不变性)（6） · [运行时异常与恢复怎样做回归验证？](#运行时异常与恢复怎样做回归验证)（6）
@@ -287,7 +287,9 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 <a name="papers-127"></a>
 
-## Papers (133)
+<a name="papers-133"></a>
+
+## Papers (134)
 
 <a name="serving-benchmarks--workloads-23"></a>
 
@@ -381,7 +383,9 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 <a name="performance--efficiency-studies-36"></a>
 
-### Performance & Efficiency Studies (41)
+<a name="performance--efficiency-studies-41"></a>
+
+### Performance & Efficiency Studies (42)
 
 将收益归因到具体机制：改变供给、字节、候选预算，还是完成任务的成本。对照条件不一致不能相互外推。
 
@@ -407,7 +411,7 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ##### 压缩、分片和访存如何改变实际瓶颈？
 
-**同题辨析** · 少读字节能否提速？[KV 压缩表 3](https://proceedings.mlsys.org/paper_files/paper/2025/file/26289c647c6828e862e271ca3c490486-Paper-Conference.pdf#page=8) 的 A6000、LLaMA-7B 合成负载上，H2O 解码吞吐相对各自 FP16 基线从 TP1 的 1.34 倍变为 TP2 的 0.69 倍。固定形状量选页与访存，再放开输出长度测完成时间。MoE 要分别匹配激活参数和总参数，查整批读了多少专家。
+**同题辨析** · 少读字节能否提速？[KV 压缩表 3](https://proceedings.mlsys.org/paper_files/paper/2025/file/26289c647c6828e862e271ca3c490486-Paper-Conference.pdf#page=8) 的 A6000、LLaMA-7B 合成负载上，H2O 解码吞吐相对各自 FP16 基线从 TP1 的 1.34 倍变为 TP2 的 0.69 倍。固定形状量选页与访存，再放开输出长度测完成时间。MoE 要分别匹配激活参数和总参数，查整批读了多少专家。Blackwell 研究则固定 TP 和批量，沿单权重、逐层重放、引擎内投影逐项对账，能定位多少差距在加入非 GEMM 算子之前就已出现。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -416,6 +420,7 @@ Systems analysis connects workload, hardware, execution traces and observable la
 | 2026 | [Demystifying the Mixture of Experts Serving Tax](https://proceedings.mlsys.org/paper_files/paper/2026/hash/42a452cbafa9dd64e9ba4aa95cc1ef21-Abstract-Conference.html) | MLSys 2026 | **[problem]** MoE 的 active 参数少并不保证每步低成本，路由把 batch 拆细、增加搬运并可能触达大多数专家权重。<br>**[gap]** 仅和同 active 参数的 dense 模型作 FLOPs 对照，会漏掉专家权重放大、路由辅助核和通信。<br>**[approach]** 设两个不同的 dense 对照：DenseFA 匹配每 token 活跃 FLOPs，DensePA 匹配总参数量；再把 GroupGEMM、重排/路由与跨卡通信按 phase 分解，而不是把两种对照混成一个基线。<br>**[evidence]** [MLSys 全文](https://proceedings.mlsys.org/paper_files/paper/2026/file/42a452cbafa9dd64e9ba4aa95cc1ef21-Paper-Conference.pdf) H200 DeepGEMM 的 Fig. 4 对 Mixtral/Qwen 用均匀 token 测量：prefill MoE GEMM 吞吐受划分影响，decode 行为接近较大的 DensePA FFN。<br>**[takeaway]** Fig. 4 的均匀路由是隔离 GEMM 效率的对照：decode 若一轮几乎读遍所有专家，时间会靠近总参数相当的 DensePA，不是与活跃参数相当的 DenseFA；热点路由与跨卡 SLO 需另测。 |
 | 2026 | [Understanding Bottlenecks for Efficiently Serving LLM Inference With KV Offloading](https://arxiv.org/abs/2601.19910) | arXiv 2026 (preprint) | **[problem]** 跨轮或文档问答中的历史 KV 很长而新增 prompt 很短，恢复历史的 PCIe 延迟可能大于省掉的 prefill。<br>**[gap]** 只用 prefix hit rate 或显存容量论证 offload，会漏掉以旧 token 长度为分母的链路负担。<br>**[approach]** 建立缓存与新增 token 比例的 roofline，按活跃参数量近似每个新增 token 的计算量，与每 token 的 KV 读取量比较。近似式省略了随上下文增长的计算项。<br>**[evidence]** [全文](https://arxiv.org/html/2601.19910) Fig. 3 的旧新比例中位：ShareGPT 100、NarrativeQA 5,000、FinQA 10,000；Table 2 的 B200/H100 临界差异来自模型化参数。<br>**[takeaway]** 这里的临界点回答“读 KV 何时比计算新增 prompt 更耗时”，不直接回答“复用是否比重算整个历史更慢”；后者要以同一请求的冷 prefill 为对照，再加入排队与重叠。 |
 | 2026 | [Characterizing Predictability–Latency Trade-offs of KV-Cache SSD Offloading in LMCache for LLM Serving Systems](https://arxiv.org/abs/2610.21249) | arXiv 2026 (preprint; Oct 15) | **[problem]** 把历史 KV 写到 SSD 后，恢复受 OS 页缓存、文件粒度、存储方式和主机链路影响。<br>**[gap]** 只报 warm 平均值会把页缓存和真实 SSD read 混为一谈，GPU KV 页与磁盘 chunk 大小也可能不同。<br>**[approach]** 对照 LMCache 的 legacy 与 O_DIRECT 设置并拆解 warm cache retrieve 和 partial chunk 放大。<br>**[evidence]** [作者稿 v1（PDF 题名用 Predictability–Throughput）](https://arxiv.org/pdf/2610.21249v1) 表 II、§V-A 的 100 次相同短请求：Set A 的 SSD 写入由 1.62 GB 降至 11.75 MB，但新栈的 99 次 warm 请求每次仍读 11.75 MB，均值 TTFT 由旧日志 27 ms 升至 93.1 ms；旧栈 vLLM 0.9.0、LMCache 0.3.0、Samsung 980，新栈 vLLM 0.11.0、LMCache 0.3.16.dev11、RTX 5090 与 Crucial P310。<br>**[takeaway]** 两个时间点连 SSD 也不同。固定设备和版本后分别控制去重、页缓存驻留与直读，才能把写入减少和热读变慢归因到具体路径。 |
+| 2026 | [Dissecting NVIDIA Blackwell: Tensor Memory And The Limits Of Isolated Kernel Benchmarks](https://arxiv.org/abs/2612.19167) | arXiv 2026 (Dec preprint) | **[problem]** 为什么低精度投影在单核计时中的优势，到解码一步里就变小了？<br>**[gap]** 反复使用一份权重可能让它留在 L2，直接对比整模又会混入非 GEMM 开销。<br>**[approach]** 分别测 TMEM 写回和权重复用，再按层序重放 32 层的 128 次投影，对照引擎中相同范围的 GEMM。<br>**[evidence]** [图 4、表 21](https://arxiv.org/pdf/2612.19167#page=30) 报告 B200、Llama-3.1-8B、TP1、批量 32 下，NVFP4 相对 BF16 的加速比在单权重计时汇总、整步投影重放、引擎内 GEMM 计时中依次为 3.19、2.30、2.21，按请求 TPOT 计为 1.29。<br>**[takeaway]** 先固定形状和调用数，只换权重访问序列，再解释重放与引擎的差距。轮换达到平台期也需另验清缓存后的耗时。 |
 
 #### 投机的吞吐、预算与实际接受
 
@@ -650,7 +655,7 @@ Systems analysis connects workload, hardware, execution traces and observable la
 
 ##### 通过正确性后还有多少内核真正快于强基线？
 
-**同题辨析** · [KernelBench-Verified 表 6](https://arxiv.org/pdf/2607.16241#page=21) 将容差从 10⁻³ 收紧到 10⁻⁴，GPT-5.5 的 Level 1 通过率从 99% 降至 83%，通过题加速比的几何平均却从 0.90 升到 1.25，部分归约题被筛掉。对照 FlashInfer-Bench，先比共同通过的形状，再让失败项回退，按实际调用耗时加权并重测整模。
+**同题辨析** · [KernelBench-Verified 表 6](https://arxiv.org/pdf/2607.16241#page=21) 将容差从 10⁻³ 收紧到 10⁻⁴，GPT-5.5 的 Level 1 通过率从 99% 降至 83%，通过题加速比的几何平均却从 0.90 升到 1.25，部分归约题被筛掉。对照 FlashInfer-Bench，先比共同通过的形状，再让失败项回退，按实际调用耗时加权并重测整模。对共同通过的形状，再按 [Lightspeed 的同核对照](kernels-compilers.md#如何把设备瓶颈与测量环境分离)检查计时器会不会把相同实现判出胜负。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|

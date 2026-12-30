@@ -249,8 +249,8 @@ Automated kernel engineering is an optimization loop: define the operator and wo
 | [Kernel DSL & Compilers](#kernel-dsl--compilers-23) | 23 | 合法变换、布局和流水由谁决定，换后端后能否胜过同机调优库？ |
 | [Fusion, Pipelines & Megakernels](#fusion-pipelines--megakernels-27) | 27 | 消除中间张量、跨块触发和常驻执行各能删去哪段等待，何时拆开更快？ |
 | [Communication, Memory & I/O](#communication-memory--io-19) | 19 | 哪一块数据先到能让下游提前开算，哪些状态值得写回或重算？ |
-| [Kernel Automation & Tools](#kernel-automation--tools-34) | 34 | 生成核在隐藏形状和混批下仍正确吗，搜索、编译、回退成本能否由引擎收益收回？ |
-| **Total** | **159** | |
+| [Kernel Automation & Tools](#kernel-automation--tools-35) | 35 | 生成核在隐藏形状和混批下仍正确吗，搜索、编译、回退成本能否由引擎收益收回？ |
+| **Total** | **160** | |
 
 ## Research literature — core reading routes
 
@@ -264,7 +264,7 @@ The most useful papers explain an execution principle or offer an inspectable im
 | **DSL / compiler** | [TVM → Ansor → TensorIR → ThunderKittens → TileLang](#kernel-dsl--compilers-23) | Tensorization, scheduling/search, tile abstractions and compiler-managed layout/pipelines. Implement one GEMM/attention kernel from the examples before comparing frameworks. |
 | **Fusion / megakernels** | [Foundations](#foundations): NanoFlow → [LightSeq, MPK, XY-Serve, FlashFuser, MegaOps, SubGPU](#fusion-pipelines--megakernels-27) | Operation-level overlap, persistent execution, dynamic-shape handling and finer dependency scheduling. Not every method needs one launch or one persistent kernel. |
 | **Communication / memory** | [TileLink, ParallelKittens, mKernel, DeltaLog](#communication-memory--io-19) | Tile-level compute/communication overlap, inter-device synchronization and recurrent-state materialization. |
-| **Kernel agents** | [JustGoal → KDA → CAKE → ForgeKernel; CANNBot-CAKE / KOPE / Kanon](#kernel-automation--tools-34) | Compare agent scaffolding, IR constraints, profiler-backed evidence, reuse and benchmark integrity rather than leaderboard rank. |
+| **Kernel agents** | [JustGoal → KDA → CAKE → ForgeKernel; CANNBot-CAKE / KOPE / Kanon](#kernel-automation--tools-35) | Compare agent scaffolding, IR constraints, profiler-backed evidence, reuse and benchmark integrity rather than leaderboard rank. |
 
 Architecture background and engineering artifacts above are reading references, not additional catalog rows. [Attention & Fusion](attention-fusion-map.md#3-read-existing-papers-by-technical-question) provides the more granular attention/fusion cross-index.
 
@@ -303,7 +303,7 @@ Architecture background and engineering artifacts above are reading references, 
 - **Kernel DSL & Compilers** · [算子语义给定后，编译器如何搜索调度和布局？](#算子语义给定后编译器如何搜索调度和布局)（6） · [改写计算图时，哪些中间结果能省掉或跨步复用？](#改写计算图时哪些中间结果能省掉或跨步复用)（4） · [如何让 tile 程序适配不同设备？](#如何让-tile-程序适配不同设备)（4） · [特定指令、精度和搬运原语如何落到后端？](#特定指令精度和搬运原语如何落到后端)（4） · [算子组件如何传递数据以少写一次中间结果？](#算子组件如何传递数据以少写一次中间结果)（5）
 - **Fusion, Pipelines & Megakernels** · [融合哪段中间张量最能减少往返？](#融合哪段中间张量最能减少往返)（6） · [如何表达跨块依赖与软件流水？](#如何表达跨块依赖与软件流水)（5） · [如何让常驻工作单元动态领取任务？](#如何让常驻工作单元动态领取任务)（6） · [何时拆开大核让多个阶段重叠？](#何时拆开大核让多个阶段重叠)（4） · [动态形状怎样减少重放和调度开销？](#动态形状怎样减少重放和调度开销)（5） · [共驻内核如何在运行中让出资源？](#共驻内核如何在运行中让出资源)（1）
 - **Communication, Memory & I/O** · [跨设备 tile 何时就绪并允许下游开算？](#跨设备-tile-何时就绪并允许下游开算)（4） · [谁发起通信，谁决定何时换计划？](#谁发起通信谁决定何时换计划)（3） · [如何减少访存、页映射与 I/O 控制开销？](#如何减少访存页映射与-io-控制开销)（5） · [如何在受限设备间划分计算和数据？](#如何在受限设备间划分计算和数据)（4） · [循环状态何时写回、缓存或重放？](#循环状态何时写回缓存或重放)（3）
-- **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（4） · [访存合法和数值正确各能验证到哪一步？](#访存合法和数值正确各能验证到哪一步)（5） · [同一请求换批量和位置后还能逐位复现吗？](#同一请求换批量和位置后还能逐位复现吗)（2） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（6） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（8） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（5）
+- **Kernel Automation & Tools** · [如何把设备瓶颈与测量环境分离？](#如何把设备瓶颈与测量环境分离)（5） · [访存合法和数值正确各能验证到哪一步？](#访存合法和数值正确各能验证到哪一步)（5） · [同一请求换批量和位置后还能逐位复现吗？](#同一请求换批量和位置后还能逐位复现吗)（2） · [给 agent 什么工具和真实任务上下文？](#给-agent-什么工具和真实任务上下文)（4） · [如何积累、检索和复用历史搜索经验？](#如何积累检索和复用历史搜索经验)（6） · [怎样分配搜索预算并利用实测反馈？](#怎样分配搜索预算并利用实测反馈)（8） · [单核优化如何进入引擎并持续验收？](#单核优化如何进入引擎并持续验收)（5）
 
 <a name="papers-137"></a>
 
@@ -315,7 +315,9 @@ Architecture background and engineering artifacts above are reading references, 
 
 <a name="papers-151"></a>
 
-## Papers (159)
+<a name="papers-159"></a>
+
+## Papers (160)
 
 Performance and quality figures below are author-reported unless a linked review explicitly documents an independent reproduction. The 21 reading groups organize papers by the physical cost or engineering constraint they address. The five labels follow the [seven-question full-text review](../CURATION.md#seven-question-full-text-review). Check the explicit 全文待核 flag even on labeled entries. Admission provenance remains in the [review records](../reviews/README.md).
 
@@ -451,7 +453,7 @@ Attention、长上下文与 Sparse Kernel 的吞吐、带宽和正确性。
 
 ##### 矩阵形状改变后怎样选量化 GEMM 与流水？
 
-**同题辨析** · MARLIN 与 LiquidGEMM 把解包藏进流水，QFactory 搜索合法变换，TensorBridge 把带微尺度的 FP4 送入 FP8 指令。先扫矩阵行数 M 找到两核耗时的交点，再用相同批量分布做分组和交替回放。两者切换次数不同，能检验 FlashServe 预备下一内核的收益。
+**同题辨析** · MARLIN 与 LiquidGEMM 把解包藏进流水，QFactory 搜索合法变换，TensorBridge 把带微尺度的 FP4 送入 FP8 指令。先扫矩阵行数 M 找到两核耗时的交点，再用相同批量分布做分组和交替回放。两者切换次数不同，能检验 FlashServe 预备下一内核的收益。若交点随权重副本数移动，可按 [Blackwell 的逐层重放对照](benchmarking-analysis.md#压缩分片和访存如何改变实际瓶颈)检查两种精度各自能复用多少数据。
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -745,7 +747,9 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 <a name="kernel-automation--tools-31"></a>
 
-### Kernel Automation & Tools (34)
+<a name="kernel-automation--tools-34"></a>
+
+### Kernel Automation & Tools (35)
 
 自动搜索/调优、Profiling、Correctness 和诊断。
 
@@ -753,7 +757,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 
 ##### 如何把设备瓶颈与测量环境分离？
 
-**同题辨析** · KPerfIR 选择探针，Warpline 插桩二进制，KREX 隔离计时区。共享卡调优时还能选对核吗？KREX 图 10 以 H20 独占首跑排序为准，各轨迹 Kendall τᵦ 中位数在无隔离、KREX、独占重测下分别为 0.432、0.857、0.820。还要检查排空在途工作是否破坏原有重叠。
+**同题辨析** · KPerfIR 选择探针，Warpline 插桩二进制，KREX 隔离计时区。共享卡调优时还能选对核吗？KREX 图 10 以 H20 独占首跑排序为准，各轨迹 Kendall τᵦ 中位数在无隔离、KREX、独占重测下分别为 0.432、0.857、0.820。还要检查排空在途工作是否破坏原有重叠。Lightspeed 再问一个进程内的问题。即使已独占设备，父核与自身副本交替执行时，还会不会判出改进？
 
 | Year | Paper | Venue | Distinct mechanism |
 |---|---|---|---|
@@ -761,6 +765,7 @@ Triton/TileLang 等编程模型、IR、Layout 与代码生成。
 | 2025 | [KPerfIR: Towards an Open and Compiler-centric Ecosystem for GPU Kernel Performance Tooling on Modern AI Workloads](https://www.usenix.org/conference/osdi25/presentation/guan) | OSDI 2025 | **[problem]** 新 GPU 的异步流水让 kernel 开发者需要知道具体哪个 warp 或代码区间在等待。<br>**[gap]** 整核计数器无法把时间映射回 IR 区间，手工插桩又要随内核和硬件更新。<br>**[approach]** KPerfIR 将 profiling 表达为可编程的分层编译 pass，通过设备端记录和后处理，将时间关联回 Triton IR。<br>**[evidence]** 图 13 在 H100、MI300X 上分别测可用的 attention 与流水 GEMM 等算子，作者报告插桩平均增加约 8.2% 耗时；表 5 的约 2% 是实际插桩耗时与“原耗时＋记录数×单条记录开销”估计的偏差，不是每个 region 的计时误差界。<br>**[takeaway]** 追问探针是否改变原流水：每个 region 的起止记录要占用设备指令和缓冲，再用 trace replay 校正；开销和误差是测量系统指标，不是推理提速。 [全文](https://www.usenix.org/system/files/osdi25-guan.pdf) |
 | 2026 | [KREX: Concurrent Kernel Benchmarking on Shared GPUs via Region-Granular Exclusivity](https://arxiv.org/abs/2609.30057) | arXiv 2026 (preprint) | **[problem]** 大量 agent 共用 GPU 测 kernel 时，只有真正计时的小段需要排他。<br>**[gap]** 全命令锁浪费编译与准备阶段的 GPU 容量，无锁共享又使争用污染耗时。<br>**[approach]** KREX 按标记的计时区 drain 在途工作并隔离提交，区外保留并发，再用每卡 dispatcher 处理上下文与资源回收。<br>**[evidence]** 图 7 按每个八卡节点统计，H20 与 MI308X 的命令吞吐分别从独占的 16.0、19.4 条/分升至 54.8、50.4 条/分。图 8 仅看原生耗时 >1 ms 的 kernel，计时膨胀 p95 为 2.5%/2.4%，未隔离时为 154%/150%。<br>**[takeaway]** MI308X 无锁共享反而能跑 74.4 条命令/分，高于 KREX 的 50.4，却排不准 kernel 快慢；微秒级 Ascend 事件应单独测排序翻转率。 [全文](https://arxiv.org/pdf/2609.30057) |
 | 2026 | [Warpline: Binary-Level Tracing and Unified Evidence for Agentic GPU Kernel Optimization](https://arxiv.org/abs/2611.04331) | arXiv 2026 (preprint, Nov 3) | **[problem]** GPU kernel 优化 agent 需要在每次修改后重新看到 warp 局部停顿。<br>**[gap]** 硬件计数器粒度过粗，重编译式 tracer 可能改变原本的指令与调度。<br>**[approach]** Warpline 分析并直接插桩二进制，把等待、流水等事件与硬件 profile 对齐成可查询时间线。<br>**[evidence]** B200 的 35 个开源 kernel 上，插桩开销中位数 1.2%、未变动态指令比例中位数 99.9%；表 2 十道 SOL-ExecBench 同参考、六轮预算下，Warpline/Bare/KDA 为 7.69×/6.94×/6.13×，相对 Bare 约 1.11×。<br>**[takeaway]** 编译器级与二进制级工具分别擅长源级语义和稳定重测；两类结果都不是整模型吞吐。 [全文](https://arxiv.org/pdf/2611.04331) |
+| 2026 | [Lightspeed: Trustworthy Feedback for Agentic Improvement Loops, Tested on CUDA Kernel Optimization](https://arxiv.org/abs/2612.37458) | arXiv 2026 (Dec preprint) | **[problem]** 内核搜索后期，如何判断一次小改动值得保留？<br>**[gap]** 分开计时会混入频率漂移，候选还可能改变后续参考实现的设备状态。<br>**[approach]** 固定频率，在同一进程交替测父核和候选，以配对对数时间比同时检验收益幅度和显著性，另在参考运行前恢复设备设置。<br>**[evidence]** [§3.2、§3.4、表 1](https://arxiv.org/pdf/2612.37458#page=11) 中，RTX 5090 不承担桌面渲染，SOL-ExecBench 的 VAE ResNet 块覆盖 20 个负载，同核对副本做 15 次配对判定，每次重复 8 次，达到 3σ 显著性的为 0 次。<br>**[takeaway]** 先用同核比较检验误报，再用已知差距检验漏报。单一任务的零误报观测不能保证整轮搜索都能选对。 |
 
 #### Correctness contracts and test oracles
 
