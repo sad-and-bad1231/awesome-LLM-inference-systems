@@ -6,17 +6,21 @@ Anthropic publishes **model-family tradeoffs and serving API behavior**, but com
 
 <a name="claude-model-families-catalog-checked-2026-12-11"></a>
 
-## Claude model families (catalog checked 2026-12-14)
+<a name="claude-model-families-catalog-checked-2026-12-14"></a>
+
+## Claude model families (catalog checked 2026-12-30)
 
 The [Claude Platform model overview](https://platform.claude.com/docs/en/models/overview) is the authority for active models, platform-specific IDs, retirement schedules and caching/effort specifications.
 
 | Claude API family | Model ID / access at this check | Why it matters for a comparison |
 |---|---|---|
-| Fable / Opus | `claude-fable-5-2` · `claude-opus-5-5` | Adaptive thinking is always on; their documented default effort differs (high / medium). |
-| Sonnet / Haiku | `claude-sonnet-5-5` · `claude-haiku-5-5` | Both support adaptive thinking. Record the effort and generated length before comparing response latency across tiers. |
+| Fable / Opus | `claude-fable-5-2` · `claude-opus-5-6` | Adaptive thinking is always on; their documented default effort differs (high / medium). |
+| Sonnet / Haiku | `claude-sonnet-5-6` · `claude-haiku-5-5` | Both default to medium effort. Sonnet 5.6 always uses adaptive thinking. |
 | Mythos | **Mythos 5.2** is restricted. | [Anthropic's release](https://www.anthropic.com/claude-fable-and-mythos-5-2) identifies it as the same underlying model as Fable 5.2 with different access/safeguards. Older catalog entries do not by themselves establish retirement. |
 
-**Systems evidence rule:** context, pricing, caching, Batch, reasoning effort and latency expose a model's **client-visible execution contract** only. Claude scheduler, attention kernels and cluster topology remain undocumented; no inference-system claims from API menus.
+**Production disclosure.** Anthropic's [prospectus, “Multi-Chip Compute Approach,” p. 142](https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm) states that Claude trains and serves natively on AWS Trainium, Google TPUs, NVIDIA GPUs and AMD GPUs. Anthropic describes its own orchestration layer for price and performance. The filing gives no per-request placement rule, KV layout or model-to-chip mapping. An API model ID alone cannot resolve those details.
+
+**Keep the streaming clock comparable.** The [December 21 release notes](https://platform.claude.com/docs/en/release-notes/overview#december-21-2026) and [Python SDK 2.25.0 model IDs](https://github.com/anthropics/anthropic-sdk-python/blob/v2.25.0/src/anthropic/types/model_param.py#L8-L18) distinguish Opus and Sonnet 5.6 from 5.5. Sonnet's default effort changed from high to medium. Both 5.6 models send thinking summaries after reasoning ends. Fix effort explicitly and record time to first summary, first answer text and completion separately. A later summary alone cannot establish a slower first model step.
 
 **November 9 vendor-source update.** [Anthropic Fable/Mythos 5.2](https://www.anthropic.com/claude-fable-and-mythos-5-2) reports output generation **up to 30% faster** than 5.1 and optional **up to 2.5× fast mode** with different API pricing. These figures are **provider-reported**, not controlled same-model/same-hardware TTFT or Goodput; the deployment kernel/scheduler/KV implementation is not public. Check [official model docs](https://platform.claude.com/docs/en/models/overview) for current endpoint IDs.
 
@@ -32,13 +36,15 @@ The [Claude Platform model overview](https://platform.claude.com/docs/en/models/
 
 The [December 9 Messages API change](https://platform.claude.com/docs/en/release-notes/overview) lets an application acknowledge a call with `tool_result.status = "running"` and send the final result later. Claude can do independent work meanwhile. If it calls the declared wait tool, **the application** owns the wait and the next request. The API reconstructs pending work from conversation history; it does not hold an inference connection open or time the wait. Check `capabilities.async_tools.supported` before replay. [Protocol and platform support](https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools)
 
+The [SDK's result contract](https://github.com/anthropics/anthropic-sdk-python/blob/v2.25.0/src/anthropic/types/tool_result_block_param.py#L38-L47) limits `running` to directly invoked custom tools with `wait_20261101` declared. Code-execution calls are excluded, and `status` and `is_error` are mutually exclusive.
+
 For two runs with identical tool latencies, compare how much of the wait overlaps useful model work. Join each result to its original call and measure until the final answer; summing tool time and model time double-counts overlap.
 
 ## Public API infrastructure
 
 | Feature | Meaning for systems readers | Official source |
 |---|---|---|
-| **Prompt caching** | The Claude API checks the prefix in `tools → system → messages` order. Fable 5.2 and Opus/Sonnet/Haiku 5.5 require at least 512 tokens; a shorter marked prefix is processed normally without a cache write. Amazon Bedrock has its own model limits. | [Cache rules and platform scope](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
+| **Prompt caching** | The Claude API checks the prefix in `tools → system → messages` order. Fable 5.2 and Opus/Sonnet 5.6 and 5.5, and Haiku 5.5 require at least 512 tokens; a shorter marked prefix is processed normally without a cache write. Amazon Bedrock has its own model limits. | [Cache rules and platform scope](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
 | **Message Batches** | Equal prefixes in one batch do not guarantee reuse: work can start concurrently or out of order. In interactive traffic, a new entry can be read once the first response starts, not as soon as its request is sent. | [Batch behavior and cache timing](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) · [Batches API](https://platform.claude.com/docs/en/build-with-claude/batch-processing) |
 
 **A stable prefix can fall outside the search.** If the only previous write ends at block 15 and the next breakpoint is at 35, the 20-position lookup covers 35 through 16. A second breakpoint at 15 reaches that entry. Count positions, not raw JSON blocks: on the Claude API consecutive `tool_use` blocks count as one, as do consecutive `tool_result` blocks. A wide parallel fan-out alone need not cause a miss. [Lookback example](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#how-automatic-prefix-checking-works)

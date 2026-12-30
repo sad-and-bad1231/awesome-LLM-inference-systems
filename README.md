@@ -36,15 +36,15 @@ The [topic index](topics/README.md) lists papers, foundations and focused survey
 
 ## Emerging Frontiers
 
-[Frontiers](frontiers/README.md) tracks new execution or optimization contracts: agent-native inference, autonomous inference-engine evolution, diffusion-language-model serving and real-time multimodal / interactive inference. Concrete mechanisms are cross-linked to their topic homes.
+[Frontiers](frontiers/README.md) covers agent-native inference, autonomous inference-engine evolution, diffusion-language-model serving, [decisions over shared evidence](frontiers/README.md#serving-decisions-over-shared-evidence) and real-time multimodal / interactive inference. Concrete mechanisms are cross-linked to their topic homes.
 
 ## Organizations
 
-[China & United States](organizations/README.md) — first-party model architectures, inference infrastructure, hardware and production engineering.
+[49 organization profiles](organizations/README.md) cover model architectures, inference infrastructure, hardware and production engineering in China and the United States.
 
 ## Research Labs & Open-Source Communities
 
-[2026 社区年鉴](communities/README.md#2026-社区年鉴) · [Research labs and communities](communities/README.md) — upstream runtimes, compilers, kernel libraries, communication systems and research teams.
+[2026 社区年鉴](communities/README.md#2026-社区年鉴) · [98 source repositories](communities/README.md#open-source-systems--grouped-by-execution-boundary) · [Research labs and communities](communities/README.md#research-source-directory--stable-roles)
 
 <a name="curation-policy"></a>
 

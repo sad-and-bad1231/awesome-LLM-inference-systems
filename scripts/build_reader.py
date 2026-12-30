@@ -2,8 +2,9 @@
 import argparse
 import json
 import re
+from html import escape
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import mistune
 
@@ -23,6 +24,34 @@ def render(value, path):
         url = urljoin(BASE + path, m[1])
         return f'href="{url}" target="_blank" rel="noopener noreferrer"'
     return re.sub(r'href="([^"]*)"', href, html)
+
+
+class InlineLinks(mistune.HTMLRenderer):
+    """Keep searchable source text alongside escaped, inline-only reader markup."""
+
+    def __init__(self, path):
+        super().__init__(escape=True)
+        self.base = BASE + path
+        self.inline = mistune.InlineParser()
+
+    def link(self, text, url, title=None):
+        try:
+            target = urljoin(self.base, url)
+            parts = urlsplit(target)
+            if (url.startswith('//') or parts.scheme not in ('http', 'https')
+                    or not parts.hostname or '%' in parts.hostname):
+                return text
+        except ValueError:
+            return text
+        return f'<a href="{escape(target)}" target="_blank" rel="noopener noreferrer">{text}</a>'
+
+    def image(self, text, url, title=None):
+        return text
+
+    def add_to(self, entry, *fields):
+        for field in fields:
+            value = entry[field]
+            entry[field + '_html'] = self.render_tokens(self.inline(value, {}), mistune.BlockState())
 
 
 def paper(line, path, group, number):
@@ -71,7 +100,16 @@ def catalog():
             re.sub(r'\[([^\]]+)\]\(#[^)]+\)', r'\1', bridge), path), cases=[])
         topics.append(topic)
         lookup = {}
+        inline = InlineLinks(path)
+        aliases = []
         for line in body.splitlines():
+            if not line.strip():
+                continue
+            # A renamed question retains its previous anchors directly above the heading.
+            alias = re.fullmatch(r'<a name="([^"]+)"></a>', line)
+            if alias:
+                aliases.append(alias[1])
+                continue
             if GROUP.match(line):
                 direction = line[4:].rsplit(' (', 1)[0]
             elif line.startswith('#### '):
@@ -84,13 +122,16 @@ def catalog():
                 group = len(groups)
                 lookup[key] = group
                 groups.append(dict(id=group, topic=i, direction=direction,
-                                   family=family, name=question, note='', ids=[]))
+                                   family=family, name=question, anchors=[key, *aliases],
+                                   note='', ids=[]))
             elif line.startswith('**同题辨析** · '):
                 groups[group]['note'] = line.split(' · ', 1)[1]
+                inline.add_to(groups[group], 'note')
             elif ROW.match(line):
                 item = paper(line, path, group, len(papers))
                 groups[group]['ids'].append(item['id'])
                 papers.append(item)
+            aliases = []
         for key, g in lookup.items():
             entry = groups[g]
             count = len(entry['ids'])
@@ -119,10 +160,11 @@ def catalog():
             topic['cases'].append(dict(name=question.strip('*'), evidence=evidence,
                                        gap=gap[:scope.start()], scope=scope[1],
                                        plan=scope[2], targets=resolved))
+            inline.add_to(topic['cases'][-1], 'evidence', 'gap', 'plan')
         for part in intro.split('\n## ')[1:]:
             heading, section = part.split('\n', 1)
             resources.append(dict(name=names[name]+' · '+heading, kind='专题', topic=i,
-                                  html=render(section, path)))
+                                  anchor=next(iter(anchors('## ' + heading))), html=render(section, path)))
     for name, body in [
         ('vLLM-HUST 公开项目', index.split('### vLLM-HUST 公开项目')[1].split('\n## ')[0]),
         ('跨专题的六个判断', index.split('### 跨专题的六个判断')[1].split('### 同一问题')[0]),
@@ -138,6 +180,9 @@ def catalog():
         if path == 'README.md':
             text = text.split('## Surveys')[1].split('## Technical Topics')[0]
         resources.append(dict(name=title, kind='专题', topic=-1, html=render(text, path)))
+        if path == 'frontiers/README.md':
+            headings = re.findall(r'^#{2,3} .+$', text, re.M)
+            resources[-1].update(path=path, sections=[next(iter(anchors(h))) for h in headings])
     for folder in ['communities', 'organizations']:
         for file in sorted((ROOT / folder).glob('*.md')):
             text = file.read_text()
