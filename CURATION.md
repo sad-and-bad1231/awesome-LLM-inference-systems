@@ -80,10 +80,11 @@ These checks validate Markdown links, known source-ID forms, inventory and probl
 
 ## 离线同题比较
 
-在仓库根目录运行以下命令。仅生成离线页面时需要 Mistune，原目录检查仍只用 Python 标准库。
+在仓库根目录运行以下命令。目录检查只用 Python 标准库。未安装 Mistune 时会跳过阅读器测试。CI 先检查目录，再在临时环境安装以下固定版本、运行全部测试并构建离线页面。
 
 ```sh
 python -m pip install mistune==3.1.4
+python -m unittest discover -s tests -p 'test_*.py'
 python scripts/build_reader.py inference.html
 ```
 
