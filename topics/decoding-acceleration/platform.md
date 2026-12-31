@@ -8,7 +8,7 @@
 |---|---|
 | 只有 CPU，想知道 MTP2 到底算了几行 | [按预填充标记拆开 894 个批次](#核对-mtp-每步的真实行数)，再看[验证器的加速上界](#验证再快能否收回提案成本)。 |
 | 910B2 上接受变多却没有提速 | [跑相同权重和请求](#固定平台实验) → [检查两轮游标](#从草稿追到下一次目标前向) → [分开采 trace 和计时](#只变并发再单独采-trace)。 |
-| 图已捕获，哪些步真的复用 | [目标与草稿各自的图](#decode-图回放了究竟跑了几行) → [Exact-Chunk 的 4095 / 4096 行反例](#图档与负载工具)。 |
+| 图已捕获，哪些步真的复用 | [目标与草稿各自的图](#decode-图回放了究竟跑了几行) → [Exact-Chunk 的历史对照与计时分母](#图档与负载工具)。 |
 | 换版本或加 MOD 后接受率跳变 | [逐步计数](#把接受率还原成计数) → [升级时核对客户端](#升级后重算同一个分母) → [vSpec 切档](#复算-vspec-双卡实验)或 [DiffSpec 检索](#复查-diffspec-的检索边界)。 |
 
 [引擎实现](industry.md#open-source-ecosystem) · [各版计数器](industry.md#what-the-serving-code-actually-controls) · [版本、设备与记录方法](../README.md#固定实验平台) · [组织实测](#组织资源--公开-mod) · [版本与设备差异](#版本与设备差异) · [跨框架对照](#跨框架对照) · [同题对照](papers/README.md#同题对照)
@@ -550,28 +550,16 @@ PY
 
 ### 图档与负载工具
 
-**Exact-Chunk 到底加速哪一步？** [公开版 0.2.1rc1](https://github.com/vLLM-HUST/Exact-Chunk/blob/7f8e58005cf7f026f4b067b8ee8d52212af7ee57/README.md#L15-L37)默认关闭。目标原生分派先选图，再由扩展决定是否保留满预算的 PIECEWISE。草稿的两个图管理器仍用 FULL_DECODE_ONLY。它不改 K、采样与验收。
-
-假设一条 prefill 加八条各 5 行的 MTP4 decode，原生返回 4,096 行 PIECEWISE。[select](https://github.com/vLLM-HUST/Exact-Chunk/blob/7f8e58005cf7f026f4b067b8ee8d52212af7ee57/src/hust_exact_chunk/runtime.py#L89-L111) 的 CPU 对照用合成描述符，未加载模型。
-
-| 目标实际输入 | 额外条件 | 最终描述符 |
-|---|---|---|
-| 4,056 行 prefill + 40 行 decode | 无多余请求槽，且未设标记变量或指定文件存在 | 保留 PIECEWISE 4,096 |
-| 4,055 + 40 | 只差一行，原生图仍是 4,096 | NONE 4,095 |
-| 4,056 + 40 | 额外请求槽，或指定的标记文件不存在 | NONE 4,096 |
-| 原生 FULL 或 NONE | 通过适用的宿主和配置检查 | 原样保留，不会因行数相同升级为 PIECEWISE |
-
-**用三个进程分离开销。** 常规解码图、同样捕获但关闭分派、允许分派。[R19 原型](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/exact-chunk-20261220/README.md#L12-L25)中 Terminal 48 条、C8、每条 96 输出，六组总墙钟分别为 41.827、46.930、36.971 秒。相对前两种对照节时 11.61%、21.22%，共用一个实验臂，不能相加。[调度页](../runtime-scheduling/platform.md#批执行里的复制切片与图)另列 GDN 对照与 SWE 回放。每卡捕图内存 0.44→1.07 GiB，捕获 9→22 秒，均不含在计时内。
-
-[R20 0.2.0 自然回放](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/exact-chunk-20261220/README.md#L27-L54)每臂一次启动，Terminal-Bench 2.1 每轮 48 条、两轮、C8、输出上限 2,048，平均 TPOT 31.45→30.42 ms，墙钟缩短 7.67%，输出却从 30,806 降到 27,623，吞吐 **258.46→251.00 tok/s**。这组只回放推理，不判题。[CPU 复算](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/exact-chunk-20261220/recompute.py#L90-L112)能核汇总和图表，无法还原逐步命中。
+[官网登记](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/website-publication/data/ecosystem.json#L5765-L5792)的 Exact-Chunk 0.2.1rc1 [默认关闭](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/website-publication/data/mod-implementation-review.json#L67-L80)，[尚待独立设备复测](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/website-publication/data/ecosystem.json#L5810-L5827)。这里只复算 [R19 原型与 R20 0.2.0 的公开历史数据](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/exact-chunk-20261220/README.md#L7-L54)。
 
 <details>
-<summary>双 910B2 上复查 Exact-Chunk · 核对源码与两端模式，分开诊断和计时</summary>
+<summary>Exact-Chunk 历史对照 · 基线、捕图成本与输出量</summary>
 
-1. 按[安装与启动参数](https://github.com/vLLM-HUST/Exact-Chunk/blob/7f8e58005cf7f026f4b067b8ee8d52212af7ee57/README.md#L34-L67)准备 Linux AArch64、Python 3.12、CANN 9.2.1、固定版两仓、MRv2，Qwen3.5-35B-A3B BF16、TP2/EP、`HCCL_OP_EXPANSION_MODE=AIV`、MTP4、APC 关，容量 16、上下文 20,480、步预算 4,096。目标 FULL_AND_PIECEWISE，逐项核[完整捕获列表、模型和并行配置](https://github.com/vLLM-HUST/Exact-Chunk/blob/7f8e58005cf7f026f4b067b8ee8d52212af7ee57/src/hust_exact_chunk/runtime.py#L13-L86)。CPU 核对了四份宿主文件的 SHA256，与包装器一致。宿主、布局或[双端保护](https://github.com/vLLM-HUST/Exact-Chunk/blob/7f8e58005cf7f026f4b067b8ee8d52212af7ee57/src/hust_exact_chunk/runtime.py#L170-L210)不匹配会报错。
-2. 诊断进程设 `HUST_EXACT_CHUNK_TRACE=1`。两 rank 查 `kind=draft` 的实际模式，再匹配[selection](https://github.com/vLLM-HUST/Exact-Chunk/blob/7f8e58005cf7f026f4b067b8ee8d52212af7ee57/src/hust_exact_chunk/runtime.py#L131-L164)中的 `requests / logical_tokens / native_tokens / native_mode / actual_tokens / actual_mode`。保留图要求 1–16 请求、原生请求容量为空或等于真实请求数、逻辑与原生图行同时为 4,096。尾步及额外请求槽必须按表回退。`actual_tokens` 只是描述符行数，回放需用 trace 确认。
-3. 普通 FULL 直接返回，不会逐步打印 selection。按 rank 关联原调度步，另从 runner 取所有真实 prefill / 混合步作分母，排除捕图、热身和 dummy。统计最终保留且实际回放的步数、尾步回退、剩余 KV 和抢占。没有满步时，该负载没有检验满步复用。
-4. 仅在设备空闲时，使用 `HUST_EXACT_CHUNK_MARKER` 指向不存在的路径作为已捕图但关闭分派的对照。正式计时关闭 trace 并用新进程，同请求顺序、同固定输出核对 token。按[撤销说明](https://github.com/vLLM-HUST/Exact-Chunk/blob/7f8e58005cf7f026f4b067b8ee8d52212af7ee57/README.md#L69-L84)恢复原配置与插件环境。当前 rc1 尚待独立设备复测。
+**R19 的两个分母。** [受控对照](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/exact-chunk-20261220/README.md#L12-L25)用同一个 Terminal 实验臂。与已捕图但关闭分派相比，墙钟由 46.930 降到 36.971 秒，缩短 21.22%。换成常规解码图服务，基线为 41.827 秒，降幅为 11.61%。原型报告每卡捕图内存从 0.44 增至 1.07 GiB，捕图用时从 9 增至 22 秒。
+
+**R20 的自然结束回放。** [公开报告](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/exact-chunk-20261220/README.md#L27-L54)在双 910B2、Qwen3.5-35B-A3B BF16、TP2/EP、MTP4 + AIV 下，每臂启动一次，每个负载两轮，并发 8，输出上限 2,048。Terminal-Bench 2.1 每轮 48 条，总墙钟缩短 7.67%，但少生成 3,183 个 token，输出吞吐下降 2.89%。SWE-bench Pro 每轮 64 条，总墙钟缩短 4.14%。两项均为推理回放，未执行工具或判题。
+
+按[公开汇总复算](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/exact-chunk-20261220/recompute.py#L90-L112)，各轮输出相加再除以总墙钟。生成轨迹改变时，墙钟差不能全部归因于执行加速。上述数字不代表新版本表现。
 
 </details>
 
