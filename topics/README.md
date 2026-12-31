@@ -2,25 +2,43 @@
 
 [← 首页](../README.md) · [研究前沿](../frontiers/README.md) · [企业档案](../organizations/README.md) · [上游与研究组](../communities/README.md) · [离线阅读](../CURATION.md#离线同题比较)
 
-**从执行问题进入。** 工业实现页沿 vLLM、vLLM-Ascend 查源码选择、回退和企业对照。组织与平台页给出公开项目、[固定版本](#固定实验平台)和可验证的假设。论文页按机制分册，保留同题对照、问题速查与证据限制。每篇论文只有一个完整条目。
+## 跟一条短请求查首字延迟
 
-**查工程对照。** 远端命中后请求仍在等，先看[中国团队的路由与状态交接](../organizations/china-engineering.md#路由与状态交接)，再用[全球实验室的回放与诊断工具](../communities/research-labs.md#回放与诊断)检查时间戳和模拟假设。不同引擎的接受率难以对齐时，对照[投机解码计数](../organizations/global-engineering.md#投机解码计数)。核对请求是否同时达标时，查[社区地图的压测与计分](../communities/engineering-map.md#压测与计分)。实验记录沿用[固定平台](#固定实验平台)的版本与指标口径。
+**工业实现**　长提示还没算完，短请求能进批吗？从[流式 `/v1/completions`](benchmarking-analysis/industry.md#从输入样本到首个可见文本)对齐内外请求 ID，在 vLLM 的 EngineCore 查调度器何时分配预算和 KV 页。按批次追到 [vLLM-Ascend 的 runner 与图回放](runtime-scheduling/industry.md#固定版与主线的-runner)，用设备时间线核对 [Attention 后端和 GEMM 行数](kernels-compilers/industry.md#从一层解码器看计算与搬运)。采样后查[客户端的响应流](benchmarking-analysis/platform.md#流式成功与失败)，分记首个输出 ID、首段文字和中途错误。
+
+**组织与平台**　在单张 910B2 上用[固定版](#固定实验平台)启动 Qwen3-0.6B，[回放一长三短](runtime-scheduling/platform.md#启动一个可配对的实例)。固定到达计划和每步 256 token 的预算，只改长提示分块阈值 `0 → 224`。在长提示还剩至少 256 个 token、三条 8 token 短请求都已排队的那一步，查分配量能否从 `256` 变成 `224 + 3 × 8`。核对输出 ID，再比首个 ID 的等待时间 `events[0] - planned`。
+
+**按瓶颈选读**　上例关闭了前缀缓存。以下分支按各自的模型和部署条件验证。
+
+- **KV 读回**　[命中后何时可读](kv-cache-memory/industry.md#source-lab-ready-is-not-the-same-as-hit)？在 CPU 上[复算 vLLM-HUST 的 `share03-1-3`](kv-cache-memory/platform.md#复算一条真实交接)。解码端记了 66 个外部位置，为什么预填充端只发了 13 个？
+- **算子**　GDN 组件加速，服务却降速，是目标图没回放吗？[查 R11 回放记录，复算并发 24 的吞吐](kernels-compilers/platform.md#不用设备复算两组服务记录)。
+- **量化**　W8A8 的 trace 少了一次[激活量化](quantization-compression/industry.md#w8a8-从逐层描述到-cann)，先查上游是否提前做了。用同一输入[比较预量化与现场量化](quantization-compression/platform.md#追踪乘法)，从生产者计时到乘法结束。
+- **MoE 通信**　查[专家分发与归并](moe-sparse-execution/industry.md#vllm-ascend-从通信选择到专家计算)。固定 top-k 和路由权重，[在 CPU 上重排专家](moe-sparse-execution/platform.md#cpu-复现一次分发和归并)，看输出不变时跨卡行数能否减少。
+- **P/D 分离**　收到[传输完成信号](distributed-serving/industry.md#同叫-mooncake谁发起少传哪一块什么时候能释放)后先查失败块，再对齐[末页可读与解码首步](distributed-serving/platform.md#从预留追到首次解码)，看是否错过调度机会。
+- **投机解码**　计算[接受率](decoding-acceleration/industry.md#what-the-serving-code-actually-controls)时，接受数除以提议数还是送验数？[复算 MTP2 记录](decoding-acceleration/platform.md#核对-mtp-每步的真实行数)，分开统计草稿行数、轮数和交付量。
+
+[试升组合与主线源码](#固定实验平台)用于查版本差异。组内实验和厂商报告的结论限于披露的环境。另查[中国团队的路由与交接](../organizations/china-engineering.md#路由与状态交接)、[实验室的回放与诊断](../communities/research-labs.md#回放与诊断)、[跨引擎投机计数](../organizations/global-engineering.md#投机解码计数)与[社区压测计分](../communities/engineering-map.md#压测与计分)。
+
+<details>
+<summary>八专题三层目录 · 按需展开研究问题与论文</summary>
+
+| 专题 | 论文 | 方向 | 工业实现 | 组织与平台 | 研究问题与论文 |
+|---|---:|---:|---|---|---|
+| [运行时与调度](runtime-scheduling.md) | 190 | 6 | [工业实现](runtime-scheduling/industry.md) · [追踪一个批次](runtime-scheduling/industry.md#source-lab-follow-a-batch-not-just-the-token-budget) | [组织与平台](runtime-scheduling/platform.md) | [研究问题](runtime-scheduling/papers/README.md) |
+| [KV 与上下文](kv-cache-memory.md) | 206 | 6 | [工业实现](kv-cache-memory/industry.md) · [追踪一个请求](kv-cache-memory/industry.md#start-here-follow-one-request) | [组织与平台](kv-cache-memory/platform.md) | [研究问题](kv-cache-memory/papers/README.md) |
+| [算子与编译](kernels-compilers.md) | 160 | 6 | [工业实现](kernels-compilers/industry.md) · [核对真实调度](kernels-compilers/industry.md#trace-the-dispatch-before-optimizing-a-kernel) | [组织与平台](kernels-compilers/platform.md) | [研究问题](kernels-compilers/papers/README.md) |
+| [量化与压缩](quantization-compression.md) | 74 | 6 | [工业实现](quantization-compression/industry.md) · [核查量化路径](quantization-compression/industry.md#quantization-diagnosis) | [组织与平台](quantization-compression/platform.md) | [研究问题](quantization-compression/papers/README.md) |
+| [MoE 与稀疏执行](moe-sparse-execution.md) | 112 | 4 | [工业实现](moe-sparse-execution/industry.md) · [诊断慢层](moe-sparse-execution/industry.md#diagnose-a-slow-moe-layer) | [组织与平台](moe-sparse-execution/platform.md) | [研究问题](moe-sparse-execution/papers/README.md) |
+| [分布式与分离式服务](distributed-serving.md) | 165 | 5 | [工业实现](distributed-serving/industry.md) · [定位关键阶段](distributed-serving/industry.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy) | [组织与平台](distributed-serving/platform.md) | [研究问题](distributed-serving/papers/README.md) |
+| [解码加速](decoding-acceleration.md) | 140 | 5 | [工业实现](decoding-acceleration/industry.md) | [组织与平台](decoding-acceleration/platform.md) | [研究问题](decoding-acceleration/papers/README.md) · [定位每轮瓶颈](decoding-acceleration/papers/README.md#find-the-paper-by-the-failing-part-of-the-round) |
+| [评测与系统分析](benchmarking-analysis.md) | 134 | 6 | [工业实现](benchmarking-analysis/industry.md) · [划定测量边界](benchmarking-analysis/industry.md#overview--principles) | [组织与平台](benchmarking-analysis/platform.md) | [研究问题](benchmarking-analysis/papers/README.md) |
+| **Total** | **1181** | **44** | | | |
 
 The research inventory contains **1181 source-curated papers across 44 engineering directions and 267 questions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
-| 专题 | 论文 | 方向 | 执行问题与阅读层 |
-|---|---:|---:|---|
-| [算子与编译](kernels-compilers.md) | 160 | 6 | 请求走到哪个 attention 后端，为什么没有命中融合路径？ [核对真实调度](kernels-compilers/industry.md#trace-the-dispatch-before-optimizing-a-kernel)<br>[工业实现](kernels-compilers/industry.md) · [组织与平台](kernels-compilers/platform.md) · [研究问题](kernels-compilers/papers/README.md) |
-| [KV 与上下文](kv-cache-memory.md) | 206 | 6 | 前缀明明命中，为什么还不能交给 attention？ [追踪一个请求](kv-cache-memory/industry.md#start-here-follow-one-request)<br>[工业实现](kv-cache-memory/industry.md) · [组织与平台](kv-cache-memory/platform.md) · [研究问题](kv-cache-memory/papers/README.md) |
-| [解码加速](decoding-acceleration.md) | 140 | 5 | 一轮提议、验证、提交，哪一步吃掉了收益？ [定位每轮瓶颈](decoding-acceleration/papers/README.md#find-the-paper-by-the-failing-part-of-the-round)<br>[工业实现](decoding-acceleration/industry.md) · [组织与平台](decoding-acceleration/platform.md) · [研究问题](decoding-acceleration/papers/README.md) |
-| [量化与压缩](quantization-compression.md) | 74 | 6 | 低比特权重减少了访存，实际乘法变了吗？ [核查量化路径](quantization-compression/industry.md#quantization-diagnosis)<br>[工业实现](quantization-compression/industry.md) · [组织与平台](quantization-compression/platform.md) · [研究问题](quantization-compression/papers/README.md) |
-| [MoE 与稀疏执行](moe-sparse-execution.md) | 112 | 4 | 最慢的 rank 卡在路由、交换、专家计算还是历史状态选择？ [诊断慢层](moe-sparse-execution/industry.md#diagnose-a-slow-moe-layer)<br>[工业实现](moe-sparse-execution/industry.md) · [组织与平台](moe-sparse-execution/platform.md) · [研究问题](moe-sparse-execution/papers/README.md) |
-| [运行时与调度](runtime-scheduling.md) | 190 | 6 | 一个批次里的等待来自排队、预算还是执行形状？ [追踪一个批次](runtime-scheduling/industry.md#source-lab-follow-a-batch-not-just-the-token-budget)<br>[工业实现](runtime-scheduling/industry.md) · [组织与平台](runtime-scheduling/platform.md) · [研究问题](runtime-scheduling/papers/README.md) |
-| [分布式与分离式服务](distributed-serving.md) | 165 | 5 | 谁持有状态，谁承担阶段交接的等待？ [定位关键阶段](distributed-serving/industry.md#locate-the-bottleneck-before-choosing-a-parallelism-strategy)<br>[工业实现](distributed-serving/industry.md) · [组织与平台](distributed-serving/platform.md) · [研究问题](distributed-serving/papers/README.md) |
-| [评测与系统分析](benchmarking-analysis.md) | 134 | 6 | 压测复现了目标流量吗？哪个延迟指标能说明用户体验？ [划定测量边界](benchmarking-analysis/industry.md#overview--principles)<br>[工业实现](benchmarking-analysis/industry.md) · [组织与平台](benchmarking-analysis/platform.md) · [研究问题](benchmarking-analysis/papers/README.md) |
-| **Total** | **1181** | **44** | |
+</details>
 
-[先看一条跨专题路径](#同一段前缀换了副本还能省下什么) · [前沿工业实现](../frontiers/industry.md) · [前沿回放与实验](../frontiers/platform.md) · [前沿问题](../frontiers/papers/README.md)
+[跨专题复算 RIDE 的传输量](#同一段前缀换了副本还能省下什么) · [前沿工业实现](../frontiers/industry.md) · [前沿回放与实验](../frontiers/platform.md) · [前沿问题](../frontiers/papers/README.md)
 
 ## SAGE 剖析入口
 
