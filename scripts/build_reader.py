@@ -97,7 +97,9 @@ def resource(path, text, kind='专题', topic=-1, name=None):
                 sections[label] = offset
             aliases = []
             offset += 1
-    return dict(name=name or text.splitlines()[0].strip('# '), path=path, kind=kind,
+    # Bookmark aliases may precede the article title.
+    title = re.search(r'^# (.+)$', text, re.M)
+    return dict(name=name or (title[1] if title else path), path=path, kind=kind,
                 topic=topic, sections=sections, html=render(text, path))
 
 

@@ -76,3 +76,8 @@ class ReaderLinksTests(unittest.TestCase):
         self.assertNotIn('<script>', html)
         unsafe = self.reader.render(body.replace('<details>', '<details open>'), 'topics/x/industry.md')
         self.assertNotIn('<details', unsafe)
+
+    def test_alias_before_title_is_not_the_article_name(self):
+        entry = self.reader.resource('industry.md', '<a name="old"></a>\n\n# 工业实现\n')
+        self.assertEqual(entry['name'], '工业实现')
+        self.assertEqual(entry['sections']['old'], 0)
