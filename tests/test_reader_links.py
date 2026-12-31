@@ -14,6 +14,7 @@ class ReaderLinksTests(unittest.TestCase):
         with patch.object(sys, 'path', [str(scripts), *sys.path]):
             import build_reader
         cls.reader = build_reader
+        cls.data = build_reader.catalog()
 
     def test_relative_links_and_searchable_text(self):
         raw = '[local](#topic) and [other](other.md#question)'
@@ -33,7 +34,7 @@ class ReaderLinksTests(unittest.TestCase):
         self.assertEqual(row['plan_html'], '&lt;em&gt;X&lt;/em&gt; Y Z F P alt &lt;script&gt;bad&lt;/script&gt;')
 
     def test_question_aliases_and_comparison_links(self):
-        data = self.reader.catalog()
+        data = self.data
         questions = data['groups']
         cases = [c for t in data['topics'] for c in t['cases']]
         keys = [(g['topic'], key) for g in questions for key in g['anchors']]
@@ -44,3 +45,25 @@ class ReaderLinksTests(unittest.TestCase):
             self.assertTrue(links)
             for row, key in links:
                 self.assertIn('<a href="', row[key + '_html'])
+
+    def test_chapters_redirects_and_frontiers(self):
+        paths = {r['path']: r['sections'] for r in self.data['resources']}
+        for old, (path, slug) in self.data['legacy'].items():
+            self.assertIn(slug, paths[path], old)
+        self.assertEqual(self.data['legacy']['topics/kv-cache-memory.md#固定平台实验'],
+                         ['topics/kv-cache-memory/platform.md', '固定平台实验'])
+        self.assertIn('frontiers/industry.md', paths)
+        self.assertIn('frontiers/platform.md', paths)
+        self.assertIn('frontiers/papers/agent.md', paths)
+        for group in self.data['groups']:
+            self.assertTrue(set(group['anchors']) <= paths[group['path']].keys())
+            for key in group['anchors']:
+                slug = self.data['topics'][group['topic']]['slug']
+                self.assertEqual(self.data['legacy'][f'topics/{slug}.md#{key}'],
+                                 [group['path'], group['anchors'][0]])
+
+    def test_nested_paths_and_line_breaks_in_tables(self):
+        rendered = self.reader.render('| A | B |\n|---|---|\n| [X](../../a.md#b) | L<br>R |',
+                                      'topics/x/papers/README.md')
+        self.assertIn(f'href="{self.reader.BASE}topics/a.md#b"', rendered)
+        self.assertIn('<td>L<br>R</td>', rendered)

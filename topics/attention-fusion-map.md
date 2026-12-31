@@ -61,15 +61,15 @@ Treat semantic approximation, arithmetic precision and physical execution as sep
 
 ## 3. Read existing papers by technical question
 
-The [Kernel topic's problem index](kernels-compilers.md#问题速查) is the canonical paper classification. This map keeps execution boundaries and upstream paths, not a second inventory.
+The [Kernel topic's problem index](kernels-compilers/papers/README.md#问题速查) is the canonical paper classification. This map keeps execution boundaries and upstream paths, not a second inventory.
 
 ### Attention kernel reading paths
 
-Start with FA/FA2/FA3 and FlashInfer in the [Kernel foundations](kernels-compilers.md#foundations). GeneralSparse and SpInfer concern SpMM or matrix sparsity; they are not token-selective attention mechanisms.
+Start with FA/FA2/FA3 and FlashInfer in the [Kernel foundations](kernels-compilers/papers/README.md#foundations). GeneralSparse and SpInfer concern SpMM or matrix sparsity; they are not token-selective attention mechanisms.
 
 ### Fusion and execution-boundary reading paths
 
-Use the [Kernel problem index](kernels-compilers.md#问题速查) for fusion and pipelining papers. General DNN, TTS, diffusion or training-heavy workloads offer mechanism context, not proof of text-serving improvement.
+Use the [Kernel problem index](kernels-compilers/papers/README.md#问题速查) for fusion and pipelining papers. General DNN, TTS, diffusion or training-heavy workloads offer mechanism context, not proof of text-serving improvement.
 
 Fusion can remove materialization, redundant reductions, launch/synchronization or idle gaps. It can also increase registers/UB pressure, reduce occupancy or create new dependencies. PDL and tile-level overlap can improve the critical path without combining launches. Do not infer a larger fusion scope is necessarily better.
 
@@ -77,10 +77,10 @@ Fusion can remove materialization, redundant reductions, launch/synchronization 
 
 | If the question is about… | Canonical reading entry |
 |---|---|
-| Sparse token selection, quality and conditional compute | [Sparse Attention & Conditional Compute](moe-sparse-execution.md#sparse-attention--conditional-compute-28), e.g. MInference, Kascade, LServe |
+| Sparse token selection, quality and conditional compute | [Sparse Attention & Conditional Compute](moe-sparse-execution/papers/04-sparse-1.md#sparse-attention--conditional-compute-28), e.g. MInference, Kascade, LServe |
 | State residency, prefix reuse, sparse KV retrieval | [KV Cache & Context Memory](kv-cache-memory.md), e.g. Marconi, HYPIC and Sparse KV Retrieval |
 | KV/recurrent-state precision and error | [Quantization & Compression](quantization-compression.md), KV Cache Quantization and Recurrent State Quantization |
-| Attention parallelism and collective coordination | [Distributed Serving](distributed-serving.md#parallelism--scale-up-26), e.g. RingAttention, Context Parallelism, TPLA, SPLASH |
+| Attention parallelism and collective coordination | [Distributed Serving](distributed-serving/papers/01-parallelism.md#parallelism--scale-up-26), e.g. RingAttention, Context Parallelism, TPLA, SPLASH |
 | Multi-token verification and recurrent-state semantics | [Decoding Acceleration](decoding-acceleration.md), Tree & Parallel Verification and Adaptive Speculation |
 | Mixed prefill/decode scheduling | [Runtime & Scheduling](runtime-scheduling.md), with POD-Attention and XY-Serve as execution-layer links |
 
@@ -120,7 +120,7 @@ The source pins below are reproducible entry points, not a compatibility matrix.
 | Understand tiling and workspace | [host tiling](https://asc.gitcode.com/guide/programming_guide/advanced_programming/aclnn_operator_development/design_and_implementation/host_tiling_implementation.html) · [simplified-key runtime flow](https://asc.gitcode.com/guide/programming_guide/advanced_programming/aclnn_operator_development/invocation/simplified_key_runtime_flow.html) · [CATLASS](https://gitcode.com/cann/catlass) | Follow dispatch key → tiling data/block count/workspace → launch → device implementation. Use master guides for mechanisms; confirm the target operator actually ships for the SoC and toolkit. |
 | Separate forms of fusion | [SuperKernel principles](https://asc.gitcode.com/guide/programming_guide/advanced_programming/super_kernel/principles.html) · [9.1 SK_BIND contract](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/ascendcopapi/docs/en/api/Utils-API/SuperKernel/SK_BIND.md) · [graph-autofusion](https://gitcode.com/cann/graph-autofusion) · [ACLGraph modes](https://docs.vllm.ai/projects/ascend/en/main/user_guide/feature_guide/graph_mode.html) | Operator source fusion, compiler graph replacement, device-side binary fusion and replay solve different costs. In the 9.1 contract SK_BIND is an A2/A3 npugraph_ex API, not a 950 or GE entry point. Hold graph shape and static-kernel compilation fixed when measuring SuperKernel, then record actual fused tasks rather than inferring them from scope markers. |
 
-**固定平台入口** · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`。按[实际调用](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1295-L1307)和[形状及能力检查](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/utils.py#L288-L321)确认普通注意力的分支。只在 DecodeOnly 且无滑窗时继续检查 PA，配置投机或硬件不支持时排除 PA。头维 512 有专门分支，其他头维要求 FULL_DECODE_ONLY 和配置内形状。分开记录是否捕获、输入行数、连续 KV 布局与最终算子。见[算子专题实验](kernels-compilers.md#固定平台实验)。
+**固定平台入口** · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`。按[实际调用](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1295-L1307)和[形状及能力检查](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/utils.py#L288-L321)确认普通注意力的分支。只在 DecodeOnly 且无滑窗时继续检查 PA，配置投机或硬件不支持时排除 PA。头维 512 有专门分支，其他头维要求 FULL_DECODE_ONLY 和配置内形状。分开记录是否捕获、输入行数、连续 KV 布局与最终算子。见[算子专题实验](kernels-compilers/platform.md#固定平台实验)。
 
 ### Serving engines: from model/layout settings to the executed kernel
 

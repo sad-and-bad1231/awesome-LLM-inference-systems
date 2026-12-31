@@ -4,6 +4,8 @@
 
 [Engines](#1-llm-engines-and-local-runtimes) · [Routing](#2-cluster-orchestration-and-routing) · [KV and communication](#3-kv-ownership-memory-transfer-and-communication) · [Kernels and compilers](#4-kernels-dsls-compilers-and-agentic-optimization) · [Multimodal and device backends](#5-multimodal-and-hardware-backend-communities)
 
+从[研究组与社区](#research-source-directory--stable-roles)追到实际项目后，沿[八个执行问题](../topics/README.md)核对引擎与后端。准备复查时，先查[组织公开项目](../topics/README.md#vllm-hust-公开项目)、[实验记录要点](../topics/README.md#一次对照要留下什么)和[前沿回放方法](../frontiers/platform.md)。
+
 ## 2026 社区年鉴
 
 [项目状态与版本](#open-source-systems--grouped-by-execution-boundary) · [路由与交付](#谁接下一轮请求) · [KV 复用与传输](#kv-命中之后谁负责交付) · [编译与硬件](#同一份配置会运行哪个后端) · [语音与多模态](#哪部分输出已经交付) · [实验平台](../topics/README.md#固定实验平台)

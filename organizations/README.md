@@ -4,6 +4,8 @@ The **2026-12-30** review links model releases, inference systems and hardware t
 
 [← Home](../README.md) · [98 source repositories](../communities/README.md#open-source-systems--grouped-by-execution-boundary) · [Research labs](../communities/README.md#research-source-directory--stable-roles)
 
+按机制读 [企业与上游的八组对照](../topics/README.md#同一问题企业和上游分别改了哪一层)。例如从 [DeepSeek](DeepSeek.md)、[NVIDIA](NVIDIA.md)、[华为](Huawei.md) 或 [字节跳动](ByteDance.md) 的公开资料出发，再查 [KV 命中与交付](../topics/kv-cache-memory/industry.md)和[分布式状态交接](../topics/distributed-serving/industry.md)。[组织公开项目](../topics/README.md#vllm-hust-公开项目)另列可动手的实现。
+
 ## How organizations are selected
 
 These **49 China/US profiles** cover model designs that change inference cost, runtime and accelerator implementations, and deployment reports with identifiable workloads. Hosted features describe behavior visible to callers. The [community index](../communities/README.md) lists shared projects under their upstream maintainers.
