@@ -1,8 +1,12 @@
 # Microsoft
 
-Microsoft's main **LLM inference software and systems engineering**; a small subset of wider Azure/Microsoft Research work.
+[← Organizations](README.md) · [投机计数对照](global-engineering.md#投机解码计数) · [专题对照](../topics/decoding-acceleration/industry.md)
 
-[← Organizations](../README.md#organizations)
+## 用验证日志区分匹配和提交
+
+在 [ONNX Runtime GenAI v0.20.0](https://github.com/microsoft/onnxruntime-genai/releases/tag/v0.20.0) 的 Engine 贪心路径中，用合成输入设置 `ORT_GENAI_TRACE_SPECULATIVE=1`。查 [`verify` 记录](https://github.com/microsoft/onnxruntime-genai/blob/v0.20.0/src/engine/scheduled_requests.cpp#L588-L614)里的 `proposed`、`argmax_prefix`、`accepted` 和 `evaluated`。日志还含 token ID。
+
+让 3 个候选全部匹配，但第一个普通 token 恰好完成停止串。[事务提交](https://github.com/microsoft/onnxruntime-genai/blob/v0.20.0/src/engine/request.cpp#L715-L786)先撤回暂存的候选，再逐个追加。此时四项应为 `3 / 3 / 1 / 1`。移除停止串且没有其他终止条件时，四项均为 3。差异发生在提交阶段，不能据此判断验证内核少算了两行。
 
 <a name="official-microsoft-owned-model-family-crosswalk-2026-10-24"></a>
 

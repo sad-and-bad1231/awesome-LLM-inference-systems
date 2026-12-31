@@ -1,8 +1,8 @@
 # Intel
 
-**Inference runtimes and CPU/GPU/NPU execution tools** for local and edge deployments.
+**一页 KV 能摊多少循环状态？** 在 [OpenVINO GenAI 2026.5.1.0](https://github.com/openvinotoolkit/openvino.genai/blob/2026.5.1.0/src/cpp/src/continuous_batching/cache/cache_orchestrator.hpp#L942-L967)中，设 KV 块为 512 KiB，分别给循环状态 4 MiB、4 MiB 加 1 字节和 129 MiB。自适应保存间隔依次为 8、9、256 块，最后一项触及上限。手动指定间隔时要另查[配置分支](https://github.com/openvinotoolkit/openvino.genai/blob/bda821b6f4fb26872878624fcf503cf1d0e1317e/src/cpp/src/continuous_batching/cache/cache_orchestrator.hpp#L1118-L1147)。
 
-[← Organizations](../README.md#organizations)
+[← Organizations](README.md) · [缓存与内存](../topics/kv-cache-memory/industry.md)
 
 | Project | Role | Official source |
 |---|---|---|

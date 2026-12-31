@@ -1,8 +1,8 @@
 # Hugging Face — inference infrastructure
 
-[← Organizations](README.md) · [← Open-source systems](../communities/README.md)
+[← Organizations](README.md) · [← Open-source systems](../communities/README.md) · [调度与准入](../topics/runtime-scheduling/industry.md)
 
-**Follow the owner of the decision.** Transformers can run its own batch scheduler; the Kernel Hub distributes compiled artifacts; managed Endpoints adjusts replica count. None of these makes Hugging Face the author of every checkpoint on the Hub.
+在 [Transformers v5.27.1 连续批处理测试](https://github.com/huggingface/transformers/blob/v5.27.1/tests/generation/test_continuous_batching.py#L892-L928)上改一个变量。保持 256 个位置、关闭异步批处理，把输入改成 255 个 token。[入队](https://github.com/huggingface/transformers/blob/v5.27.1/src/transformers/generation/continuous_batching/continuous_api.py#L495-L506)只检查输入加 1。若没有提前停止，生成第二个新 token 时将无法为其保留位置，触发[生成期检查](https://github.com/huggingface/transformers/blob/v5.27.1/src/transformers/generation/continuous_batching/continuous_api.py#L617-L628)。这两次判断都发生在引擎内，与托管副本扩缩容分开计时。
 
 | Decision or artifact | Primary source | What to inspect |
 |---|---|---|

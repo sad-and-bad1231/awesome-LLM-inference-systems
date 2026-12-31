@@ -1,8 +1,8 @@
 # iFLYTEK / Spark
 
-First-party **domestic heterogeneous inference infrastructure and edge/cloud model deployment** signals. This page separates publicly documented model/runtime compatibility from claims about an undisclosed proprietary optimization.
+**测首字前先排除零输出。** [星火 Chat 文档](https://www.xfyun.cn/doc/spark/MaaS-Chat.html)中 `max_tokens=0` 对应零输出上限。若同时设置 `max_completion_tokens`，以后者为准。按请求 ID 关联用量帧，再分别记录首个思考片段和正文片段。缺正文的请求单列，不能把连接建立时间填成首字时间。该接口可用于校验采集器，不能识别集群中的缓存层次。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [流式计时](china-engineering.md#相似指标计时范围不同) · [专题对照](../topics/benchmarking-analysis/industry.md)
 
 ## Verified execution-facing sources
 

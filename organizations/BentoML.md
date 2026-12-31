@@ -1,6 +1,12 @@
 # BentoML
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [调度与准入](../topics/runtime-scheduling/industry.md)
+
+## 超时发生在服务排队还是引擎执行
+
+先查 [BentoML v1.4.40 的自适应批处理](https://github.com/bentoml/BentoML/blob/v1.4.40/src/bentoml/_internal/marshal/dispatcher.py#L302-L311)。假设执行槽忙、等待上限 100 毫秒，队首已等 90 毫秒。若队列有两个任务、预估执行要 15 毫秒，队首会被取消。同样的等待时间下只剩一个任务，此处要等实际等待达到上限才取消。
+
+这个分支只适用于经过该批处理器的 API。下方直接启动 `vllm serve` 的示例还要单独观察引擎队列。
 
 BentoML defines Service processes and packages models. In the [official vLLM example](https://github.com/bentoml/BentoML/blob/adb91c7c8169b00ee04c1f0a804afebe0c845cfd/docs/source/examples/vllm.rst#L98-L125), a [Service command](https://github.com/bentoml/BentoVLLM/blob/b9bc6fbc7f7d6f4b2e2f678f19f85562cc7c0a6e/llama3.1-8b-instruct/service.py#L176-L189) launches `vllm serve`. BentoML controls the worker lifecycle. The engine owns KV allocation and per-step token scheduling. The maintainers removed BentoCloud guides from [BentoML](https://github.com/bentoml/BentoML/pull/5765) and [BentoVLLM](https://github.com/bentoml/BentoVLLM/pull/198) in 2026. Those edits establish documentation scope only.
 
@@ -20,5 +26,3 @@ BentoML defines Service processes and packages models. In the [official vLLM exa
 For a [fixed-platform](../topics/README.md#固定实验平台) comparison, the [Ascend 0.32.0rc1 example](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/kv_cache_pool_ascend_store.md#L227-L231) gives two distinct jobs to `MultiConnector`. `MooncakeConnectorV1` transfers KV between stages while `AscendStoreConnector` provides prefix reuse. A successful handoff alone cannot verify a warm second request. This is a separate deployment design, with no evidence of a BentoML run on 910B2.
 
 **A queue-length counterexample.** In the [steady-state dispatcher](https://github.com/bentoml/BentoML/blob/adb91c7c8169b00ee04c1f0a804afebe0c845cfd/src/bentoml/_internal/marshal/dispatcher.py#L291-L322), with two or more jobs, the oldest job can be cancelled when its wait **plus estimated batch time** reaches the limit. A lone job does not take that branch: if the execution slot is busy, its **actual wait** triggers cancellation. [Batchable API registration](https://github.com/bentoml/BentoML/blob/adb91c7c8169b00ee04c1f0a804afebe0c845cfd/src/_bentoml_impl/server/app.py#L121-L135) supplies the overload fallback. A latency drop among survivors can reflect earlier shedding; track completions and rejections at the same offered load.
-
-**Engineering question:** when TTFT rises, time the API queue, P execution, KV handoff, D admission and first streamed chunk separately. Increasing the worker count can change memory replication as well as queue length; keep the engine, offered load and device budget fixed before attributing a gain.

@@ -1,8 +1,18 @@
 # NVIDIA
 
-NVIDIA's **first-party inference software stack**, from serving engines and cluster orchestration to GPU communication and kernels. This page intentionally excludes multi-institution academic collaborations; those belong in the paper collections, not the company index.
+[← Organizations](README.md) · [路由权重实验](global-engineering.md#改了权重为什么选路不变) · [专题对照](../topics/distributed-serving/industry.md)
 
-[← Organizations](../README.md#organizations)
+## 从路由放行到读回校验
+
+**一次请求要等哪一步？** 按下表分别查路由器、传输库和执行引擎。三个公开例子可独立核验，组合部署还要确认进程与版本。
+
+| 工程入口 | 检查点 | 可做的对照 |
+|---|---|---|
+| [Dynamo 1.8.0](https://github.com/ai-dynamo/dynamo/releases/tag/v1.8.0) · [队首判定](https://github.com/ai-dynamo/dynamo/blob/v1.8.0/lib/router/scheduler/src/queue/dispatch.rs#L21-L45) | `Hold` 只记录尚未到期的最早复查时间。`Go` 可指定目标，开启容量排队时[还要过容量检查](https://github.com/ai-dynamo/dynamo/blob/v1.8.0/lib/router/scheduler/src/queue/dispatch.rs#L67-L100)。 | 记录进入队列、门控放行和实际派发三个时间。改变引擎优先级不会移除路由器的等待。 |
+| [NIXL 1.6.0](https://github.com/ai-dynamo/nixl/releases/tag/v1.6.0) · [双端示例](https://github.com/ai-dynamo/nixl/blob/v1.6.0/examples/python/basic_two_peers.py#L48-L86) | 目标端发送描述符。发起端[提交 READ、轮询状态、验证内容](https://github.com/ai-dynamo/nixl/blob/v1.6.0/examples/python/basic_two_peers.py#L114-L143)。提交和轮询出错时调用 `exit(1)`，内容不符时却调用 `exit()`。 | 自动检查要断言内容。示例用全 1 张量，调换两行也能通过。改用逐行序号可检出错位。 |
+| [TensorRT-LLM 1.4.0rc8](#tensorrt-llm-14-release-candidate-which-path-actually-runs) · 候选版 | 先查[能否原地扩容](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/tensorrt_llm/_torch/pyexecutor/kv_cache/kv_cache_manager_v2.py#L5844-L5922)，再查[连接器是否允许释放 KV](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/docs/source/features/sleep-wakeup.md#L194-L207)。 | 记录池地址和有效块数。原地扩容成功后仍会清空启动分析阶段写入的块。 |
+
+[Rubin 实测配置](#which-rubin-results-apply-to-a-running-service)使用另一版 Dynamo 与 vLLM 分支。不能把三项示例的行为归给那组提交。
 
 <a name="official-nvidia-model-family-crosswalk-2026-10-24"></a>
 
@@ -35,7 +45,7 @@ For Lightning, the [single-request GB200 recipe](https://github.com/NVlabs/SoloS
 | **Triton Inference Server** | General model-serving server and backend/scheduling integration; broader than LLMs. | [GitHub](https://github.com/triton-inference-server/server) |
 | **NVIDIA Model Optimizer** | Quantization and model compression workflows supporting efficient deployment. | [GitHub](https://github.com/NVIDIA/Model-Optimizer) |
 
-**Which queue did a priority change affect?** The December 14 snapshot in [Dynamo #20521](https://github.com/ai-dynamo/dynamo/pull/20521) separates [router order from engine priority](https://github.com/ai-dynamo/dynamo/blob/f8811ac92ebd96b4d209fe4323962221ddec1f25/docs/fern/pages/developer-guide/knowledge-base/modular-components/router/custom-admission-control.md#L296-L302). A gate can nominate a waiting request, but the router [checks the keyed lane head, request ID and worker capacity](https://github.com/ai-dynamo/dynamo/blob/f8811ac92ebd96b4d209fe4323962221ddec1f25/lib/router/scheduler/src/queue/dispatch.rs#L69-L105). On dispatch, a [gate-supplied priority overrides the ingress value](https://github.com/ai-dynamo/dynamo/blob/f8811ac92ebd96b4d209fe4323962221ddec1f25/lib/router/scheduler/src/queue/dispatch.rs#L353-L379); absence preserves it.
+**Which queue did a priority change affect?** The December 14 development snapshot in [Dynamo #20521](https://github.com/ai-dynamo/dynamo/pull/20521) (merged into `main`) separates [router order from engine priority](https://github.com/ai-dynamo/dynamo/blob/f8811ac92ebd96b4d209fe4323962221ddec1f25/docs/fern/pages/developer-guide/knowledge-base/modular-components/router/custom-admission-control.md#L296-L302). A gate can nominate a waiting request, but the router [checks the keyed lane head, request ID and worker capacity](https://github.com/ai-dynamo/dynamo/blob/f8811ac92ebd96b4d209fe4323962221ddec1f25/lib/router/scheduler/src/queue/dispatch.rs#L69-L105). On dispatch, a [gate-supplied priority overrides the ingress value](https://github.com/ai-dynamo/dynamo/blob/f8811ac92ebd96b4d209fe4323962221ddec1f25/lib/router/scheduler/src/queue/dispatch.rs#L353-L379); absence preserves it.
 
 In [Dynamo 1.8.0](https://github.com/ai-dynamo/dynamo/blob/v1.8.0/docs/fern/pages/developer-guide/knowledge-base/modular-components/router/custom-admission-control.md#L292-L305), the classifier sets `set_backend_priority` without reordering the router queue. The dispatch gate now answers `Hold` or `Go`. [A worker freeing capacity](https://github.com/ai-dynamo/dynamo/blob/v1.8.0/docs/fern/pages/developer-guide/knowledge-base/modular-components/router/custom-admission-control.md#L361-L363) alone does not wake a held request. Trace notifications and hold deadlines, then compare arrival → dispatch and dispatch → first model step separately.
 
@@ -69,8 +79,6 @@ NVIDIA's [first-party technical source](https://developer.nvidia.com/blog/five-w
 | **CMX G3.5 context storage** | BlueField-4 STX + Spectrum-X + DOCA Memos + Dynamo/NIXL pool NVMe KV across nodes | NVIDIA reports **up to 5×** token output/power-efficiency gains **against traditional storage on selected workloads**. Pod-level design/announcement is not proof that generic NVMe or all engines deliver 5× |
 
 **Systems interpretation:** the new frontier is **session state lifecycle and data placement spanning tools, GPU, host and pod storage**, not “larger HBM automatically means faster decoding.” Inspect published code/release versions of Dynamo/NIXL/DOCA Memos separately before claiming a reproducible implementation.
-
-**Boundary.** First-party software and documentation only. Research coauthored with Stanford, UW, CMU and other labs is not automatically classified as NVIDIA work. Software feature and hardware support claims depend on the linked repository version.
 
 ## Which Rubin results apply to a running service?
 

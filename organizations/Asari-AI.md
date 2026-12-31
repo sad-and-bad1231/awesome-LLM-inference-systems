@@ -1,8 +1,8 @@
 # Asari AI
 
-[← Organizations](README.md) · [Autonomous optimization](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi)
+[← Organizations](README.md) · [Autonomous optimization](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi) · [计时与回放](../topics/benchmarking-analysis/industry.md)
 
-The engine study, hosted endpoint and closed-loop agent tests measure different things. A faster kernel, a shorter queue and fewer model calls can all improve perceived latency; only the first changes kernel time.
+按 [Fast mode 的返回字段](https://docs.asari.ai/inference/fast-mode.md)分组。相同请求负载下分别记首个非空输出时间与后续生成间隔，单列申请优先级却返回 `default` 的请求。再读 [vLLM 优化实验](https://asari.ai/blog/inference-optimization)时，先对齐压测客户端和并发，排队改善和内核加速应独立验证。
 
 | Question | What the first-party source shows | What to carry forward |
 |---|---|---|
@@ -17,5 +17,7 @@ The engine study, hosted endpoint and closed-loop agent tests measure different 
 - **Does numerical agreement survive control feedback?** In the [robotics report](https://asari.ai/blog/robotics-inference), the initial Cosmos3 engine ran 1.77× faster and passed offline numerical tests, yet lost 11.6 percentage points of RoboLab-120 manipulation success. Removing lossy quantization and caching shortcuts restored success at 1.25× the speed of compiled PyTorch. In a separate π0.5 sweep the authors varied network round-trip time across seven settings on 40 LIBERO tasks under a 20 Hz virtual clock. At 300 ms RTT they report 85% success for optimized H100 inference versus 15% for stock. These are simulated episodes. Hold network delay fixed when evaluating the engine.
 
 **Can a public 1214 recipe reproduce the hosted result?** The [DeepSeek V4.1 Flash deployment table](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L60-L90) uses different weights and layouts for [Ascend 0.35.0rc1 with Core 0.35.0](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc1). Its two-node A2 example uses W4A8 with DP2/PCP4 prefill and DP8 decode. The 950DT recipe uses the original MXFP weights and DP8/TP1/EP8 on each side. These are separate deployment examples. Neither identifies Asari’s hardware or validates the [fixed 910B2 setup](../topics/README.md#固定实验平台).
+
+[华为档案](Huawei.md#november-10-2026--community-vllm-ascend-release-boundary)对比同一示例在 rc2 中的预填充分组变化。
 
 Asari describes the experiments and the API contract but has not provided a general-purpose optimizer implementation in those sources. [Frontiers](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi) compares Asari's evidence with other optimization loops.

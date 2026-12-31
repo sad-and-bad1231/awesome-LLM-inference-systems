@@ -1,8 +1,10 @@
 # Xiaohongshu / Rednote AI Infrastructure
 
-The public [RAI Studio](https://github.com/redai-studio) organization identifies itself as Xiaohongshu's AI Infra team. Its work spans model serving, caching, training–rollout coordination and heterogeneous accelerator deployment; **model ownership is not a prerequisite for systems relevance**.
+[← Organizations](README.md) · [超时回退](china-engineering.md#路由与状态交接) · [专题对照](../topics/kv-cache-memory/industry.md)
 
-[← Organizations](README.md)
+## 同一个片段已命中为何还不能释放
+
+[RAI Studio](https://github.com/redai-studio) 是小红书公开的 AI Infra 团队。读 Nebula 的 SGLang 集成时，区分两种状态。另一个请求发布了相同哈希，意味着缓存已有可读副本。但本次目标槽位上可能还有未完成的写入。[接收侧](https://github.com/redai-studio/Nebula/blob/80d3b61ea7abb48252cc81b60bbd2953f1a86dce/python/nebula/integrations/sglang/transfer/scatter_xfer.py#L1369-L1391)仍要检查写入归属。[模拟用例](https://github.com/redai-studio/Nebula/blob/80d3b61ea7abb48252cc81b60bbd2953f1a86dce/tests/integrations/sglang/test_scatter_data_deadline.py#L92-L118)分别清除两笔待处理写入，第一笔完成后请求仍在等待。对照[发送端取消](#can-a-cancelled-cache-transfer-release-its-pages)时分别记取消、传输排空和释放时间。
 
 **Model preview.** [dots3-note-prev](https://huggingface.co/dots-studio/dots3-note-prev) is a downloadable 280B/16B-active multimodal checkpoint with up to 512K context. It accepts text, images, audio and video and generates text. The card's FP8 single-node eight-GPU recipe is an example deployment, not evidence that HYPIC is enabled on the hosted service.
 

@@ -1,8 +1,8 @@
 # Databricks
 
-A model-serving operator with first-party disclosure of **large-scale production inference optimization** across kernel, CPU bottlenecks and request routing. Enterprise ML serving is broader than generative autoregressive decode.
+从 [Databricks 的线上故障记录](https://www.databricks.com/blog/reliable-llm-inference-scale)区分引擎挂起和探针排队。用相同负载对比普通队列和优先队列，同时量探针等待、真实请求完成数与重启次数。探针恢复正常后，业务队列仍可能拥堵。公开报告未提供完整的调度实现。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [计时与回放](../topics/benchmarking-analysis/industry.md)
 
 ## Public systems evidence
 

@@ -1,8 +1,8 @@
 # Fireworks AI
 
-A production-oriented inference infrastructure provider with **first-party disclosures of a disaggregated execution stack**. Hosting other teams' foundation models does not establish ownership of those model architectures.
+用两种故障读 [FireAttention 报告](https://fireworks.ai/research/privacy-by-design-fireworks-approach-to-the-dangers-of-context-corruption)。先交换两条等长请求的整页及其标签，再只改正确页内的一个值。前者考查请求与位置，后者要求内容校验。另见下表的 [MiniMax 稀疏预填充](https://github.com/fw-ai-external/minimax-kernels/blob/b60c3f290f3eb7227d23b50f169e5145d3326288/docs/m3-sparse-attention.md)，SM100 的实现归 Fireworks，[模型与 MFlashKV](MiniMax.md) 的资料归 MiniMax。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [交付校验](global-engineering.md#收到回执能证明什么) · [专题对照](../topics/kv-cache-memory/industry.md)
 
 ## Publicly described inference architecture
 

@@ -1,8 +1,12 @@
 # Cloudflare / Workers AI
 
-A **real serving operator** with unusually specific first-party material on cache locality, disaggregated inference, low-bit memory use and **KV lifecycle correctness**. Unlike generic provider API docs, some reports disclose real production failures and upstream engineering fixes.
+[← Organizations](README.md) · [首 token 的来源](global-engineering.md#收到回执能证明什么) · [专题对照](../topics/distributed-serving/industry.md)
 
-[← Organizations](README.md)
+## 交接失败后会话还在吗
+
+在 Infire 的 [`start_decode`](https://github.com/cloudflareresearch/infire/blob/eab00796fc483c44d02a6d22a938896f872643e2/infire-server/src/disaggregated/kv_transfer.rs#L387-L420) 上分别构造三种失败。回执版本、请求 ID 或完成状态不符时还没取走会话。长度不符时已按 ID 取走会话，报错前会放回。若安装页表时报错，函数会直接返回错误，这一分支没有同样的放回操作。
+
+复测时检查会话表、页表安装次数和[首次发送](https://github.com/cloudflareresearch/infire/blob/eab00796fc483c44d02a6d22a938896f872643e2/infire-server/src/disaggregated/kv_transfer.rs#L422-L442)，不要假定所有错误都能原样重试。下面另列 Workers AI 运营报告。
 
 ## First-party engineering evidence
 
