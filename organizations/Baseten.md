@@ -1,8 +1,8 @@
 # Baseten
 
-Baseten publishes Truss deployment code and describes production routing, kernel selection and rollout scheduling. The public Truss configuration and the hosted runtime expose different decisions.
+从 [Truss 构建样例](https://github.com/basetenlabs/truss/blob/0963bc8bac90a2af43101cc7029c4165b5a4219c/README.md#L89-L119)拆开三个变量。构建卡数决定量化阶段能否装下模型，服务配置决定副本内如何切分，路由实验再改变请求落在哪个副本。复现时先锁住前两项，再用相同的到达序列比较随机、只看负载和兼顾前缀三组。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [路由对照](global-engineering.md#改了权重为什么选路不变) · [专题对照](../topics/distributed-serving/industry.md)
 
 ## First-party stack
 

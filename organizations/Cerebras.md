@@ -1,8 +1,8 @@
 # Cerebras
 
-First-party **wafer-scale inference hardware and systems execution** signals. Models provided as hosted endpoints are not necessarily Cerebras-designed or trained.
+按 [Inkling 2 Small 的层配置](https://www.cerebras.ai/blog/inkling-2-small-unique-attention-optimized-on-cerebras)估算增长量。上下文从 1,024 扩至 2,048 时，40 个局部层的窗口已满，8 个全局层共增加 8,192 个 KV 位置。要换算成字节，还需每层 KV 头数、维度和精度。下文的混合硬件部署来自另一份报告。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [缓存与内存](../topics/kv-cache-memory/industry.md)
 
 ## Hardware–runtime co-design
 

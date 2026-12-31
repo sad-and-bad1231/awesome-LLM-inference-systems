@@ -1,28 +1,24 @@
 # MiniMax
 
-**A multimodal foundation-model company building both general-purpose intelligence and AI-native products.** MiniMax is best read through **M-series reasoning/agent models → H-series video/image generation → Speech/Music → agent post-training and applications**. Its public inference story includes sparse attention and speculative decoding, but **the company is not simply a kernel or LLM-serving vendor**.
+[← Organizations](README.md) · [← Home](../README.md) · [2026-11-13 primary-source audit](../reviews/MINIMAX_BYTEDANCE_PRIMARY_SOURCE_AUDIT_20261113.md) · [主机端布局检查](china-engineering.md#只用-cpu-做检查) · [专题对照](../topics/kv-cache-memory/industry.md)
 
-[← Organizations](README.md) · [← Home](../README.md) · [2026-11-13 primary-source audit](../reviews/MINIMAX_BYTEDANCE_PRIMARY_SOURCE_AUDIT_20261113.md)
+## 从一个磁盘块追到使用它的算子
+
+[M4 报告](#minimax-m4--modelsystemhardware-co-design-2026-12-04)说明为何需要稀疏读。[MFlashKV](https://github.com/MiniMax-AI/MFlashKV/blob/2f06a7af613936d6bca4c1caaaa4749320497598/README.md#L14-L23)公开可单独使用的块 I/O。沿提交 `2f06a7a` 中的昇腾 950 AIV 样例检查下列顺序，调用方仍要管理缓存映射与注意力依赖。
+
+1. [读入口](https://github.com/MiniMax-AI/MFlashKV/blob/2f06a7af613936d6bca4c1caaaa4749320497598/examples/ascend/read.cc#L1-L6)设定操作类型。[传输函数](https://github.com/MiniMax-AI/MFlashKV/blob/2f06a7af613936d6bca4c1caaaa4749320497598/examples/ascend/block_io.hpp#L62-L78)在同一条 ACL 流上提交、收尾并同步，取回状态，成功才写出数据。提交成功只能说明工作已排入。
+2. [异常路径](https://github.com/MiniMax-AI/MFlashKV/blob/2f06a7af613936d6bca4c1caaaa4749320497598/examples/ascend/block_io.hpp#L114-L130)中，未完成的传输仍可能引用页面。示例用 `aclshmem_global_exit(1)` 终止两个 rank，避开正常路径的同步释放。接入服务时要为仍可能被写入的页面设计隔离与回收流程。
+3. [CUDA 槽位与端点版本](#when-is-a-selected-m4-page-safe-to-consume)和 [MSA v1 内核](#which-megakernel-is-public)分别核对。公开示例无法复原报告中的 M4 Fast MegaEngine。
 
 ## 1. The technology map
 
-| Layer | Main work | Why it matters |
-|---|---|---|
-| **Foundation LLM / agents** | [M4](https://github.com/MiniMax-AI/MiniMax-M4) · [M3.1-Flash](https://www.minimax.io/blog/minimax-m31f) · [M3](https://github.com/MiniMax-AI/MiniMax-M3) · M2.7 / M2.5 / M2 / [M1](https://github.com/MiniMax-AI/MiniMax-M1) / MiniMax-01 | Coding, long-horizon agents, native multimodal *understanding* and long-context modeling. |
-| **Video & omni generation** | [H3](https://github.com/MiniMax-AI/MiniMax-H3) · Hailuo 2.3 / 02 and predecessors | Multimodal-conditioned video with audio; multi-stage generation rather than autoregressive text serving. |
-| **Image generation** | [H3-Image (Nov 11)](https://www.minimax.io/blog/minimax-h3-image) · older image models | Reference-based generation/editing, high-resolution visual output and open weights for H3-Image. |
-| **Speech & music** | [Speech 2.8](https://www.minimax.io/news/minimax-speech-28) · [Music 3.0](https://www.minimax.io/blog/minimax-music-3-0-next-generation-open-weights-production-ready-versatile-music-model) | Speech creation/voice styles and structured music generation, with distinct latency and synthesis workloads. |
-| **Post-training / reasoning research** | [M1 / CISPO](https://github.com/MiniMax-AI/MiniMax-M1) · [Forge agent RL](https://www.minimax.io/blog/forge-scalable-agent-rl-en-1779896141) · [MaxProof](https://www.minimax.io/blog/minimax-maxproof-math-proof-evolution) · [SynLogic / Visual RL](https://github.com/MiniMax-AI/MiniMax-AI.github.io) | Long-reasoning training, agent RL, verifiable reasoning-data construction and visual-reasoning RL. |
-| **Inference architecture** | [MiniMax Sparse Attention](https://arxiv.org/abs/2606.13392) · M3.1 QAT and DSpark · H3 latent/Omni Transformer | Publicly described efficiency ideas spanning long-context KV traffic, speculation, quantization and staged media generation. |
-| **AI-native products / APIs** | [MiniMax Code / Design](https://www.minimax.io/about) · [MiniMax Agent / Agent Team](https://www.minimax.io/blog/minimax-agent-team-long-running-1779893953) · Hailuo AI · MiniMax Audio · Talkie · [Open Platform](https://platform.minimax.io/docs/) | Product demand spans coding, work agents, creative video, voices, companionship and developer integration; **products are not proof of published serving internals**. |
-
-**Fast orientation:** MiniMax's distinguishing feature is a broad, internally developed multimodal model portfolio coupled to consumer/creator/agent products. The technical systems signals most directly visible to an inference engineer are **MSA2 / MFlashKV, Fast MegaEngine, DSpark/QAT and the H3 generation pipeline**; **Forge and Agent Team** explain its agent-RL and product-engineering direction.
+[M4 服务设计](#inference-execution-and-serving) · [MFlashKV](#when-is-a-selected-m4-page-safe-to-consume) · [H3 与社区部署](#4-public-inference-infrastructure-and-deployment-boundary) · [模型目录](#2-major-model-families--complete-the-map-not-every-api-revision)
 
 ## 2. Major model families — complete the map, not every API revision
 
 | Family | Public lineage and main contribution | Official entry |
 |---|---|---|
-| **M-series (text and multimodal understanding)** | **MiniMax-01 → M1 → M2/M2.1/M2.5/M2.7 → M3/M3.1-Flash → M4**. MiniMax-01 established the Lightning Attention lineage; **M1** publicly documented hybrid attention, long-reasoning test-time scaling and CISPO RL; M3/M3.1 move toward indexed MSA and DSpark/QAT; M4 scales to 2.74T total / 66B active with MSA2 and storage-aware serving. | [Research chronology](https://www.minimax.io/blog) · [M1 source](https://github.com/MiniMax-AI/MiniMax-M1) · [M3](https://github.com/MiniMax-AI/MiniMax-M3) · [M4 report](https://github.com/MiniMax-AI/MiniMax-M4/blob/main/docs/MiniMax_M4_Technical_Report.pdf) · [M3.1 model card](https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash) |
+| **M-series (text and multimodal understanding)** | **MiniMax-01 → M1 → M2/M2.1/M2.5/M2.7 → M3/M3.1-Flash → M4**. MiniMax-01 established the Lightning Attention lineage; **M1** publicly documented hybrid attention, long-reasoning test-time scaling and CISPO RL; M3/M3.1 move toward indexed MSA and DSpark/QAT; M4 scales to 2.74T total / 66B active with MSA2 and storage-aware serving. | [Research chronology](https://www.minimax.io/blog) · [M1 source](https://github.com/MiniMax-AI/MiniMax-M1) · [M3](https://github.com/MiniMax-AI/MiniMax-M3) · [M4 report](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf) · [M3.1 model card](https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash) |
 | **H-series / Hailuo (video, native audio-video)** | Hailuo 01/02/2.3 are the earlier video-product lineage; **H3** publicly exposes a unified 33B Omni Transformer and staged audio-video generation with up to 2K regeneration. | [H3 research](https://www.minimax.io/blog/minimax-h3) · [H3 repository](https://github.com/MiniMax-AI/MiniMax-H3) |
 | **Image** | **H3-Image**, released with open weights on Nov 11, emphasizes generation/editing, references and high-resolution output. | [Launch](https://www.minimax.io/blog/minimax-h3-image) · [weights](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) |
 | **Speech** | **Speech 2.8 HD/Turbo** and earlier speech families emphasize expressive TTS, voice identity and audio creation; HD/Turbo are service variants unless separate architectures are documented. | [Official release](https://www.minimax.io/news/minimax-speech-28) · [developer docs](https://platform.minimax.io/docs/) |
@@ -32,7 +28,7 @@ For **text output**, investigate TTFT/TPOT and long-context performance; for **a
 
 ## MiniMax-M4 — model–system–hardware co-design (2026-12-04)
 
-**First-party technical report** · [M4 repository](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/README.md#L15-L23) · [78-page report](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf) · [official launch](https://www.minimax.io/blog/m4). The repository still describes weights as forthcoming at the Dec 30 check. [Hosted M4 and M4-Highspeed](https://platform.minimax.io/docs/guides/text-generation) are service choices. The report describes additional internal components.
+**First-party technical report** · [M4 repository](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/README.md#L15-L23) · [78-page report](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf) · [official launch](https://www.minimax.io/blog/m4). The repository still describes weights as forthcoming at the Dec 31 check. [Hosted M4 and M4-Highspeed](https://platform.minimax.io/docs/guides/text-generation) are service choices. The report describes additional internal components.
 
 M4 targets intelligence per unit of available compute across heterogeneous accelerator pools. Its 2.74T-parameter, 66B-active, 68-layer native multimodal MoE uses 384 routed experts (top-4) plus a shared expert per MoE layer, and 1M-token context. The report's Figure 1 gives 1,589 decode tokens/s/chip at 100 tokens/s/user on Ascend 950DT; comparisons with GB200/GB300 use different models and external InferenceX data, not same-model hardware A/B.
 
@@ -51,7 +47,7 @@ M4 targets intelligence per unit of available compute across heterogeneous accel
 
 ### When is a selected M4 page safe to consume?
 
-The [MFlashKV main branch](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206aafaa5a4bed6ab1b4dc43c19cf3ac3d/README.md#L16-L23) exposes separate contracts for slot assignment, I/O and consumption.
+The [MFlashKV snapshot `783ca52`](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206aafaa5a4bed6ab1b4dc43c19cf3ac3d/README.md#L16-L23) exposes separate contracts for slot assignment, I/O and consumption.
 
 1. **Reserve a slot.** [CUDA PureLRU](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206aafaa5a4bed6ab1b4dc43c19cf3ac3d/include/mflashkv/lru.hpp#L29-L36) takes distinct keys and their count in device memory. A hit keeps its slot. A miss takes one of the oldest unreferenced slots and [publishes the mapping](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206aafaa5a4bed6ab1b4dc43c19cf3ac3d/lru/cuda/lru.cuh#L397-L416) before the caller fills the payload.
 2. **Issue the read.** [Submit](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206aafaa5a4bed6ab1b4dc43c19cf3ac3d/API_IOLINK.md#L19-L24) can overlap at most `depth − 1` requests per link with intervening work. Finish drains that wave and issues any remainder.
@@ -66,7 +62,7 @@ The [MFlashKV main branch](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206
 | [CUDA, HIP, MUSA](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206aafaa5a4bed6ab1b4dc43c19cf3ac3d/README.md#L49-L59) | CUDA supports local NVMe or RoCE. HIP uses ROCm XIO and MUSA uses S5000 with mlx5 over RoCE. CUDA I/O starts at Ampere, while PureLRU requires Hopper or newer. |
 | [Ascend 950 AIV](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206aafaa5a4bed6ab1b4dc43c19cf3ac3d/README.md#L205-L222) | Separate `ascend.hpp` and [ACL stream ordering](https://github.com/MiniMax-AI/MFlashKV/blob/783ca5206aafaa5a4bed6ab1b4dc43c19cf3ac3d/API_IOLINK.md#L146-L159). The example uses two ACLSHMEM ranks on distinct devices, a depth of 256 and a same-host DRAM target over UDMA. This does not qualify the 910B2 or supply a serving connector. |
 
-The [maintainer integration note](https://github.com/MiniMax-AI/MFlashKV/issues/13#issuecomment-7579149478) distinguishes the released I/O core from the rest of an engine: the caller still owns SSD block mapping and eviction, graph/stream ordering before attention, and P/D warm-up and RDMA handoff. The new CUDA LRU is one component, not a vLLM or vLLM-Ascend connector.
+The [maintainer integration note](https://github.com/MiniMax-AI/MFlashKV/issues/13#issuecomment-7579149478) distinguishes the released I/O core from the rest of an engine: the caller still owns SSD block mapping and eviction, graph/stream ordering before attention, and P/D warm-up and RDMA handoff. The separate [community adapter proposal #29](https://github.com/MiniMax-AI/MFlashKV/pull/29) was still open against `main` on Jan 1 (Beijing time). Its proposed PureLRU bindings for vLLM, SGLang and TensorRT-LLM do not establish released support for an accelerator-initiated NVMe path.
 
 ### Which MegaKernel is public?
 
@@ -76,24 +72,12 @@ The [MSA main page](https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75ef
 
 [Forge V2.0 (Dec 4, 2026)](https://www.minimax.io/blog/forge-v2) complements the M4 report with predictive EPD switching, fast-lane routing, and rollout/training bitwise-alignment goals. Treat these as first-party production disclosures, not a released Forge implementation.
 
-| Mechanism | Reported design |
-|---|---|
-| Architecture / optimization (§2, §4–5) | Native multimodal vision encoder with spatiotemporal compression and modality-separated MoE balancing (text routing bias; visual block-wise expert choice). Muon semantic matrix boundaries and 10-step Newton–Schulz schedule for small singular values; pretrain at 24K, extend to 192K then 1M with agent trajectories and SFT. |
-| Training execution (§3.2) | Interleaved combined-1F1B PP/EP/CP, selective recomputation and decoupled ViT; UltraEP async replica-weight synchronization and compute-light gradient reduction; three-tier vision balancing; MagiSparse context parallelism with cross-branch history transfer overlap and KL backward prefetch. MGraph all-rank dependency analysis / what-if replay plus agent-driven diagnosis and asynchronous checkpoints. |
-| Scale-out then scale-in (§6.1–6.3) | MSynth standardized verifiable RL task synthesis and Mill verifier quality loop; 28 domain-specialized RL tracks (7+ domains), CISPO and domain-specific length/turn penalties, consolidated by multi-teacher on-policy distillation (MOPD). Teachers score sampled student actions with batched prefill, avoiding teacher rollout and vocabulary-wide logits. Staged horizon expansion reaches near expert performance within 40% of full-horizon budget on the three Fig. 19 benchmarks. Mid-training and RL consume 20% and 21% of pretraining compute, respectively (relative budgets, not disclosed absolute FLOPs). |
-| Forge / AFlow (§6.4.1, §6.4.4) | Global trajectory-state and tool-return forecasts drive proactive P/D hot-switching (5–10 s), long-tail routing to Fast MegaEngine, and semi-asynchronous rollout/training with KV migration and policy-version metadata. Reported completed-trajectory throughput +51% vs fixed P/D, +13% vs reactive switching; P90/P99 off-policy staleness −37%/−68%. AFlow's API gateway supports black-box harness integration and per-call training metadata. |
-| Checkpoint Service (§6.4.1, §6.4.3) | RDMA tiered weight storage, teacher time-multiplexing, queue-aware switching and compressed shared-base deltas (1–10% checkpoint size); under 10 s reported weight switch for a 3T model. Tiered online fault recovery retains live HBM weights and agent sessions. |
-| Rollout–training co-optimization (§6.4.2) | Tree-MSA packs shared trajectory prefixes with branch-correct attention/indexer masks; rollout routing statistics guide trainer expert shuffling and transient replicas, next-rollout resident placement (+18% decode throughput vs no EPLB); DSpark anchor replay and reuse of frozen visual embeddings. |
-
-**Reading order:** §§2.1/3.1 → §3.3.1–3.3.5 → §6.4 (rollout/runtime) → §§3.2/6.1–6.3 (training). For code, check the model generation and transport backend above before transferring a report result.
+The M4 report (§6.4) separates trajectory packing, versioned model updates and rollout execution. Use §3.3 for serving measurements. [MiniMax-M1](https://github.com/MiniMax-AI/MiniMax-M1) · [official publication pointers](https://github.com/MiniMax-AI/MiniMax-AI.github.io) · [Forge](https://www.minimax.io/blog/forge-scalable-agent-rl-en-1779896141)
 
 ## 3. Research direction beyond the flagship models
 
-- **Reasoning and visual RL lineage:** [MiniMax-M1](https://github.com/MiniMax-AI/MiniMax-M1) introduces CISPO RL for its hybrid-attention reasoning model; the team's [official publication pointers](https://github.com/MiniMax-AI/MiniMax-AI.github.io) also list **SynLogic** (verifiable synthetic reasoning data) and **One-RL-to-See-Them-All** (visual RL). These represent research directions, not independently proven online-serving optimizations.
-- **Agent learning and long-horizon systems:** [Forge](https://www.minimax.io/blog/forge-scalable-agent-rl-en-1779896141) is a published description of the team's internal scalable agent-RL framework, involving environment/task diversity, asynchronous orchestration and training–inference co-design. It is **agent training infrastructure**, not an independently published production LLM inference engine.
 - **Reasoning, verification and evolution:** [MaxProof](https://www.minimax.io/blog/minimax-maxproof-math-proof-evolution) combines mathematical proof generation, verification and iterative search. MiniMax has also discussed [M2.7 self-evolution research](https://www.minimax.io/blog); these should not be conflated with released autonomous kernel optimization or recursive improvement of an inference server.
 - **Product/agent orchestration:** [MiniMax Agent Team](https://www.minimax.io/blog/minimax-agent-team-long-running-1779893953) documents leader/worker/verifier roles and stateful long-task execution. This is an **agent application runtime / harness**, not a GPU scheduler.
-- **Long-context and multimodal modeling:** [MSA](https://arxiv.org/abs/2606.13392) and [H3](https://github.com/MiniMax-AI/MiniMax-H3) supply inspectable model-level execution contracts; separate model accuracy and service-level performance.
 
 ## 4. Public inference infrastructure and deployment boundary
 
@@ -106,8 +90,6 @@ The [MSA main page](https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75ef
 
 ## 5. Products and reading order
 
-**Products connect the research lines:** [MiniMax Code / Design](https://www.minimax.io/about) and [Agent Team](https://www.minimax.io/blog/minimax-agent-team-long-running-1779893953) express its work-agent path; [Hailuo](https://hailuoai.video/) is the creator-facing video route; [MiniMax Audio](https://www.minimax.io/about) and [Talkie](https://www.minimax.io/about) illustrate expressive speech and interactive entertainment; the [API platform](https://platform.minimax.io/docs/) exposes selected families to developers. Product availability and naming vary by market and date; refer to the current first-party catalogs.
-
-**Suggested overview order:** [company/product map](https://www.minimax.io/about) → [research chronology](https://www.minimax.io/blog) → [M3/M3.1](https://github.com/MiniMax-AI/MiniMax-M3) → [H3](https://github.com/MiniMax-AI/MiniMax-H3) → [Forge](https://www.minimax.io/blog/forge-scalable-agent-rl-en-1779896141). Deeper kernel/performance study is **not** a prerequisite to understanding the company.
+[M4 repository](https://github.com/MiniMax-AI/MiniMax-M4) · [MSA paper](https://arxiv.org/abs/2606.13392) · [Product directory](https://www.minimax.io/about) · [Research chronology](https://www.minimax.io/blog) · [Hailuo](https://hailuoai.video/). For deployment, start with the released checkpoint and verify the engine revision.
 
 **Evidence checked Dec 30, 2026.** M4 performance figures retain the authors' hardware and workloads. The public components do not reproduce the complete serving system.

@@ -1,8 +1,17 @@
 # Moonshot AI / Kimi
 
-**Long-context model research → open MoE and native multimodal agents → KV-centric and distributed inference systems → Kimi products.** Moonshot's public record is broader than the latest K3 model: it includes attention algorithms, RL/training research, audio/vision/proving, and unusually substantial inference infrastructure.
+[← Organizations](README.md) · [← Home](../README.md) · [2026-11-13 source audit](../reviews/KIMI_ZHIPU_PRIMARY_SOURCE_AUDIT_20261113.md) · [缓存与状态交接](china-engineering.md#路由与状态交接) · [专题对照](../topics/kv-cache-memory/industry.md)
 
-[← Organizations](README.md) · [← Home](../README.md) · [2026-11-13 source audit](../reviews/KIMI_ZHIPU_PRIMARY_SOURCE_AUDIT_20261113.md)
+## 先分清传输超时和计算状态
+
+[Mooncake 项目说明](https://github.com/kvcache-ai/Mooncake/blob/f80ed5ab61e302d9ba1d61930204de4c0587cdd8/README.md#L30-L31)列出 Kimi 与月之暗面的关系。排查 Store 读回慢时，先确认客户端语言和提交。下表对照 Rust 批量传输的两种等待策略。
+
+| 代码 | 仍在等待时发生什么 |
+|---|---|
+| [v0.3.14](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14/mooncake-store-rs/crates/mooncake-store-client/src/transport.rs#L1985-L1999) 和 [v0.3.15-pre2](https://github.com/kvcache-ai/Mooncake/blob/v0.3.15-pre2/mooncake-store-rs/crates/mooncake-store-client/src/transport.rs#L1987-L2001) | 分开检查总截止时间和无进展超时，未退出则休眠 2 ms。 |
+| [主线 `f80ed5a`](https://github.com/kvcache-ai/Mooncake/blob/f80ed5ab61e302d9ba1d61930204de4c0587cdd8/mooncake-store-rs/crates/mooncake-store-client/src/transport.rs#L1988-L2024) | 退避时取轮询间隔和两个剩余预算中的最小值。[用例](https://github.com/kvcache-ai/Mooncake/blob/f80ed5ab61e302d9ba1d61930204de4c0587cdd8/mooncake-store-rs/crates/mooncake-store-client/src/transport.rs#L2176-L2203)把任一预算设为 750 µs，前六次等待共 630 µs，最后只等 120 µs。 |
+
+这段代码能解释轮询间隔，不能还原 Kimi 线上配置。若字节已经到齐但结果不同，另查 [KDA 分块间的状态与精度](#what-has-to-survive-a-kda-chunk-boundary)。
 
 ## 1. The technology map
 
@@ -15,8 +24,6 @@
 | **Inference infrastructure** | [Mooncake](https://github.com/kvcache-ai/Mooncake) · [MoonEP](https://github.com/MoonshotAI/MoonEP) · [FlashKDA](https://github.com/MoonshotAI/FlashKDA) · [Checkpoint Engine](https://github.com/MoonshotAI/checkpoint-engine) | Distributed KV transfer/storage, MoE expert balancing, KDA kernels and weight refresh across RL rollout engines. |
 | **Agent and developer ecosystem** | [Kimi Code](https://github.com/MoonshotAI/kimi-code) · [Agent SDK](https://github.com/MoonshotAI/kimi-agent-sdk) · [Kimi Researcher](https://github.com/MoonshotAI/Kimi-Researcher) · [Kimi Code models](https://www.kimi.com/code/docs/en/kimi-code/models) | Coding, research and long-horizon workflows; separate **agent harnesses** from the model-serving engine. |
 | **Evaluation / tooling** | [WorldVQA](https://github.com/MoonshotAI/WorldVQA) · [PerceptionBench](https://github.com/MoonshotAI/PerceptionBench) · [CombiBench](https://github.com/MoonshotAI/CombiBench) · [Vendor Verifier](https://github.com/MoonshotAI/Kimi-Vendor-Verifier) | Multimodal/math evaluation and vendor precision monitoring, not evidence of kernel speedups. |
-
-**Fast orientation:** Moonshot's distinguishing systems contribution is not only an advanced model architecture: **Mooncake + MoonEP + FlashKDA + Checkpoint Engine** expose useful interfaces across state residency, distributed experts, low-level operators and training/rollout coordination. The company also maintains a broad open research portfolio. See the [official Moonshot project directory](https://github.com/MoonshotAI/.github/blob/main/profile/README.md).
 
 ## November 5, 2026 — Hosted Agents is an application-execution contract
 
@@ -44,7 +51,7 @@
 
 | Implementation | Actual technical role | Boundary |
 |---|---|---|
-| **[Mooncake](https://github.com/kvcache-ai/Mooncake)** | KV-centric disaggregated LLM serving with a Transfer Engine and distributed KV/cache storage; an established Moonshot-linked systems project. | KV between serving workers is not the KDA model's per-layer recurrent state; community project ownership should be attributed accurately. |
+| **[Mooncake](https://github.com/kvcache-ai/Mooncake)** | KV-centric disaggregated LLM serving with a Transfer Engine and distributed KV/cache storage; maintained under kvcache-ai. | KV between serving workers is not the KDA model's per-layer recurrent state; community project ownership should be attributed accurately. |
 | **[MoonEP](https://github.com/MoonshotAI/MoonEP)** | Expert Parallelism (EP) communication library using dynamic redundant experts and direct token placement to mitigate routing imbalance. | Project benchmarks are hardware/workload specific; not a promise of perfect balance in every runtime or NPU. |
 | **[FlashKDA](https://github.com/MoonshotAI/FlashKDA)** | CUTLASS-based KDA kernels used as an optional Flash Linear Attention backend. | README's CUDA SM90+/CUDA version requirements do not establish Ascend 910B2/CANN compatibility. |
 | **[Checkpoint Engine](https://github.com/MoonshotAI/checkpoint-engine)** | Lightweight in-place model-weight update middleware for multi-GPU RL/rollout inference, with broadcast and P2P modes and SGLang integration. | Bridges training and rollout deployments; **not** a general KV-cache scheduler. |
@@ -66,8 +73,4 @@ The [CUDA binding](https://github.com/MoonshotAI/FlashKDA/blob/b8a96a6db49e785ba
 
 [Kimi](https://www.kimi.com/) is Moonshot's consumer/knowledge-work assistant; [Kimi Code](https://github.com/MoonshotAI/kimi-code) supplies a public terminal coding agent and [Agent SDK](https://github.com/MoonshotAI/kimi-agent-sdk) enables agent integrations. The [Kimi API/model documentation](https://www.kimi.com/code/docs/en/kimi-code/models) describes externally accessible model versions and service tiers. Agent code, model weights and provider runtimes are separate artifacts.
 
-**Historical research connection:** founder **Yang Zhilin (杨植麟)** studied research methods under **Tang Jie (唐杰)** at Tsinghua as an *undergraduate research mentee*, before going to CMU. Tang later co-founded Zhipu AI. This is a mentorship relationship, not a claim Tang supervised Yang's CMU PhD or that the companies share technology ownership. [2014 Tsinghua scholarship event](https://www.tsinghua.edu.cn/info/1181/51205.htm) · [contemporary account and reconstructed statement](https://tech.ifeng.com/c/8v1ZLaTFGkU).
-
 **Suggested overview:** [official research catalog](https://github.com/MoonshotAI/.github/blob/main/profile/README.md) → k1.5/K2/K2.5/K3/K3.1 → MoBA/Kimi Linear/AttnRes → Mooncake/MoonEP/FlashKDA/Checkpoint Engine → Kimi Code and API products. The goal is to understand the organization, not prematurely deep-dive one operator.
-
-**Evidence boundary (2026-11-13):** model architecture, original code, co-developed community infra, API tiers and vendor benchmarks are distinct. No new canonical paper admission, reproduction claim or Ascend compatibility claim is made here.

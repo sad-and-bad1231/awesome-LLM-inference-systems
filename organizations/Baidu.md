@@ -1,8 +1,12 @@
 # Baidu / PaddlePaddle
 
-**Research lineage → model architecture → inference runtime → device kernels → automated engine optimization.** Baidu should not be characterized only by ERNIE's current leaderboard position. Its public record includes early Chinese NLP/pretraining research, a domestic deep-learning framework, executable LLM serving infrastructure, and recent low-level inference optimization. Conversely, historical influence, current model quality, and independently validated serving performance are **different claims**.
+[← Organizations](README.md) · [← Home](../README.md) · [Autonomous engine evolution](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi) · [2026-11-11 source audit](../reviews/BAIDU_PRIMARY_SOURCE_AUDIT_20261111.md) · [Mechanism and code deep dive](../reviews/BAIDU_MECHANISM_CODE_AUDIT_20261111.md) · [分离部署](china-engineering.md#路由与状态交接) · [专题对照](../topics/distributed-serving/industry.md)
 
-[← Organizations](README.md) · [← Home](../README.md) · [Autonomous engine evolution](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi) · [2026-11-11 source audit](../reviews/BAIDU_PRIMARY_SOURCE_AUDIT_20261111.md) · [Mechanism and code deep dive](../reviews/BAIDU_MECHANISM_CODE_AUDIT_20261111.md)
+## 区分两次资源等待与算子耗时
+
+[FastDeploy 2.5.0](https://github.com/PaddlePaddle/FastDeploy/releases/tag/v2.5.0) 的[预填充入口](https://github.com/PaddlePaddle/FastDeploy/blob/v2.5.0/fastdeploy/engine/common_engine.py#L876-L901)先等本地预分配，失败休眠 5 ms。这段发生在 `ask_decode_resource_start_time` 之前。按[默认配置](https://github.com/PaddlePaddle/FastDeploy/blob/v2.5.0/fastdeploy/envs.py#L156-L158)，接下来向 Decode 申请，失败休眠 50 ms 再试。只看向 Decode 申请的时长，会漏掉第一段等待。
+
+把 `PREFILL_CONTINUOUS_REQUEST_DECODE_RESOURCES` 改为 `0` 后，[另一分支](https://github.com/PaddlePaddle/FastDeploy/blob/v2.5.0/fastdeploy/engine/common_engine.py#L903-L935)先发送多条请求，再逐条检查。失败者收到 500，随后从任务列表移除并归还预留资源。比较等待和成功率时保留失败请求。沿[算子路径](#november-23--ernie-55-flash-low-latency-execution-and-halops)查的 SM100 低延迟实验采用另一个执行栈。
 
 ## 1. Research lineage: important, but not a claim to have invented NLP
 
@@ -13,13 +17,11 @@
 | 2019 / AAAI 2020 | [ERNIE 2.0: Continual Pre-Training](https://ojs.aaai.org/index.php/aaai/article/view/6428) | Incrementally introduces lexical, syntactic and semantic pretraining tasks | Pretraining methodology, not an LLM serving mechanism |
 | 2021 | [ERNIE 3.0](https://arxiv.org/abs/2107.02137) and [ERNIE 3.0 Titan](https://arxiv.org/abs/2112.12731) | Knowledge-enhanced understanding/generation at larger scale; Titan reports 260B-parameter dense pretraining on PaddlePaddle | Primarily model/training evidence |
 | 2021 | [JIZHI: web-scale model-as-a-service](https://arxiv.org/abs/2106.01674) | Staged asynchronous inference pipeline, hierarchical storage and adaptive resource allocation | **Recommendation/search model serving**, not autoregressive LLM serving; a useful systems antecedent |
-| 2024 / ICLR 2025 | [FlashMask](https://arxiv.org/abs/2410.01359) ([code](https://github.com/PaddlePaddle/FlashMask)) | Column-wise sparse mask representation with O(N) mask storage and mask-aware kernels | Original evaluations focus on LLM fine-tuning/alignment; do not quote as an online decode gain |
+| 2024 / ICLR 2025 | [FlashMask](https://arxiv.org/abs/2410.01359) ([Paddle API](https://github.com/PaddlePaddle/Paddle/blob/v3.4.0/python/paddle/nn/functional/flash_attention.py#L1298-L1321)) | Column-wise sparse mask representation with O(N) mask storage and mask-aware kernels | Original evaluations focus on LLM fine-tuning/alignment; do not quote as an online decode gain |
 | 2025 | [ERNIE 4.5 technical report](https://ernie.baidu.com/research/posts/ernie4.5/) and [official ERNIE code](https://github.com/PaddlePaddle/ERNIE) | Heterogeneous multimodal MoE, routing, low-bit quantization and P/D infrastructure | Distinguish model report and executable FastDeploy stack |
 | 2026 | [ERNIE 5.0 technical report](https://arxiv.org/abs/2602.04705) ([overview](https://ernie.baidu.com/research/posts/ernie5.0/)) | Unified multimodal autoregression, ultra-sparse MoE, elastic depth/width/sparsity | Model/training mechanism with deployment implications, not an independently validated runtime |
 | 2026-10 | [DCore controlled speculative-decoding study](https://arxiv.org/abs/2610.24993) · [code/26 drafter checkpoints](https://github.com/ernie-research/DCore) | Shared training/data/runtime and throughput evaluation of multiple speculative drafters; strong cost-accounting evidence | A real **SGLang/Qwen3 benchmarking artifact**, not a Baidu-owned universal inference engine |
 | 2026-11 | [ERNIE 5.5 Flash Base](https://ernie.baidu.com/release/ernie-5-5-flash-base/) and [ERNIE Evolve](https://ernie.baidu.com/research/posts/ernie-evolve/) | Hybrid compressed/sparse attention, latent MoE, built-in draft decoding; agent-assisted optimization of real inference paths | Base weights available; Evolve performance is author-reported |
-
-**Identity caution:** evidence reviewed here does **not** establish that Baidu invented Looped Transformer/recurrent-depth inference, nor that an unpublished third-party frontier model adopted a Baidu mechanism. The separately published Universal Transformer/parameter-sharing research cannot be reassigned to Baidu by resemblance. Keep this claim **UNVERIFIED**, not a historical milestone.
 
 ## 2. Official ERNIE model families and inference-relevant architecture
 
@@ -46,7 +48,7 @@
 | **ECHO instead of a standalone MTP module** | Reuses a backbone layer for future-token prediction and drafting during speculative decoding. | Draft cost, acceptance rate, verification cost, net TPOT/throughput under matched workload; **not** guaranteed lossless speedup without the serving algorithm and oracle; the model card reports **0.36B additional ECHO parameters** outside the base model count |
 | **FlashMask-4 for training large head dims** | SM90/SM100 CuTe-DSL kernels with flexible mask representation; large dimensions up to QK 576 / V 512 on SM100. | Original report's kernel comparisons are **not** end-to-end ERNIE serving results; hardware paths differ from XPU/Ascend |
 
-Source: [ERNIE 5.5 Flash Base architecture and training system](https://ernie.baidu.com/release/ernie-5-5-flash-base/), [FlashMask source](https://github.com/PaddlePaddle/FlashMask).
+See the [ERNIE 5.5 Flash Base report](https://ernie.baidu.com/release/ernie-5-5-flash-base/). The standalone `PaddlePaddle/FlashMask` URL returned 404 at review. [Paddle v3.4.0](https://github.com/PaddlePaddle/Paddle/releases/tag/v3.4.0) exposes the framework API. This does not establish which kernel version served ERNIE.
 
 ## 3. Execution stack: read code, not merely model cards
 
@@ -56,7 +58,7 @@ Source: [ERNIE 5.5 Flash Base architecture and training system](https://ernie.ba
 | **Model / development** | [PaddleNLP](https://github.com/PaddlePaddle/PaddleNLP) · [ERNIE / ERNIEKit](https://github.com/PaddlePaddle/ERNIE) | Model implementations, distributed training, compression, prediction and export | Much is training infrastructure rather than inference-only |
 | **LLM serving runtime** | [FastDeploy](https://github.com/PaddlePaddle/FastDeploy) · [P/D documentation](https://github.com/PaddlePaddle/FastDeploy/blob/develop/docs/zh/features/disaggregated.md) | P/D role separation, load-aware router, layerwise KV transfer, prefix caching, EP, quantization, speculative/MTP, chunked prefill, graph capture | Features are release/model/hardware dependent; self-reported throughput is not a neutral vLLM benchmark |
 | **Sparse attention retrofit** | [PLAS on ERNIE 4.5](https://ernie.baidu.com/research/posts/plas/) | Pluggable learned block-sparse attention for long context in FastDeploy; author reports quality/performance tradeoff | **Approximate/model-path change**, not bitwise-exact replacement; report model/context/hardware |
-| **Attention kernel** | [FlashMask / FlashMask-3 / FlashMask-4](https://github.com/PaddlePaddle/FlashMask) | Sparse mask representation; CP load balance/communication overlap; SM90/SM100 CuTe kernels | Separate **training CP** from online autoregressive inference. FlashMask-4 large-head implementations are GPU-specific, not confirmed on Ascend 910B2 |
+| **Attention mask** | [Paddle `flashmask_attention`](https://github.com/PaddlePaddle/Paddle/blob/v3.4.0/python/paddle/nn/functional/flash_attention.py#L1946-L1958) · [dispatch](https://github.com/PaddlePaddle/Paddle/blob/v3.4.0/python/paddle/nn/functional/flash_attention.py#L1988-L2025) | `window_size` and explicit row bounds are mutually exclusive. If bounds remain absent, this path calls `flash_attn`. Otherwise check a rank-four INT32 tensor. | A call to this API alone does not identify a FlashMask-4 kernel or qualify 910B2. |
 | **Device/backend** | [Kunlunxin XPU deployment](https://github.com/PaddlePaddle/FastDeploy/blob/develop/docs/zh/usage/kunlunxin_xpu_deployment.md) | XPU-native kernels, parallelism, BKCL/RDMA settings, model-specific execution | Hardware and version matrix must be pinned; portability to CANN is not implied |
 | **Legacy model serving** | [Paddle Serving](https://github.com/PaddlePaddle/Serving) · [JIZHI paper](https://arxiv.org/abs/2106.01674) | Historical asynchronous pipeline, tiered state and resource-control design | Recommendation inference antecedent, not an equivalent modern LLM decoder |
 
@@ -72,7 +74,7 @@ Baidu's [2025 Form 20-F, AI Chips](https://www.sec.gov/Archives/edgar/data/13290
 | **GPU deterministic inference** | Triton deterministic sampling, sparse attention, small-M GEMM, mHC partitioning; enforce bitwise batch-invariant tokens/logprobs | **+33.7% throughput**, **−26% TPOT**, **−12% TTFT** claimed for the tested setup; full workload/harness parity not independently checked |
 | **GPU peak single-request decoding** | MoE mapping, FP8 fusion, Small-M matmul reformulation, draft verification/sampling/communication fusion | **+14.9% decode speed** claimed after an already optimized baseline; vendor evidence only |
 
-**Research significance:** a credible first-party **industry signal for agent-led cross-layer inference optimization** and feedback-driven hypothesis selection. **Limit:** the publicly described process, selective released benchmark results and vendor performance claims do **not** establish held-out generalization, reproducible production speedups or a recursively self-improving model/agent. Compare the [RSI-adjacent frontier](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi) under matched optimizer budget and hidden correctness tests.
+The release covers selected tasks and workloads. See the [RSI-adjacent frontier](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi) for checks on held-out workloads.
 
 ## 4.5. Critical mechanism assessment and DCore admission
 
@@ -97,11 +99,9 @@ Baidu's [2025 Form 20-F, AI Chips](https://www.sec.gov/Archives/edgar/data/13290
 
 The verified, useful distinction: FastDeploy's Go Router performs **instance/pair selection** (with distinct cache-aware and load policies), `resource_manager_v1` performs **engine request, token, block and preemption** decisions, and `CacheTransferManager` handles **data movement**. vLLM V1's `num_computed_tokens` scheduler, SGLang's RadixCache/Disaggregation queues and vLLM KVConnector API represent different boundaries; this is a **mechanism comparison, not a benchmark or superiority claim**. Note especially the separate router-prefix estimate vs engine-owned physical KV, prefill/decode block reservation and unvalidated activation of V1 in any particular commercial configuration.
 
-**Closeout decision:** evidence from 2019 ERNIE through ERNIE 5.5, FastDeploy and Evolve has been mapped to original sources; the DCore paper has one G0–G5 admission; remaining candidate/model/kernel lines retain bounded labels. **No more NPU work justified by this audit alone.**
-
 ## November 23 — ERNIE 5.5 Flash low-latency execution and HALOps
 
-[Baidu ERNIE and SGLang engineering report](https://www.lmsys.org/blog/2026-11-23-ernie55-flash-low-latency) · [HALOps source](https://github.com/PaddlePaddle/HALOps) · [SGLang integration PR #52603](https://github.com/sgl-project/sglang/pull/52603).
+[Baidu ERNIE and SGLang engineering report](https://www.lmsys.org/blog/2026-11-23-ernie55-flash-low-latency) · [HALOps source](https://github.com/PaddlePaddle/HALOps) · [SGLang integration PR #52603](https://github.com/sgl-project/sglang/pull/52603) · 该 PR 指向 `sgl-project:main`，已关闭未合入。报告与 HALOps 代码可以单独核查，不能据此认定 SGLang 发行版包含该补丁。
 
 The public implementation targets NVIDIA SM100 and uses low-latency small-M GEMM, TP, PDL/multi-stream overlap, compute-communication fusion, One-Pass mHC and MegaLLMoE. For HCA attention, the authors restructure compressor/SWA/attention dependencies so that compression work need not unnecessarily block attention. This is a model-specific execution/dataflow example, not merely a larger fused kernel. HALOps is an ERNIE-team operator library, separate from FlashMask and FastDeploy.
 
@@ -122,12 +122,8 @@ The [Baidu plugin](https://github.com/baidu/vLLM-ERNIE/blob/ba322a5634f91d3e6f96
 
 ## 5. Suggested reading and replication path
 
-1. **Historical understanding:** ERNIE (2019) → ERNIE 2.0 (AAAI 2020) → ERNIE 3.0/Titan; study the ideas, **do not** place training-only NLP papers into inference topics.
-2. **Architecture:** ERNIE 4.5 report → ERNIE 5.0 report → ERNIE 5.5 Flash Base architecture; derive attention-state, MoE-communication and draft/verify costs.
-3. **Runtime/code:** FastDeploy P/D router/KV transfer → EP/quantization → sparse attention PLAS; inspect actual deployed branch before measurements.
-4. **Kernel/source:** FlashMask repo (original → -3 CP → -4 CuTe) and XPU deployment; distinguish CUDA/SM100, XPU P800 and Ascend paths.
-5. **Research frontier:** ERNIE Evolve → SEIS / Together Compiler; test what transfers across task distribution, hardware and verification constraints.
+[FastDeploy 的资源等待](#区分两次资源等待与算子耗时) → [模型层与缓存](#ernie-55-flash-architecture-to-execution-mapping) → [插件与并行度](#flash-preview-on-vllm-what-changes-when-the-checkpoint-or-tp-changes) → [评测口径](../topics/benchmarking-analysis/industry.md)。
 
 **Open questions:** (a) How much HCA saves in *total* KV memory once local windows, MLA state and indexers are included? (b) Which FastDeploy policies and kernels remain useful under real dynamic serving SLOs? (c) Can ERNIE Evolve's gains survive held-out models/request shapes/equal accelerator-hour budgets? (d) Which mechanisms are truly native to Kunlunxin, rather than generic CUDA kernels or imported third-party libraries?
 
-**Editorial status (2026-11-11, completed source audit + pinned source-level closeout):** organization profile plus independent mechanism/code audit; **one** controlled DCore preprint admitted to Benchmarking & Systems Analysis (**852 → 853 corpus entries**), **no** new frontier count and **no** benchmark reproduced. [First source audit](../reviews/BAIDU_PRIMARY_SOURCE_AUDIT_20261111.md) is a dated 852-entry snapshot; [second G0–G5 mechanism audit](../reviews/BAIDU_MECHANISM_CODE_AUDIT_20261111.md) supersedes that intake count; [source comparison closeout](../reviews/BAIDU_NATIVE_EXECUTION_CLOSEOUT_20261111.md) adds **no further canonical entry**.
+Source history · [First source audit](../reviews/BAIDU_PRIMARY_SOURCE_AUDIT_20261111.md) · [second G0–G5 mechanism audit](../reviews/BAIDU_MECHANISM_CODE_AUDIT_20261111.md) · [source comparison closeout](../reviews/BAIDU_NATIVE_EXECUTION_CLOSEOUT_20261111.md)

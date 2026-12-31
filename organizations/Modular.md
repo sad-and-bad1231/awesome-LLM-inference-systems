@@ -1,8 +1,8 @@
 # Modular — MAX / Mojo inference stack
 
-[← Organizations](README.md) · [← Open-source systems](../communities/README.md)
+[← Organizations](README.md) · [← Open-source systems](../communities/README.md) · [调度与准入](../topics/runtime-scheduling/industry.md)
 
-A MAX request crosses distinct boundaries: **the serving scheduler chooses work, the model graph expresses it, and the compiler/runtime selects and dispatches device code**. Inspect the first boundary before interpreting an accelerator trace.
+先查 [MAX 26.8 的启动选择](https://github.com/modular/modular/blob/max/v26.8.0/max/python/max/pipelines/lib/serve_engine.py#L786-L838)，确认走 Python 调度后再看[分块预算](https://github.com/modular/modular/blob/83397341b85f8cdef2a9770f47b7a42aeb239a2b/max/python/max/serve/scheduler/batch_constructor/token_budget.py#L449-L504)。开启分块，最小块长设为 64，剩余预算为 80，忽略其他限制。把待处理长度从 127 增至 128，结果会从无法切分变成两个 64。前一组虽然有空位，分开后必有一块过短。
 
 | Boundary | Primary sources | Engineering consequence |
 |---|---|---|

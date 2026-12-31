@@ -1,8 +1,12 @@
 # Meta
 
-Selected **Llama and open-weight Muse architectures, production inference engineering, and public execution components**. A released checkpoint, a documented serving recipe and a proprietary Meta endpoint answer different questions.
+[← Organizations](README.md) · [三种拒绝计数](global-engineering.md#投机解码计数) · [专题对照](../topics/decoding-acceleration/industry.md)
 
-[← Organizations](../README.md#organizations)
+## 投机验证后哪些状态要回退
+
+读 [ExecuTorch 1.7.0](https://github.com/pytorch/executorch/releases/tag/v1.7.0) 的 Muse Glimmer CUDA 批处理。每个请求提议 3 个 token 时，[验证输入](https://github.com/pytorch/executorch/blob/v1.7.0/examples/models/muse-glimmer/runtime/cuda_dflash_executor.cpp#L1410-L1420)有 4 行，首行是锚点。若仅接受第一个提议，[拷贝隐藏状态](https://github.com/pytorch/executorch/blob/v1.7.0/examples/models/muse-glimmer/runtime/cuda_dflash_executor.cpp#L1427-L1451)时只取前 2 行。只有隐藏状态在设备上时，`hidden_rows_d2h` 才加 2。
+
+随后[把目标 KV 写入位置回退到起点加 2](https://github.com/pytorch/executorch/blob/v1.7.0/examples/models/muse-glimmer/runtime/cuda_dflash_executor.cpp#L1452-L1473)。拒绝部分的隐藏状态从未追加，重复裁剪会丢掉有效行。输出中已有纠正 token，下一步才消费它。调试时同时看返回长度、写入位置和拷贝行数。
 
 <a name="official-llama--on-device-model-family-coverage-2026-10-24"></a>
 

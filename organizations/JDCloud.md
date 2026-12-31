@@ -1,8 +1,8 @@
 # JD.com / JD Cloud
 
-JD.com operates a model-service platform **and publishes an inspectable clustered inference serving layer**. The engineering record is stronger than the former service-only description; neither the open code nor JoyMaaS APIs alone establish the configuration of every JD production deployment.
+**先找运行的是哪一个 xLLM。** [独立服务仓迁移说明](https://github.com/xLLM-AI/xllm-service/blob/0ea1b732c2180827d5768f59c600fb4b3a722a38/README.md#L15-L19)指向引擎主仓。先查 [v0.13.0 容量测试](https://github.com/xLLM-AI/xllm/blob/v0.13.0/tests/core/distributed_runtime/kv_capacity_planner_test.cpp#L235-L262)对 P/D 传输的固定池要求，再查[后续主线](https://github.com/xLLM-AI/xllm/blob/c8e562edcb4e9c7173771ccc7520589cd52226e4/tests/core/distributed_runtime/kv_capacity_planner_test.cpp#L334-L364)。后者给目标模型开启两个推测位置，另建草稿状态。按测试页长，分区 1 的计算结果是 6 页，改用 512 字节页后为 10 页。页数比较要同时给出每页大小、快照数与模型角色。JoyMaaS 未披露采用哪套分配策略。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [混合缓存预算](china-engineering.md#路由与状态交接) · [专题对照](../topics/kv-cache-memory/industry.md)
 
 ## First-party service evidence
 

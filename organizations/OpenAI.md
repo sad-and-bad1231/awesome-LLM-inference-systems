@@ -1,8 +1,18 @@
 # OpenAI
 
-Only **publicly documented inference-relevant model designs, execution tooling and interfaces** are listed. Public API availability does not disclose OpenAI's internal serving architecture.
+[← Organizations](README.md) · [窗口边界](global-engineering.md#注意力窗口) · [专题对照](../topics/kernels-compilers/industry.md)
 
-[← Organizations](../README.md#organizations)
+## 用常量输入核对 gpt-oss 注意力
+
+在 [gpt-oss v0.0.9](https://github.com/openai/gpt-oss/releases/tag/v0.0.9) 的 [`sdpa`](https://github.com/openai/gpt-oss/blob/v0.0.9/gpt_oss/torch/model.py#L153-L173) 中，窗口限制历史位置，sink 则在归一化时多占一项。取一个头、一个标量通道，令 Q、K 和 sink 分数均为 0，所有 V 为 1。设 `sliding_window=128`，从位置 0 开始计数。
+
+| 观察位置 | 可见的 V | 期望输出 |
+|---|---|---|
+| 0 | 仅当前位置 | 1/2 |
+| 127 | 0 到 127 | 128/129 |
+| 128 | 1 到 128 | 128/129 |
+
+把第 0 个 V 改为 0，位置 127 的输出应减少 1/129，位置 128 不变。若原输出全为 1，先查 softmax 前是否漏拼了 sink。该实验限于公开模型的参考实现，托管 API 的实现未由此披露。
 
 <a name="model-families-and-the-public-api-catalog-checked-2026-12-11"></a>
 

@@ -1,8 +1,8 @@
 # Together AI
 
-[← Organizations](README.md) · [Autonomous optimization](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi)
+[← Organizations](README.md) · [Autonomous optimization](../frontiers/README.md#autonomous-inference-engine-evolution-separate-engine-evolution-from-rsi) · [分布式服务](../topics/distributed-serving/industry.md)
 
-Together's public engineering reports expose **where to place a request, how to run a decode step, and when to replace an implementation**. Hosted third-party checkpoints are not Together-authored model architectures.
+用 [Together 专用容器路由契约](https://docs.together.ai/docs/dedicated-containers/request-routing.md)区分亲和与强制指定。副本替换后，同一个 `together-affinity-key` 可以落到新副本。若继续指定已经消失的 `together-replica`，HTTP 返回 410。重放时分别记录部署名、副本变化和失败请求。这个接口不能说明模型内部的批调度。
 
 | Systems question | Implementation or report | What the evidence supports |
 |---|---|---|

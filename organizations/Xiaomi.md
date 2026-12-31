@@ -1,8 +1,8 @@
 # Xiaomi
 
-MiMo: how hybrid attention changes prefix reuse, and how a low-latency deployment changes the drafter.
+**异宽 KV 写对了吗？** 从 [Pro-MOPD 的头维度](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/config.json#L368-L374)到社区 [vLLM 写回测试](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/tests/models/test_mimo_v2_attention_backend.py#L172-L205)，沿着一次写入查。测试把六个 token 写到非连续槽位，含最后的 31 号槽。参考张量将 K 放在行首，V 紧随其后，并对比整个缓冲区。这样还能发现跨行错写。此检查针对公开实现，托管 UltraSpeed 的内核未由模型卡披露。
 
-[← Organizations](README.md) · [← Home](../README.md)
+[← Organizations](README.md) · [← Home](../README.md) · [模型和后端](china-engineering.md#模型与推测解码) · [专题对照](../topics/kv-cache-memory/industry.md)
 
 <a name="official-modelapi-family-coverage-2026-10-24"></a>
 
@@ -36,7 +36,7 @@ MiMo: how hybrid attention changes prefix reuse, and how a low-latency deploymen
 
 The [V2.6-Flash-MOPD card, §§3–4](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD/blob/2479e2d0029eca9a34cc7e7f55a121925f81908e/README.md) describes 39 windowed and nine global layers. Its five-layer DFlash-style drafter predicts seven future tokens. Yet the SGLang example selects EAGLE with three steps and a four-token draft budget; the vLLM command sets no speculative configuration. Distinguish the checkpoint's prediction horizon, the engine's configured budget and the tokens actually committed.
 
-**What changes on Pro?** [V2.6-Pro-MOPD](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/README.md#L120-L130) has 60 local and ten global layers. Its [target window](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/config.json#L368-L369) spans 128 positions, while the draft window spans 1,024. The [Pro SGLang command](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/README.md#L159-L179) sets page size 64 and `--swa-full-tokens-ratio 0.3`. Keep those settings fixed when measuring prefix reuse. The [weight metadata](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/config.json#L351-L357) also pairs `quant_method: fp8` with `store_dtype: mxfp4`. Check the loaded kernel and cache dtype separately before estimating working memory. This recipe cannot identify the hosted UltraSpeed backend.
+**What changes on Pro?** [V2.6-Pro-MOPD](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/README.md#L120-L130) has 60 local and ten global layers. Its [target window](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/config.json#L368-L374) spans 128 positions, while the draft window spans 1,024. The [Pro SGLang command](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/README.md#L159-L179) sets page size 64 and `--swa-full-tokens-ratio 0.3`. Keep those settings fixed when measuring prefix reuse. The [weight metadata](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/blob/e94b6b4e3b4fb80f7093c87a4c4e26b093dfc66a/config.json#L351-L357) also pairs `quant_method: fp8` with `store_dtype: mxfp4`. Check the loaded kernel and cache dtype separately before estimating working memory. This recipe cannot identify the hosted UltraSpeed backend.
 
 ### Why can a matching prefix still require prefill?
 

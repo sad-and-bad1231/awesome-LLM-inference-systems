@@ -1,8 +1,8 @@
 # Apple
 
-**Local/on-device model inference** on Apple hardware, with emphasis on transparent execution frameworks.
+**两个模型应回退相同长度吗？** 用 [MLX LM v0.32.2](https://github.com/ml-explore/mlx-lm/releases/tag/v0.32.2) 的[回退函数](https://github.com/ml-explore/mlx-lm/blob/v0.32.2/mlx_lm/generate.py#L597-L609) 的 `_rewind_cache` 验证。提议 4 个、接受 3 个，目标缓存裁掉 1 个，草稿缓存裁掉 0 个。最后一个草稿还没有被草稿模型消费。先确认[每层都支持裁剪](https://github.com/ml-explore/mlx-lm/blob/ba37bdb78c9990b248a22a3b9994eb30722ace08/mlx_lm/generate.py#L546-L557)，再和 [CUDA 验证后的回退](Meta.md#投机验证后哪些状态要回退)比较。
 
-[← Organizations](../README.md#organizations)
+[← Organizations](README.md) · [解码加速](../topics/decoding-acceleration/industry.md)
 
 ## Official Apple Foundation Models crosswalk (2026-10-24)
 

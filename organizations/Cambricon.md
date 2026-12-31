@@ -1,6 +1,10 @@
 # Cambricon / MLU
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [后端选择](china-engineering.md#插件改了什么) · [专题对照](../topics/kv-cache-memory/industry.md)
+
+## 按字节核算一页稀疏缓存
+
+在 [vLLM-MLU 的 MLA 页定义](https://github.com/Cambricon/vllm-mlu/blob/dc984838c63aef3de46bbadedd82d9848a19c5d2/vllm_mlu/v1/kv_cache_interface.py#L69-L117)中，取一个便于复算的形状。若每页 16 个 token、一个 KV 头、头宽 512，另有一个宽 128 的索引头，INT8 主页为 8,192 B，索引为 2,048 B，FP32 缩放还要 64 B，共 **10,304 B**。同形状 BF16 为 20,480 B。忽略索引区或把 BF16 容量简单减半，都会低估这个 INT8 样例。这里只计算规格中的页面，未计池外开销。
 
 The [2025 annual report, p. 16](https://static.cninfo.com.cn/finalpage/2026-03-13/1225007336.PDF#page=16) describes automatic parallel configuration and scheduling. The [2026 interim report, p. 12](https://static.cninfo.com.cn/finalpage/2026-08-08/1225464969.PDF#page=12) lists GLM, DeepSeek, Qwen, Kimi and MiniMax family adaptations and separately reports P/D validation. It gives no model-by-model combination of checkpoint, precision, driver and engine for that validation.
 

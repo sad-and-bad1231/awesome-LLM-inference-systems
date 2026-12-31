@@ -1,8 +1,8 @@
 # CoreWeave
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [分布式服务](../topics/distributed-serving/industry.md)
 
-CoreWeave publishes a weight loader and describes an object cache, a managed inference service and a rollout controller. Follow which state each component moves or invalidates.
+**启动慢时先数并行读取器。** 在 [Tensorizer 反序列化器](https://github.com/coreweave/tensorizer/blob/27ecd6d44e7cad112070ce8ab2660a48213a63f0/tensorizer/serialization.py#L1906-L1932)中，若文件包含多个张量却不能重新打开，自动选择的并行读取模式会退回一个读取器，显式要求多个则报错。用相同权重对照可重开的文件和 `BytesIO`，先确认有效并发，再解释节点缓存与加载计时。
 
 | Boundary | Direct source | Useful inference, and its limit |
 |---|---|---|

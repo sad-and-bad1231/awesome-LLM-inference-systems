@@ -1,8 +1,8 @@
 # Predibase
 
-LoRAX is Predibase’s historical many-adapter server. The indexed GitHub release history records an Oct 12, 2026 archive. At year-end the original `predibase/lorax` repository returned 404. [LoRAX docs](https://loraexchange.ai/) remain readable, and the links below use a public fork preserving the **v0.12.1** revision. The fork is an archival source, with no claim of resumed upstream maintenance.
+在 [LoRAX v0.12.1 的公开分叉](https://github.com/ContactPoint/lorax/blob/c0e5798318a6b826572c612ddd4cf44621aa4add/router/src/queue.rs#L410-L438)中试两个待加载适配器。剩余预算为 4，队首先需 5，下一项只需 2。即使有空槽，后者也不能跳过前者。换序后再看[按适配器区分的前缀树](https://github.com/ContactPoint/lorax/blob/c0e5798318a6b826572c612ddd4cf44621aa4add/router/src/radix.rs#L84-L118)。原 `predibase/lorax` 地址复查返回 404，[项目文档](https://loraexchange.ai/)与保留的代码用于历史分析。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [调度与准入](../topics/runtime-scheduling/industry.md)
 
 ## Historical runtime: one base model, many adapters
 

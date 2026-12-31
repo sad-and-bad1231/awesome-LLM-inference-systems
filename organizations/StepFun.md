@@ -1,8 +1,8 @@
 # StepFun
 
-StepFun's public model-system co-design and generation architectures.
+**批大小以哪一侧为准？** [0.35.0rc2 部署示例](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc2/docs/source/tutorials/models/Step-5-Preview.md#L12-L27)只覆盖 950DT 上的 Step 5 Preview。社区[主线单测](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/tests/ut/attention/test_step5_fa3.py#L97-L125)即使填充到 16 个输入位置，仍对 1、2、4 个实际请求逐一断言 `batch_size`，累计查询长度数组则多一个元素。对齐时先核查请求数和有效行数，再核对捕获形状。这些条件不能直接套在 Step 5 托管 API 上。
 
-[← Organizations](README.md) · [← Home](../README.md)
+[← Organizations](README.md) · [← Home](../README.md) · [图填充与草稿](china-engineering.md#模型与推测解码) · [专题对照](../topics/decoding-acceleration/industry.md)
 
 <a name="official-model-family-coverage-updated-2026-11-04"></a>
 
