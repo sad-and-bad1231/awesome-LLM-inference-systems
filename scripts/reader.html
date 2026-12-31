@@ -584,6 +584,12 @@
       // Lazy rendering normally waits for the toggle event. A deep link needs its heading now.
       if (heading >= 0) entry.ontoggle();
       const target = heading >= 0 && entry.querySelectorAll(".resource :is(h1,h2,h3,h4,h5,h6)")[heading];
+      // Reveal the original evidence before scrolling to a bookmarked heading.
+      if (target) {
+        for (let node = target.parentElement; node && node !== entry; node = node.parentElement) {
+          if (node.tagName === "DETAILS") node.open = true;
+        }
+      }
       (target || entry).scrollIntoView({ block: "start" });
       window.scrollBy(0, -70);
     }

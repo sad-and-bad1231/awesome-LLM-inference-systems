@@ -46,6 +46,21 @@ class ReadingLayerTests(unittest.TestCase):
         menu = "### 问题速查\n[选择](01.md#选择)（1）\n## Papers (1)"
         self.assertTrue(any("paper card" in e for e in question_issues(menu, chapters)))
 
+    def test_frontier_routes_connect_three_layers_to_topic_evidence(self):
+        root = Path(__file__).resolve().parents[1] / 'frontiers'
+        landing = (root / 'README.md').read_text(encoding='utf8')
+        industry = (root / 'industry.md').read_text(encoding='utf8')
+        for name in ('agent', 'evolution', 'diffusion', 'shared-evidence', 'interactive'):
+            with self.subTest(paradigm=name):
+                path = f'papers/{name}.md'
+                chapter = (root / path).read_text(encoding='utf8')
+                row, = [line for line in landing.splitlines() if f']({path})' in line]
+                for layer in ('industry', 'platform'):
+                    link = row.split(f']({layer}.md#', 1)[1].split(')', 1)[0]
+                    self.assertIn(f'](../{layer}.md#{link})', chapter)
+                self.assertIn(f']({path})', industry)
+                self.assertIn('](../../topics/', chapter)
+
     def test_existing_questions_have_landing_links(self):
         topics = Path(__file__).resolve().parents[1] / "topics"
         for name in TOPICS:

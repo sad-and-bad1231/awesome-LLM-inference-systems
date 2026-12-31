@@ -10,6 +10,14 @@
 | [组织与固定平台](platform.md) | 先固定回放与验收条件，再区分公开结果、源码推断与待测假设。 |
 | [研究问题与论文](papers/README.md) | 按执行约定查 Agent、引擎演化、扩散、共享证据与实时交互。 |
 
+| 范式 | 工业实现 | 实验与复核 | 研究问题 |
+|---|---|---|---|
+| Agent 会话 | [Agent 会话能回到哪个副本](industry.md#agent-会话能回到哪个副本) | [重放工具返回与前缀恢复](platform.md#agent-回放与前缀恢复) | [分支恢复与程序调度](papers/agent.md) |
+| 引擎演化 | [引擎演化的上线条件](industry.md#引擎演化的上线条件) | [区分复用补丁与跨任务迁移](platform.md#区分搜索继承与跨任务迁移) | [搜索继承与线上验收](papers/evolution.md) |
+| 扩散推理 | [扩散模型的提议与提交](industry.md#扩散模型的提议与提交) | [按固定版复核 canvas 提交](platform.md#在固定版本追踪-canvas) | [去噪调度与生成正确性](papers/diffusion.md) |
+| 共享证据 | [共享文档中的独立判定](industry.md#共享文档中的独立判定) | [对调题序并检查决策翻转](platform.md#对照重排与实时反馈) | [共享输入与独立判定](papers/shared-evidence.md) |
+| 实时交互 | [实时交互的取消和交付](industry.md#实时交互的取消和交付) | [核对输入到播放的时限](platform.md#对照重排与实时反馈) | [多模态交接与动作截止期](papers/interactive.md) |
+
 Frontiers track new execution contracts and system-optimization lifecycles that cannot be adequately described by a single established topic. They are not another bibliography. Concrete papers and implementations retain their primary homes in the technical topics.
 
 ## The frontier test
