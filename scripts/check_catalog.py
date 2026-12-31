@@ -26,10 +26,25 @@ EXPLICIT = re.compile(r'<a (?:name|id)="([^"]+)"></a>')
 CARD = re.compile(r"\*\*\[(problem|gap|approach|evidence|takeaway)\]\*\*")
 
 
+def prose_lines(markdown):
+    """Ignore fenced examples, where a shell comment can look like a heading."""
+    fence = None
+    for line in markdown.splitlines():
+        if fence:
+            if fence.fullmatch(line):
+                fence = None
+        elif match := re.match(r"^ {0,3}(```+|~~~+)", line):
+            marker = match[1]
+            fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
+        else:
+            yield line
+
+
 def anchors(markdown):
     seen = Counter()
-    result = set(EXPLICIT.findall(markdown))
-    for line in markdown.splitlines():
+    result = set()
+    for line in prose_lines(markdown):
+        result.update(EXPLICIT.findall(line))
         match = HEADING.match(line)
         if not match:
             continue
@@ -351,7 +366,7 @@ def check(root):
 
     lookup = {p: anchors(s) for p, s in docs.items()}
     for origin, content in docs.items():
-        for match in LINK.finditer(content):
+        for match in LINK.finditer("\n".join(prose_lines(content))):
             raw = match.group(1).strip().split(' "')[0].strip("<>")
             if not raw or raw.startswith(("https://", "http://", "mailto:", "data:")):
                 continue

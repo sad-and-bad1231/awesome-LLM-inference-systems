@@ -89,6 +89,15 @@ class ReaderLinksTests(unittest.TestCase):
         unsafe = self.reader.render(body.replace('<details>', '<details open>'), 'topics/x/industry.md')
         self.assertNotIn('<details', unsafe)
 
+    def test_platform_code_does_not_shift_reader_headings(self):
+        md = '# A\n\n```bash\n# comment\n```\n\n## B'
+        self.assertEqual(self.reader.resource('platform.md', md)['sections'], {'a': 0, 'b': 1})
+        for resource in self.data['resources']:
+            if resource['kind'] != '平台':
+                continue
+            count = len(re.findall(r'<h[1-6]>', resource['html']))
+            self.assertEqual(set(resource['sections'].values()), set(range(count)), resource['path'])
+
     def test_alias_before_title_is_not_the_article_name(self):
         entry = self.reader.resource('industry.md', '<a name="old"></a>\n\n# 工业实现\n')
         self.assertEqual(entry['name'], '工业实现')

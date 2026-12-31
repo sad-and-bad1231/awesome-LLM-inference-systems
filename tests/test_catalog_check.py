@@ -50,6 +50,10 @@ class CatalogIdentityTests(unittest.TestCase):
         body = "## Papers (1)\n### A (1)\n| 2020 | a |\n### Notes\n| 2021 | b |\n## After\n### B (1)\n| 2022 | c |"
         self.assertEqual(list(paper_group_counts(body)), [("A (1)", 1, 1)])
 
+    def test_fenced_comments_are_not_anchors(self):
+        md = '# A\n````bash\n# comment\n```\n# still code\n````\n~~~\n## B\n~~~\n## After'
+        self.assertEqual(anchors(md), {'a', 'after'})
+
     def test_github_heading_slug_and_duplicate(self):
         heads = "## Surveys — start here\n## Sample Title\n## Sample Title\n"
         self.assertEqual(

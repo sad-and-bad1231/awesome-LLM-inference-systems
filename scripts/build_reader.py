@@ -10,7 +10,7 @@ import mistune
 
 from check_catalog import (EXPERIMENT, EXPLICIT, GROUP, HEADING, LINK, PENDING, ROW,
                            SCOPES, TOPICS, anchors, check, fixed_experiment,
-                           paper_chapters, release_pins)
+                           paper_chapters, prose_lines, release_pins)
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://github.com/sad-and-bad1231/awesome-LLM-inference-systems/blob/main/'
@@ -82,7 +82,7 @@ def resource(path, text, kind='专题', topic=-1, name=None):
     """Heading offsets include H1–H6 so deep links work in lazy-loaded articles."""
     sections, aliases = {}, []
     offset = 0
-    for line in text.splitlines():
+    for line in prose_lines(text):
         alias = EXPLICIT.fullmatch(line)
         if alias:
             aliases.append(alias[1])
