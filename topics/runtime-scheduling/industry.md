@@ -138,7 +138,7 @@ score = max(c × i, w + r) + 6 × w × max(0, u − 0.5)
 
 ### 上游与跨平台资料
 
-[固定版与升级实验](platform.md#版本和设备怎么换)分开看。评估运行条件时，保存实际构建、设备和开关。插件的[发布对照标签](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/.github/vllm-release-tag.commit#L1)是 `v0.36.0`，[CI 取值](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/.github/workflows/scripts/resolve_vllm_refs.py#L75-L89)随目标分支和 `main2main` 改变，均不能证明某个组合已在 A2 运行。
+[固定版与升级实验](platform.md#版本和设备怎么换)分开看。评估运行条件时，保存实际构建、设备和开关。插件的[发布对照标签](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/.github/vllm-release-tag.commit#L1)是 `v0.36.0`，[PR 工作流](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/.github/workflows/pr_test.yaml#L233-L245)把目标分支和 `main2main` 交给[选版函数](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/.github/workflows/scripts/pr_ci_prepare.py#L356-L382)。主线 CPU 单测同时列入锁定提交和标签，端到端默认只测锁定提交。两项配置均不能证明某个组合已在 A2 运行。
 
 <details>
 <summary>已发版、功能矩阵与 12 月历史快照</summary>
