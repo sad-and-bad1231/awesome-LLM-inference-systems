@@ -709,7 +709,7 @@ CPU 上对 `v0.35`、`v0.36` 和 [Core `7aa615d`](https://github.com/vllm-projec
 | 树 K15，预算 32 | 9.85 | 4.94 | 96.44% |
 | 树 K15，预算 64 | 10.51 | 6.47 | 96.13% |
 
-预算从 16 提到 64 后，平均接受长度增加，TPOT 反而高于线性组。复测要拆候选构树、目标分支 mask、KV 压紧与 GDN 状态提交。另一个 [DeepSeek-V4.1 DSpark 树验证提案 #29569](https://github.com/vllm-project/vllm-ascend/pull/29569) 截至上述快照仍未合入，不能把 DFlash2 的适配结论移过去。
+预算从 16 提到 64 后，平均接受长度增加，TPOT 反而高于线性组。复测要拆候选构树、目标分支 mask、KV 压紧与 GDN 状态提交。另一个 [DeepSeek-V4.1 DSpark 树验证提案 #29569](https://github.com/vllm-project/vllm-ascend/pull/29569) 截至北京时间 2027-01-01 04:17 仍是草案，标记 `merge-conflicts`，不能把 DFlash2 的适配结论移过去。
 
 </details>
 

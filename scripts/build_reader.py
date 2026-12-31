@@ -14,26 +14,22 @@ from check_catalog import (EXPERIMENT, EXPLICIT, GROUP, HEADING, LINK, PENDING, 
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://github.com/sad-and-bad1231/awesome-LLM-inference-systems/blob/main/'
-MD = mistune.create_markdown(escape=True, plugins=['table', 'strikethrough'])
 FIELDS = ['problem', 'gap', 'approach', 'evidence', 'takeaway']
 
 
 def render(value, path):
-    html = MD(EXPLICIT.sub('', value)).replace('&lt;br&gt;', '<br>')
+    md = mistune.create_markdown(renderer=InlineLinks(path), plugins=['table', 'strikethrough'])
+    html = md(EXPLICIT.sub('', value)).replace('&lt;br&gt;', '<br>')
     # Historical evidence stays available without repeating it in the main reading path.
     # Only restore a plain, attribute-free disclosure. Summary text is already escaped.
     html = re.sub(r'<p>&lt;details&gt;\n&lt;summary&gt;([^<\n]+)&lt;/summary&gt;</p>'
                   r'(.*?)<p>&lt;/details&gt;</p>',
                   r'<details><summary>\1</summary>\2</details>', html, flags=re.S)
-    # The downloaded file has no local Markdown siblings.
-    def href(m):
-        url = urljoin(BASE + path, m[1])
-        return f'href="{url}" target="_blank" rel="noopener noreferrer"'
-    return re.sub(r'href="([^"]*)"', href, html)
+    return html
 
 
 class InlineLinks(mistune.HTMLRenderer):
-    """Keep searchable source text alongside escaped, inline-only reader markup."""
+    """Use the same safe links for Markdown documents and searchable inline fields."""
 
     def __init__(self, path):
         super().__init__(escape=True)

@@ -473,26 +473,14 @@
       .case {
         padding: 13px;
       }
-      .panel table,
-      .panel td,
-      .panel tr,
-      .panel tbody {
+      /* Keep source headers and links. The side-by-side table has its own scroller. */
+      .panel table:not(.compare) {
         display: block;
+        overflow-x: auto;
       }
-      .panel thead {
-        display: none;
-      }
-      .panel td {
+      .panel table:not(.compare) :is(th, td) {
+        min-width: 9rem;
         padding: 8px;
-        border-left: 0;
-      }
-      .panel td::before {
-        display: block;
-        font-weight: bold;
-        content: "上游决策点";
-      }
-      .panel td + td::before {
-        content: "企业公开证据与适用边界";
       }
     }
     @media print {
@@ -712,7 +700,9 @@
               state[el.id] = el.value;
               state.group = "";
               if (el.id === "topic") state.direction = "";
-              if (el.id === "kind" && ["前沿", "工程索引", "上游", "企业"].includes(el.value)) state.topic = "";
+              // A global resource category and a topic cannot both be active.
+              if (page === 2 && state.topic && state.kind && !R.some((r) => sameTopic(r) && r.kind === state.kind))
+                state[el.id === "kind" ? "topic" : "kind"] = "";
               layout();
             }),
         );
@@ -996,9 +986,17 @@
       document.querySelectorAll("#content details[data-ids], #content details[data-r]").forEach((d) => {
         const fill = () => {
           if (!d.open || d.lastElementChild.childElementCount) return;
-          d.lastElementChild.innerHTML = d.dataset.ids
+          const body = d.lastElementChild;
+          body.innerHTML = d.dataset.ids
             ? paperTable(d.dataset.ids.split(",").map(Number))
             : R[d.dataset.r].html;
+          if (d.dataset.r && state.q.trim() && !match(body.innerText)) {
+            const hit = [...body.querySelectorAll("details")].find((fold) => match(fold.textContent));
+            if (hit) {
+              hit.open = true;
+              body.scrollTop = hit.getBoundingClientRect().top - body.getBoundingClientRect().top;
+            }
+          }
         };
         d.ontoggle = fill;
         fill();
@@ -1047,7 +1045,9 @@
             destination = 0;
           } else if (topic >= 0 && path.endsWith("/papers/README.md")) {
             if (section === "同题对照") destination = 1;
-            if (section === "问题速查" || /^papers-\d+$/.test(section)) destination = 0;
+            // The in-page chapter directory points to the actual list of volumes.
+            const current = anchor.closest("details[data-r]")?.dataset.r;
+            if (section === "问题速查" || (R[current]?.path !== path && /^papers-\d+$/.test(section))) destination = 0;
           }
           if (destination !== undefined) {
             e.preventDefault();

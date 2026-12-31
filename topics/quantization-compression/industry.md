@@ -287,6 +287,8 @@ PY
 
 **长提示就会换精度吗？** [vLLM 草案 #78856](https://github.com/vllm-project/vllm/pull/78856) 为单张 MI355X 上的 Muse-Glimmer-1.5-30B-NVFP4 目标 MLP 提供可选路径，需装有 `hipcc`、TP1 且[显式选择 AITER](https://github.com/vllm-project/vllm/blob/f292fff6a8c697e2e864451969d28319b8188ab5/docs/models/supported_models.md#L879-L893)。[分派看本步矩阵行数](https://github.com/vllm-project/vllm/blob/f292fff6a8c697e2e864451969d28319b8188ab5/vllm/models/muse_glimmer/amd/nvfp4.py#L480-L493)，达到 [3,072 行](https://github.com/vllm-project/vllm/blob/f292fff6a8c697e2e864451969d28319b8188ab5/vllm/models/muse_glimmer/amd/nvfp4.py#L368-L396)且有打包的 scale、未处于编译中时，才把权重临时转成 MXFP8，激活也从 FP4 改为 MXFP8。同一步里的解码行也会换精度。作者单独对照 MLP 下投影的两条路径。计入转换后，耗时中位数在 2,048 行从 0.541 升至 1.270 ms，在 3,072 行从 0.807 降至 0.639 ms。默认路径计时未含激活的 FP4 舍入，换精度也会改变输出。
 
+截至北京时间 2027-01-01 04:17，#78856 仍为草案，标记 `needs-rebase`。
+
 </details>
 
 #### KV 的读集、解码位置与混合精度

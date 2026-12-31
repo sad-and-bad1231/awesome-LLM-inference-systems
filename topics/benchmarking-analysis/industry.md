@@ -302,6 +302,8 @@ print(m.mean_tpot_ms, m.mean_itl_ms, m.max_output_tokens_per_s)
 
 **成功请求是谁判的？** vLLM Python 主线在[计时请求失败](https://github.com/vllm-project/vllm/blob/a072c124bf6ad490609466d358139f2653c2b32b/vllm/benchmarks/serve.py#L1342-L1351)时，[`--save-result`](https://github.com/vllm-project/vllm/blob/3899c9510e2d2f5283d5f78f4ad0738d324dde4e/docs/benchmarking/cli.md#L204-L211)会区分 429、503 和未记录状态的 `unknown`。但 HTTP 200 后也可能取消。对先返回一个 delta、再收到 `response.completed` 且 `response.status=cancelled` 的[同一条流](https://github.com/vllm-project/vllm/blob/246814314515e66f3dd6ee7d720baf7b9b695b37/tests/benchmarks/stream_cases.json#L1377-L1397)，[Rust 客户端](https://github.com/vllm-project/vllm/blob/246814314515e66f3dd6ee7d720baf7b9b695b37/rust/src/bench/src/backends/openai_responses.rs#L197-L219)在 12 月 28 日合入了将取消计为失败的修复，[Python 路径](https://github.com/vllm-project/vllm/blob/a072c124bf6ad490609466d358139f2653c2b32b/vllm/benchmarks/lib/endpoint_request_func.py#L669-L699)仍可计作成功（[#77130](https://github.com/vllm-project/vllm/pull/77130) 待合并）。先保存终态再求交集。最长流式间隔 `max_itl` 也还在 [#78822 提案](https://github.com/vllm-project/vllm/pull/78822)中，不能把 TPOT 达标当作每次停顿都达标。
 
+截至北京时间 2027-01-01 04:17，#78822 已转为草案。
+
 **同一条轨迹在四套系统上有几个可比请求？** [vLLM-Router 12 月 28 日报告，图 11a、13](https://vllm.ai/blog/2026-12-28-vllm-router-agent-aware-scheduling)在 16×H20-3e、DeepSeek-V4.1-Flash-1017、vLLM 0.32.0 + DSpark、P/D 共置、C128 上各回放一次 AgentX Full。每组吞吐只计一小时内开始并成功结束的请求。逐轮 TTFT 则按 `source_trace_id / conversation_id / turn_index` 取四组交集，再排除一条输出长度不同的记录，留下 6,727 条。相比 0.1.15，实验版引擎平均排队 19.58→8.52 s，网关另等 5.63 s。阶段样本略有不同，报告按未舍入数据估计合计约 14.14 s。[#797](https://github.com/vllm-project/router/pull/797) 已将调度逻辑作为可选项合入主线，报告比较的整套配置还改变了协议与 tokenizer 缓存。
 
 </details>

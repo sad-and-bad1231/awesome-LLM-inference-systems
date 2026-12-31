@@ -266,6 +266,10 @@ python3 -m pytest -q \
 
 **会话租约能覆盖稍后才写入的块吗？** [vLLM v0.36.0](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/kv_offload/cpu/retention.py#L192-L218) 只给结束时仍驻留且有效的块授予租约。12 月 30 日合入的 [#78550](https://github.com/vllm-project/vllm/pull/78550) 允许为完整但尚未入池的 chunk [限量登记](https://github.com/vllm-project/vllm/blob/ea86506ef9303bb0819624e19d8224cde7035610/vllm/v1/kv_offload/cpu/retention.py#L167-L184)，租约有效时[写入才生效](https://github.com/vllm-project/vllm/blob/ea86506ef9303bb0819624e19d8224cde7035610/vllm/v1/kv_offload/cpu/retention.py#L295-L304)。[cpu.retain](https://github.com/vllm-project/vllm/blob/ea86506ef9303bb0819624e19d8224cde7035610/docs/features/kv_offloading_usage.md#L293-L301) 不触发写回，同请求有 request 级 invalidate 时仍只保留已驻留的块。作者用 Mooncake conversation 轨迹回放 CPU 管理器，模拟 32 万 token 的 GPU LRU、4 倍大的 CPU 层和延迟写回。每轮保留、末轮后释放，前缀命中率由改前的 15.9% 升至 28.6%。改后不释放则只有 15.9%。默认 `on_compute` 写回且无阈值时两版持平。这里没有运行模型或 GPU。
 
+**不满一块，还要每步重选写入吗？** [vLLM #79021](https://github.com/vllm-project/vllm/pull/79021) 于北京时间 2027-01-01 03:21 合入。`ON_COMPUTE` 取各组下一整块所需 token 数的最小值，已算加本步计划仍不到阈值就[跳过候选选择](https://github.com/vllm-project/vllm/blob/1f942d1ff6e9fc6e980f50a272de5549b578f12e/vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler/store_triggers/on_compute.py#L258-L329)。写入被拒时保留游标，部分重试回到相应组首个待重试块，处理完再算阈值。用[边界、重准入和重试用例](https://github.com/vllm-project/vllm/blob/1f942d1ff6e9fc6e980f50a272de5549b578f12e/tests/v1/kv_connector/unit/offloading_connector/test_scheduler.py#L13331-L13508)检查是否漏写。结束排空与 `ON_HIT` 单独看。
+
+作者以[早期补丁 `056c608`](https://github.com/vllm-project/vllm/commit/056c60802bf5d43d1d955850eb777e75a304f892)对照 `cf7709f`，单张 L4、Gemma 3 1B BF16、并发 256、128 入 384 出。仅写提示时，输出吞吐配对变化的中位数同步为 +4.06%，异步为 −0.04%。异步并写提示与解码时，四对里三对 p99 ITL 上升，每波 p99 的中位数从 73.56 升至 104.38 ms。两版各只启动两次，尾延迟成因未定。合入代码有调整，须在合入提交重测。
+
 </details>
 
 <details>
