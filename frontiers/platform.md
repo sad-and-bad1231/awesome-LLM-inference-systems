@@ -21,8 +21,8 @@
 
 | 版本线 | 可复核的边界 |
 |---|---|
-| 910B2 固定版 | [Core `v0.32.0`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) + [Ascend `v0.32.0rc1`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef)。[设备映射](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware.py#L25-L58)为 910B2 → A2、950 → A5。[矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)列 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2、Mooncake 0.3.14.rc1。 |
-| 同卡升级 | [`v0.35.0rc2` 对应 Core `v0.35.0`](https://github.com/vllm-project/vllm-ascend/blob/1a362d60227e697c28fd72467549adb497275036/docs/source/community/versioning_policy.md#L20-L29)，CANN `9.3.0_20261222201300`、PyTorch 2.13.0、torch_npu `2.13.0.post1+dev20261216`、Triton Ascend `3.6.0+dev20261215`。单独建环境。先复跑该版原生，再加候选，保留旧版原生。 |
+| 910B2 固定版 | [Core `v0.32.0`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) + [Ascend `v0.32.0rc1`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef)。[设备映射](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware.py#L25-L58)为 910B2 → A2、950 → A5。[矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)与[Core 的 Python 要求](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/pyproject.toml#L23-L35)的交集为 Python 3.11 或 3.12。配套 CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2、Mooncake 0.3.14.rc1。 |
+| 同卡升级 | [`v0.35.0rc2` 对应 Core `v0.35.0`](https://github.com/vllm-project/vllm-ascend/blob/1a362d60227e697c28fd72467549adb497275036/docs/source/community/versioning_policy.md#L20-L29)，[镜像用 3.12，A2 轮包用 3.11 或 3.12](https://github.com/vllm-project/vllm-ascend/blob/1a362d60227e697c28fd72467549adb497275036/docs/source/user_guide/release_notes.md#L9-L16)。CANN `9.3.0_20261222201300`、PyTorch 2.13.0、torch_npu `2.13.0.post1+dev20261216`、Triton Ascend `3.6.0+dev20261215`。单独建环境。先复跑该版原生，再加候选，保留旧版原生。 |
 | 跟踪上游 | 截至 2026-12-31 UTC，[Ascend 主线 CI 标签](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/.github/vllm-release-tag.commit)指向 [Core `v0.36.0`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/model_executor/models/diffusion_gemma_sampler.py#L606-L621)，[发布矩阵](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/community/versioning_policy.md#L20-L29)列到 `v0.35.0rc2`。下文分别定位 [Core 主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/diffusion_gemma_sampler.py#L606-L621)和 [Ascend 主线](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/models/config.py#L270-L286)，未验证两份主线可以直接配套。R11、StateAxis 与 Omni 配方各用原宿主。 |
 
 从实际服务进程所在的环境执行 `python -m pip show vllm vllm-ascend torch torch-npu` 和 `vllm serve --help=all`。保存包路径、源码 SHA 或 wheel 摘要、驱动、CANN、镜像与启动参数。另存模型和 tokenizer 修订、聊天模板、精度、并行度、图模式、块大小与容量、请求计划和压测端版本。先用相同输入校验结果，再独立跑性能，详细 trace 与正式计时分开。只发布汇总、匿名编号及必要的计数。各项目使用独立环境。外链指向固定版本时，先检出链接中的提交再执行命令，避免继承上一个仓库的 `PYTHONPATH`。
@@ -92,7 +92,7 @@ with tarfile.open("observations.tar.xz") as archive:
 <details>
 <summary>SWE 回放 · 安装与临时 SSE 探针、8 条未排空样例、AIPerf、AgentX 和 RIDE</summary>
 
-在空目录准备 Python 环境。以下命令只启动本机临时 SSE 服务。回放器把第一轮真实返回的 token ID 加进第二轮输入，下一轮最早发出时间为上一轮通过协议校验的完成时刻加工具等待。新会话仍按冻结的[到达计划](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/arrival_plan.py#L61-L92)投放。
+在空目录准备[独立的 Python 3.10+ 客户端环境](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/pyproject.toml#L9-L16)，下方探针只需 aiohttp 和测试依赖。以下命令只启动本机临时 SSE 服务。回放器把第一轮真实返回的 token ID 加进第二轮输入，下一轮最早发出时间为上一轮通过协议校验的完成时刻加合成等待。新会话仍按冻结的[到达计划](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/arrival_plan.py#L61-L92)投放。
 
 ```sh
 git clone https://github.com/vLLM-HUST/swe-prefix-reuse.git
@@ -102,13 +102,28 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install 'aiohttp>=3.9,<4' pytest==8.4.2
 export PYTHONPATH="$PWD/src"
-python -m pytest -q tests/test_arrival_plan.py tests/test_arrival_runner.py
-python scripts/probe_arrival_client.py --sessions 8 --rate 8 --prompt-tokens 128 --output probe.json
+env -u OPENAI_API_KEY python -m pytest -q tests/test_arrival_plan.py tests/test_arrival_runner.py
+env -u OPENAI_API_KEY python scripts/probe_arrival_client.py --sessions 8 --rate 8 --prompt-tokens 128 --output probe.json
 ```
 
 **CPU 复核。** aiohttp 3.14.5，6 项测试通过。[续轮测试](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/tests/test_arrival_runner.py#L28-L60)检查三条会话的 token 拼接、DP 亲和性和 15 ms 间隔。[探针](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/scripts/probe_arrival_client.py#L47-L103)有意把第二轮放在 1 秒窗口外，`probe.json` 必须是新文件。本次 `valid=true`、启动 8、到期未发 0、排空后未完成 8。`valid` 检查投放协议，[有应发未发时吞吐置空](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/arrival_runner.py#L220-L246)。即使有效，也要另判任务是否完成、工具是否调用正确。
 
-**同一请求算两次首字延迟。** 按[实际派发与计划到达](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/arrival_runner.py#L149-L179)分别计到首 token。晚发 40 ms 再等 40 ms，70 ms 目标按派发算达标，按到达算是 80 ms。先查序列化、连接池等待、`headers_lateness_s`，再查服务队列。用同一组请求 ID 比两种达标数。切到真服务时，用[同一份 workload、plan 和上下文上限](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/docs/SESSION-ARRIVALS.md#L44-L95)分别回放原生与入选的服务器。使用 `arrival_cli prepare` 固定到达计划，再用 `arrival_cli run` 绑定服务。该版本[记录过源分片 TLS 失败](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/docs/SESSION-ARRIVALS.md#L72-L82)，八条协议样例不能充当 512 条真实轨迹。保留到期未发和排空后未完成两列，并单独验答案，才能比较符合 SLO 的吞吐。
+**同一请求算两次首字延迟。** 按[实际派发与计划到达](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/arrival_runner.py#L149-L179)分别计到首 token。晚发 40 ms 再等 40 ms，70 ms 目标按派发算达标，按到达算是 80 ms。先查序列化、连接池等待、`headers_lateness_s`，再查服务队列。用同一组请求 ID 比两种达标数。切到真服务时，用[同一份 workload、plan 和上下文上限](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/docs/SESSION-ARRIVALS.md#L44-L95)分别回放原生与入选的服务器。沿用上面的 `PYTHONPATH`，按[准备与回放示例](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/docs/SESSION-ARRIVALS.md#L62-L95)先准备真实素材，构造语料另装 `prepare` 和 `data` 可选依赖。安装项目后也可用[命令 `swe-session-arrivals`](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/pyproject.toml#L18-L20)。本机探针清除 API key，真实回放前另核端点与凭据。该版本[记录过源分片 TLS 失败](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/docs/SESSION-ARRIVALS.md#L72-L82)，八条协议样例不能充当 512 条真实轨迹。保留到期未发和排空后未完成两列，并单独验答案，才能比较符合 SLO 的吞吐。
+
+**从探针切到固定计划。** 下例每秒启动 0.1 个会话，持续 1,800 秒。按[到达数和去重条件](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/arrival_plan.py#L52-L79)需要至少 180 条独立轨迹，不能循环利用 8 条样例。[合成等待](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/arrival_plan.py#L81-L99)从相邻调用首输出的间隔抽样，再放到上一轮完成之后，不代表实测工具耗时。[`ENDPOINT`](https://github.com/vLLM-HUST/swe-prefix-reuse/blob/ef43ced21e870e2faa1122f89f831ddf39443bf6/src/swe_prefix_reuse/arrival_cli.py#L56-L74) 必须是无凭据、以 `/v1/completions` 结尾的完整 URL。确认上下文上限覆盖最长会话，计划内的 `workload_sha256` 与当前工作负载文件一致。
+
+```bash
+# 只生成一次。PLAN 为新文件，PROFILE 为 TraceLab 观测档案
+python -m swe_prefix_reuse.arrival_cli prepare \
+  --workload "${WORKLOAD:?}" --profile "${PROFILE:?}" --provider codex \
+  --rate 0.1 --duration 1800 --seed 20261002 --output "${PLAN:?}"
+
+# 每臂各跑一次。OUT 为新目录，指定实际端点、模型、芯片数与服务上下文上限
+python -m swe_prefix_reuse.arrival_cli run \
+  --workload "$WORKLOAD" --plan "$PLAN" --endpoint "${ENDPOINT:?}" \
+  --model "${MODEL:?}" --chips "${CHIPS:?}" --server-max-context "${CTX:?}" \
+  --connections 256 --output "${OUT:?}"
+```
 
 | 想控制的变量 | 启动与观测 | 不能混用的计数 |
 |---|---|---|
@@ -125,7 +140,17 @@ python scripts/probe_arrival_client.py --sessions 8 --rate 8 --prompt-tokens 128
 <details>
 <summary>客户端与固定版服务 · 两轮完整脚本、失败样例、自动选择与 Responses 历史恢复</summary>
 
-先用只读的本地查表工具，例如给 `lookup("A")` 固定返回 `"17"`。在下节的服务上向 `/v1/chat/completions` 发送带 JSON Schema 的 `tools`，先用 [`tool_choice={"type":"function","function":{"name":"lookup"}}`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/docs/features/tool_calling.md#L88-L103) 让协议可重复。[请求校验](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/chat_completion/protocol.py#L937-L962)在有工具而没传 `tool_choice` 时会默认选 auto。下面只允许一次只读调用，按工具 ID 回填。先确认模型模板支持工具和关闭思考。`stream=false` 下打点包含读取整条响应的耗时，无法给出首字延迟。
+**单独启动工具服务。** 在已分配的单张 910B2 上，用固定版和本地 Qwen3-0.6B，`MODEL_PATH` 指向模型目录。普通 HF tokenizer 即使指定了函数名也会走[解析器检查](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/renderers/online_renderer.py#L243-L280)。只填解析器名会在[选择器](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/parser/parser_manager.py#L25-L37)处返回空值。两个开关一起给，使用[Qwen3 JSON 解析器](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/tool_parsers/__init__.py#L197-L205)。服务允许自动选择，下面两轮仍显式指定函数和 `none`。
+
+```bash
+vllm serve "${MODEL_PATH:?请设置本地模型目录}" --served-model-name probe \
+  --host 127.0.0.1 --port 8000 --max-model-len 2048 \
+  --enable-auto-tool-choice --tool-call-parser qwen3_json
+```
+
+在另一终端执行 `curl -fsS http://127.0.0.1:8000/health` 确认就绪。完成两轮后关闭自己的服务，再用下节命令启动 KV 事件实验。
+
+先用只读的本地查表工具，例如给 `lookup("A")` 固定返回 `"17"`。向 `/v1/chat/completions` 发送带 JSON Schema 的 `tools`，先用 [`tool_choice={"type":"function","function":{"name":"lookup"}}`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/docs/features/tool_calling.md#L88-L103) 让协议可重复。[请求校验](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/chat_completion/protocol.py#L937-L962)在有工具而没传 `tool_choice` 时会默认选 auto。下面只允许一次只读调用，按工具 ID 回填。先确认模型模板支持工具和关闭思考。`stream=false` 下打点包含读取整条响应的耗时，无法给出首字延迟。
 
 ```python
 import json
@@ -164,7 +189,7 @@ answer = chat("none")
 assert not answer.get("tool_calls") and answer["content"].strip() == "17"
 ```
 
-**CPU 复核。** 用模拟的两次 HTTP 回复验证了客户端。正确回填通过，错函数、错参数、空 ID、重复调用或最终答案错误均触发失败。脚本用普通模式的 Python 断言检验固定样例。加入重试时按会话和调用 ID 持久化结果，再次收到相同调用时复用结果。此例没有在模型上运行。
+**CPU 复核。** 隔离执行 Core 0.32、0.35 和 0.36 的解析器选择与请求校验代码，用替身注册表和普通 HF tokenizer 条件测试。缺两项或只给解析器名时，指定 `lookup` 被拒。两项齐全时两轮通过入口检查。另用两次模拟 HTTP 回复验证客户端。正确回填通过，错函数、错参数、空 ID、重复调用或最终答案错误均触发失败。脚本用普通模式的 Python 断言检验固定样例。加入重试时按会话和调用 ID 持久化结果，再次收到相同调用时复用结果。此例没有在模型上运行。
 
 换到自动选择时单独验证[启动开关、解析器和模板](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/docs/features/tool_calling.md#L161-L173)。[Chat 服务](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/chat_completion/serving.py#L1016-L1076)区分指定函数、required、auto 和普通文本。合法 JSON 仍可能选错工具。另用 Responses API 时先查 [`VLLM_ENABLE_RESPONSES_API_STORE`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/responses/serving.py#L165-L192)，禁用存储会改写 `store`，找不到 [`previous_response_id`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/responses/serving.py#L352-L369) 会报错。恢复消息历史和复用 KV 要分别取证。
 
@@ -196,6 +221,7 @@ while True:
     for event in batch.events:
         print(int.from_bytes(seq, "big"), batch.data_parallel_rank,
               type(event).__name__, getattr(event, "group_idx", None),
+              getattr(event, "session_id", None),
               len(getattr(event, "block_hashes", ())), flush=True)
 ```
 
@@ -207,7 +233,7 @@ vllm serve "$MODEL_PATH" --served-model-name probe --host 127.0.0.1 --port 8000 
   --kv-events-config '{"enable_kv_cache_events":true,"publisher":"zmq","endpoint":"tcp://127.0.0.1:5557"}'
 ```
 
-等 `/health` 返回成功，在第三个终端串行发四次相同输入。先确定 tokenizer 中 100 是有效普通 ID，记录服务实际块长 `B`。
+等 `/health` 返回成功，在第三个终端串行发四次相同输入。先确定 tokenizer 中 100 是有效普通 ID，记录服务实际块长 `B`。四次请求通过[ `session_id` 字段](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/protocol.py#L154-L161)共用一个[会话 ID](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/base/serving.py#L243-L255)，用返回的请求 ID 区分各次尝试。`cache_salt` 单独控制前缀隔离。
 
 ```python
 import json
@@ -216,17 +242,17 @@ from urllib.request import Request, urlopen
 url = "http://127.0.0.1:8000/v1/completions"
 for salt, mode in [("a", "incremental"), ("a", "incremental"),
                    ("a", "full"), ("b", "full")]:
-    body = dict(model="probe", prompt=[100] * 513, temperature=0, max_tokens=1,
+    body = dict(model="probe", session_id="cache-probe", prompt=[100] * 513, temperature=0, max_tokens=1,
                 cache_salt=salt, vllm_xargs={"kv_cache_report_mode": mode})
     req = Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urlopen(req, timeout=60) as resp:
         result = json.load(resp)
-    print(salt, mode, result["id"], result["usage"], result.get("metrics"),
+    print(body["session_id"], salt, mode, result["id"], result["usage"], result.get("metrics"),
           result["choices"][0]["text"])
 ```
 
 1. **先看命中。** [`vllm_xargs`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/protocol.py#L379-L410) 进入 [`Request`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/request.py#L119-L130)。检查 [`usage.prompt_tokens_details.cached_tokens`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L602-L615) 和 [`/metrics` 的前缀命中增量](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/metrics/loggers.py#L660-L679)。单实例无其他请求时，分别取前后两次 `vllm:prefix_cache_hits_total` 和 `vllm:prefix_cache_queries_total` 之差。冷启动无同盐前缀时第 1、4 次预计为零。无驱逐时第 2、3 次应相同，上限为 `floor((513−1)/B)×B`，因为[最后一个位置要算 logits](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/kv_cache_manager.py#L282-L300)。缺字段当未知，检查日志和实际模板，不能填零。
-2. **再看是否新写。** [`full` 且本地命中](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/kv_cache_manager.py#L302-L310)会把复用的整块也发成 [`BlockStored`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/block_pool.py#L356-L397)。同一事件可能含多块。对比第 2、3 次的命中、`get_new_blocks` 实际分配和[按序列号发布的批次](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/distributed/kv_events.py#L494-L501)。只有事件数多，不能解释成多写了 KV。订阅刚连接可能漏包，先预热其他盐，序号按批次检查，缺失就重采。
+2. **再看是否新写。** [`full` 且本地命中](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/kv_cache_manager.py#L302-L310)会把复用的整块也发成 [`BlockStored`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/block_pool.py#L356-L397)。同一事件可能含多块。CPU 在替换缓存查找、固定命中 512 个 token、块长 128 时，`incremental` 未重报，`full` 报一条含 4 块的事件。未传会话标识时该字段为 `None`。对比第 2、3 次的命中、`get_new_blocks` 实际分配和[按序列号发布的批次](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/distributed/kv_events.py#L494-L501)。只有事件数多，不能解释成多写了 KV。订阅刚连接可能漏包，先预热其他盐，序号按批次检查，缺失就重采。
 3. **再施加压力。** 用其他盐的长输入逐步挤占缓存，重复第 3 次。区分[引用计数归零、进入空闲链](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/block_pool.py#L787-L803)与[复用物理块时移除原哈希](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/block_pool.py#L729-L748)。[空闲的缓存块仍可能命中](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/docs/design/prefix_caching.md#L196-L208)。[事件中的 `session_id`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/distributed/kv_events.py#L89-L94)只标记触发上报的会话，共享块可能有多个持有者。诊断时在 EngineCore 的调度进程记录组号、块号、代次、事件时刻和持有分支，按回放计划给出的真实最后使用时刻累计无用驻留字节秒。仍被兄弟分支使用的父前缀不能算浪费。
 
 冻结模型、分支树、到达、工具等待、压缩改写点、P:D 比和缓存预算。一次提供分支 ID 和显式结束事件，一次只据前缀推断。比较无用驻留字节秒、活分支下次需重算的 token、含工具等待的任务 p95 和按原始到达计的正确按期完成率。驻留下降而重算或尾延迟上升，先查是否误删，再独立改变放行策略。
@@ -717,6 +743,10 @@ python3 -m pytest -o addopts= -q tests/framework/formal/test_recovery.py
 
 **CPU 复核。** 单独执行固定版[日志函数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L139-L174)。假设同一窗口内宽 8 的块跑两次、宽 4 的块跑一次，全部提交。日志给出 `(8×2+4)/12 ≈ 1.67`，每块平权均值是 `(2+1)/2 = 1.5`。如果要比较调度，按请求和块编号追踪至完成，再按宽度分层。不能把窗口末尾尚未提交的工作删掉。
 
+**占位何时阻止再发一步？** 固定版[异步调度器](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/diffusion_scheduler.py#L20-L67)的 `_read_in_flight` 要求只读并显式给出非零 `diffusion_max_steps`，当 `num_output_placeholders ≥ 步数 × 有效宽度` 时跳过本次调度，保留更长的流水等待。CPU 取宽 16、一步和占位数 0、15、16、32，判定依次为假、假、真、真。普通生成或未传步数时还要查[通用长度与可调度步检查](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L664-L684)。逐步记录 `current_step`、`next_decode_eligible_step`、占位数、实际 forward 阶段、发出 ID 和交付 ID。
+
+**提交数可能大于交付数。** 固定版先[按本步草稿位置和返回 ID 计数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L2110-L2169)，再按[请求停止条件截尾](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/scheduler.py#L2493-L2510)。用合成调度输出，假定宽 16、无额外采样、无提前 EOS、`max_tokens=2`。单步发 16 个 ID，统计比值为 16/16。若前面另有一次同宽且不发 ID 的 forward，比值为 32/16。两例最终都只交付 2 个 ID。这个反例只核统计顺序，真实请求还要查该步的有效宽度与实际返回量。
+
 </details>
 
 <details>
@@ -806,7 +836,7 @@ for read in (False, True):
 <details>
 <summary>固定版命令 · 启动 8000 引擎、8011 代理，核对请求参数与标签质量</summary>
 
-在**已支持该模型的环境**按[固定版示例](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/README.md#L16-L45)准备 `google/diffusiongemma-26B-A4B-it` 和对应 tokenizer。先用示例代理观察种子和约束，再按下一节检查同名原生路由。以下演示两个进程，分别运行，`DG` 是同一份本地快照路径。显式对齐服务名、端口和宽度，[代理默认上游端口是 8010、模型名是 dgemma](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L1496-L1516)。固定版 GPU 示例会按支持情况选 FlashAttention 4 或 Triton，强制 FlashInfer 会被拒绝，不能据此推断 NPU 后端。
+在**已支持该模型的环境**按[固定版示例](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/README.md#L16-L45)准备 `google/diffusiongemma-26B-A4B-it` 和对应 tokenizer。先用示例代理观察种子和约束，再按下一节检查同名原生路由。以下演示两个仅监听本机、无鉴权的独立测试进程。先检查[代理的 `API_KEY`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L100-L102)，已启用鉴权时按实际认证要求发请求。两个进程分别运行，`DG` 是同一份本地快照路径。显式对齐服务名、端口和宽度，[代理默认上游端口是 8010、模型名是 dgemma](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L1496-L1516)。固定版 GPU 示例会按支持情况选 FlashAttention 4 或 Triton，强制 FlashInfer 会被拒绝，不能据此推断 NPU 后端。
 
 ```sh
 vllm serve "$DG" --served-model-name dgemma --host 127.0.0.1 --port 8000 \
@@ -822,12 +852,16 @@ python3 examples/features/structured_diffusion/structured_server.py \
 
 ```sh
 curl -fsS http://127.0.0.1:8011/v1/systemone -H 'Content-Type: application/json' \
-  -d '{"model":"jev-latest","state":{"ticket":"线上支付全部失败"},"questions":{"urgent":{"type":"noul","instructions":"是否需要立即处理？"}}}'
+  -d '{"model":"jev-latest","samples":1,"steps":1,"seed":42,"state":{"ticket":"线上支付全部失败"},"questions":{"urgent":{"type":"noul","instructions":"是否需要立即处理？"}}}'
 ```
+
+**先锁住读取次数。** [代理参数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L216-L250)中的 `steps` 控制一次读取的去噪上限，[`seed`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L1321-L1330) 用于构造初始 canvas。代理的[自动采样](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L943-L981)可能在第一次的熵超过阈值时追加读取。CPU 用模拟读取验证，返回集合仅含两个标签，概率为 0.99/0.01 和 0.97/0.03 时默认分别读 1 次和 4 次，上例 `samples=1` 都只读 1 次。按[返回字段](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L1035-L1049)核对 `diagnostics.samples.n` 与 `diagnostics.timing.reads`，关联上游请求 ID 和实际 seed canvas。
 
 从 [`one_read`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L536-L575) 记录实际发给上游的 `vllm_xargs` 和标签 ID，按[宽度取整与固定位置](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L396-L427)核对。**CPU 复核**单独执行该函数组，默认 16 对齐，模板长度从 15 改到 16 时有效宽度从 16 变成 32，因为还需结束标记。多步读取要固定所有非答案位置。代理把 `diffusion_read_only` 固定为真。做只读对照时，取代理发给上游的请求，两侧都去掉 `diffusion_constrained`，保留同一模板、种子、步数和输出上限。只切 `diffusion_read_only`，比较同一首块的 token 和 forward 数。
 
 再单独试代理的 `--no-constrained`。默认限制到标签集合，关闭后按完整词表计算，不能直接比较两者的[标签总概率质量](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/structured_server.py#L578-L594)。固定同一模板、噪声种子和步数，保存标签概率、实际有效槽位、前向时间和完整判定。标签分成多 token 时先改模板，不能只取首 token 充当完整答案。
+
+**从开关追到乘法。** 先查[本步槽位选择](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/diffusion_gemma.py#L1039-L1047)，需有草稿 token 和请求映射。检查当步所有 `num_logits > 0` 槽的[标签 ID 元组](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/diffusion_gemma.py#L809-L821)。仅当元组相同且顺序一致，`step_allowed` 才能缩小[输出投影](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/diffusion_gemma.py#L323-L338)。CPU 隔离调用 `batch_allowed`，两个槽同为 `(17,29)` 时返回这两列。一个改为 `(29,17)`、不同标签或无约束时都返回 `None`。此时走[全词表投影和逐行掩码](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/diffusion_gemma.py#L1436-L1458)。在同一批次记录实际 logits 列数、标签顺序及约束覆盖率，避免把混批回退算成小词表核的耗时。
 
 </details>
 
@@ -901,7 +935,7 @@ for order in ("LLSS", "LSLS"):
 <details>
 <summary>原生接口 · 8000 与 8011、按块准入、H200 上的翻转与重排对照</summary>
 
-**先分清两个同名入口。** 在上节的示例里，8011 是代理。固定版 8000 上还有[原生 `/v1/systemone`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/api_router.py#L36-L56)。复用示例请求，把端口改成 8000，模型改成 `dgemma`。若接口禁用，排查[架构、生成任务和 logprobs 模式](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/strategies.py#L817-L848)以及[初始化异常](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/api_router.py#L74-L90)。DiffusionGemma 的原生实现把[题数换算成引擎请求数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/strategies.py#L113-L115)，在[读取前检查准入](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/serving.py#L93-L110)。每题宽 16、一步只读，要求提供的 canvas 至少为 16，有 pad 且结束标记是单 token。查返回的 [`label_mass` 与 `argmax_is_label`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/protocol.py#L70-L86)。
+**先分清两个同名入口。** 在上节的示例里，8011 是代理。固定版 8000 上还有[原生 `/v1/systemone`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/api_router.py#L36-L56)。保留示例的 `state` 和 `questions`，端口改成 8000，模型改成 `dgemma`。去掉代理专用的 `samples`、`steps`、`seed`，按原生接口的采样参数核对行为。若接口禁用，排查[架构、生成任务和 logprobs 模式](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/strategies.py#L817-L848)以及[初始化异常](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/api_router.py#L74-L90)。DiffusionGemma 的原生实现把[题数换算成引擎请求数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/strategies.py#L113-L115)，在[读取前检查准入](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/serving.py#L93-L110)。每题宽 16、一步只读，要求提供的 canvas 至少为 16，有 pad 且结束标记是单 token。查返回的 [`label_mass` 与 `argmax_is_label`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/protocol.py#L70-L86)。
 
 **CPU 复核。** 单独执行[固定版的采样参数构造](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/strategies.py#L358-L413)，用模拟词表、结束符和参数容器，同一组提示 ID 两次产生相同的 16 个起始 ID，`max_tokens=2`、步数 1。未执行模型。固定版[请求定义](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/generate/structured_decisions/protocol.py#L24-L43)没有 `joint`，即便请求返回成功也不能据此判断多题合并。
 

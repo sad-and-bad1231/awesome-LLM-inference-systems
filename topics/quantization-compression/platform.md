@@ -22,7 +22,7 @@
 
 [固定实验平台](../README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
 
-[Ascend 910B2 属于 A2](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware.py#L25-L58)。[兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)为 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7，另列 Triton Ascend 3.6.0.post2 和 Mooncake 0.3.14.rc1。启动前用 `python -m pip show vllm vllm-ascend torch torch-npu`、`npu-smi info` 和安装包清单核对每台机器，另存源码提交、未提交差异、驱动、CANN 算子包、模型和 tokenizer 修订。检查 `importlib.util.find_spec("vllm_ascend").origin`，防止本地源码覆盖 wheel。
+[Ascend 910B2 属于 A2](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware.py#L25-L58)。[兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)与[Core 的 Python 要求](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/pyproject.toml#L23-L35)取交集，服务选 Python 3.11 或 3.12。配套 CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7，另列 Triton Ascend 3.6.0.post2 和 Mooncake 0.3.14.rc1。启动前用 `python -m pip show vllm vllm-ascend torch torch-npu`、`npu-smi info` 和安装包清单核对每台机器，另存源码提交、未提交差异、驱动、CANN 算子包、模型和 tokenizer 修订。检查 `importlib.util.find_spec("vllm_ascend").origin`，防止本地源码覆盖 wheel。
 
 #### 启动最小对照
 
@@ -31,7 +31,9 @@
 <details>
 <summary>准备与启动 · 两个终端共用路径，服务端一次运行一臂</summary>
 
-**只改变权重和激活配方，先测一张卡。** 选同源、能同时满足两臂内存预算的稠密模型。可从[固定版 Llama 3 8B Instruct 示例](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/quantization/llm-compressor/w8a8_int8_dynamic.py#L8-L25)起步。有权访问模型和数据并准备好 llmcompressor 的环境后，在插件源码根运行 `python3 examples/quantization/llm-compressor/w8a8_int8_dynamic.py`。它用 UltraChat `train_sft` 前 512 条、shuffle seed 42、最长 2,048 token，[SmoothQuant 0.8 + GPTQ W8A8](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/quantization/llm-compressor/w8a8_int8_dynamic.py#L52-L82) 跳过 `lm_head`，还会在 NPU 做生成检查。冻结数据、工具版本与样本顺序。已有量化制品可跳过转换。
+**只改变权重和激活配方，先测一张卡。** 选同源、能同时满足两臂内存预算的稠密模型。可从[固定版 Llama 3 8B Instruct 示例](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/quantization/llm-compressor/w8a8_int8_dynamic.py#L8-L25)起步。取得模型和数据使用权、准备好独立的 llmcompressor 导出环境后，在插件源码根运行 `python3 examples/quantization/llm-compressor/w8a8_int8_dynamic.py`。它用 UltraChat `train_sft` 前 512 条、shuffle seed 42、最长 2,048 token，[SmoothQuant 0.8 + GPTQ W8A8](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/quantization/llm-compressor/w8a8_int8_dynamic.py#L52-L82) 跳过 `lm_head`，还会在 NPU 做生成检查。冻结数据、工具版本与样本顺序。已有量化制品可跳过转换。
+
+**隔离导出和服务。** 例程[先做 NPU 生成再保存](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/quantization/llm-compressor/w8a8_int8_dynamic.py#L70-L82)，`dispatch_for_generation` 导入或 `.to("npu")` 失败时没有本次完整制品。固定服务锁定 [torch 2.10.0、torch-npu 2.10.0.post7、transformers 5.19.0](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/requirements.txt#L16-L38) 与 [compressed-tensors 0.17.0](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/requirements/common.txt#L42)。例如 [llmcompressor 0.16.0 发行版](https://github.com/vllm-project/llm-compressor/blob/16e0cd6a5eae4516102c83ff01c13816fbf575d4/setup.py#L120-L140) 要求 torch ≥ 2.12、transformers ≥ 5.24、compressed-tensors 0.21.0，不能直接装进这一服务环境。先在导出端核对导入、设备支持与保存格式，分别存两端依赖清单。在干净的固定服务环境重新加载并检查量化分派、参考输出和质量，导出成功本身不能证明兼容。
 
 下面是两个终端的 Bash 示例。两个终端都设 `BASE` 为同一 BF16 模型目录，`ARM` 取 `bf16` 或 `w8`，另设 `INT8` 为同源 compressed-tensors 目录，`RUN` 为本轮独立输出目录。服务端一次只起一臂。若选 [ModelSlim 导出](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/quantization.md#L34-L56)，给量化臂另加 `--quantization ascend`，并检查 `quant_model_description.json`。示例不启用投机、前缀复用或 KV 传输。`auto` 会[读取模型配置](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/engine/arg_utils.py#L2256-L2269)，应核实两臂实际都用 BF16 KV。
 
@@ -46,8 +48,8 @@ export RUN="$PWD/results/$ARM"  # 两端从同一目录启动，复测时换目�
 ```bash
 mkdir -p "$RUN"
 case "$ARM" in
-  bf16) CKPT="$BASE" ;;
-  w8)   CKPT="$INT8" ;;
+  bf16) CKPT="${BASE:?请设置原始模型目录}" ;;
+  w8)   CKPT="${INT8:?请设置同源量化模型目录}" ;;
   *)    exit 2 ;;
 esac
 vllm serve "$CKPT" --host 127.0.0.1 --port 8000 --served-model-name qtest \
@@ -66,6 +68,7 @@ vllm serve "$CKPT" --host 127.0.0.1 --port 8000 --served-model-name qtest \
 **终端二在服务就绪后发请求。** 先用并发 1，再只改并发上限。
 
 ```bash
+export VLLM_USE_RUST_BENCH=0 PYTHONHASHSEED=0
 curl -fsS http://127.0.0.1:8000/v1/models
 for c in 1 4; do
   vllm bench serve --backend openai --base-url http://127.0.0.1:8000 \
@@ -88,7 +91,7 @@ done
 <details>
 <summary>用结果 JSON 重算两种达标请求数 · 无需 NPU，保留失败与短输出</summary>
 
-在 Python 3.10+ 保存为 `check.py`。从两轮的共同工作目录运行 `python3 check.py results/{bf16/bf16,w8/w8}-c1.json`，再改成 `-c4.json`。依次输出秒、请求/s、输出 token/s、按 CLI 计时和把客户端排队加入首字等待后的达标请求/s。断言失败时保留该轮并查日志，切勿只挑满长成功样本。
+离线复算只依赖 Python 3.10+ 标准库。将代码保存为 `check.py`。从两轮的共同工作目录运行 `python3 check.py results/{bf16/bf16,w8/w8}-c1.json`，再改成 `-c4.json`。依次输出秒、请求/s、输出 token/s、按 CLI 计时和把客户端排队加入首字等待后的达标请求/s。断言失败时保留该轮并查日志，切勿只挑满长成功样本。
 
 ```python
 import json, math, sys
@@ -285,7 +288,9 @@ for x in range(-128, 128):
 
 **构造能定位分支的两步。** 另选支持上述静态 C8 的 GQA ModelSlim 制品，量化臂用 `--quantization ascend --kv-cache-dtype int8 --block-size 128`，其余按上文 eager 模板。基线需有 W/A 相同、仅 KV 为浮点的配方并核实各层 cache spec。[C8 层选择](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/configs/modelslim_config.py#L924-L929)取决于权重元数据，[create_weights](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/kv_cache/kv_c8.py#L119-L130)可改写存储 dtype，单把 CLI 改回 `auto` 不足以确立基线。
 
-在[分派点](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1414-L1446)选中 `ChunkedPrefill` 再读 `num_decodes` 以后的行。例子取两条各 128 个 query，先筛选 `seq_lens=[128,128]`，再筛选 `[256,128]`。后者第一条已有 128 个历史 token，若块表切片恰为 2×2，则取 512 个槽、保留 384 个 token，第二条也参与展开。实际按表宽计，不把手算值当作采样结果。历史长度也改变了 attention 工作量，归因时单列 gather、去填充、反量化，不能把整个 step 差都算给展开。
+在[分派点](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1414-L1446)选中 `ChunkedPrefill` 再读 `num_decodes` 以后的行。**两条各 128 个 query 只是 prefill 子批。** 打开分块预填充、关闭投机，保留同一条 decode 在首行，`num_decodes=1`。全批 `q_lens=[1,128,128]`，先筛 `seq_lens=[513,128,128]`，再筛 `[513,256,128]`。后者第一条 prefill 已有 128 个历史 token，若块表切片恰为 2×2，则取 512 个槽、保留 384 个 token，第二条也参与展开。实际按表宽计，不把手算值当作采样结果。历史长度也改变了 attention 工作量，归因时单列 gather、去填充、反量化，不能把整个 step 差都算给展开。
+
+**CPU 复核。** 用上述长度隔离运行 [MRv1](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v1/model_runner.py#L1826-L1853) 和 [MRv2](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v2/attn_utils.py#L687-L717) 的状态选择，以及[首段判断](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1684-L1705)。两批都进入 `ChunkedPrefill`，浮点 K/V 齐全时，前者直取，后者展开。去掉 decode 后全是首段的一批会进 `PrefillNoCache`。负载模板不保证凑出这些批次，按实际调度记录筛选。
 
 ```python
 for offset in (0, 1):
@@ -423,8 +428,10 @@ for arm in ("w4a8", "w8a8"):
 
 先核对[输入构造](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/validate.py#L35-L60)。按 INT8 容器转 NZ，之后才 `view(torch.int32)`。若先改成 INT32 再转 NZ，分块也会随之改变。给算子传只含整块权重的单元素列表，按专家拆成多个元素会走不同路径。这个脚本使用合成尺度和零补偿，只检验两套实现是否一致，不验证真实制品的补偿是否正确。
 
-- 用 `a8w4-compact assets` 找到 `validation/`，在独立进程按[原脚本](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/validate.py#L1-L15)分别执行 `python validate.py run --tag stock` 和 `VLLM_ASCEND_A8W4_COMPACT=1 python validate.py run --tag compact`，第一臂清除该开关并恢复原 OPP。核实两次实际 OPP、插件 active 状态。`python validate.py compare --a stock --b compact` [只比较了 y 的位模式](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/validate.py#L93-L120)，还要在 `A8W4_VALIDATE_DIR` 下用 NumPy 打开 `stock.npz`、`compact.npz` 为 `a`、`b`，另验 `np.array_equal(a["y_scale"].view(np.uint32), b["y_scale"].view(np.uint32))`，再核对解量化结果。这里比较的是脚本转成 FP32 后的数组。
-- 每个条件分别执行 `A8W4_VALIDATE_T=24 A8W4_VALIDATE_ACTIVE=8 python probe_kernel.py --tag stock8 --iters 20`，更换开关与 tag 重复，固定 E=256、K=2048、N=1024、type 1。再只改活跃专家数为 24。[计数按整除构造](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/probe_kernel.py#L14-L32)，若取 10，实际只分出 20 行。[10 次预热后采样](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/probe_kernel.py#L44-L64)的匹配只查 `GroupedMatmul` 子串，需回到 trace 按 device 类别和迭代过滤。先对比 µs/核，再看真实路由下每步 MoE 与 TPOT。核对[历史 TP2 报告](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/qwen35-w4a8-gdnw8a8-tp2-20261030/README.md#L32-L36)的开关，这一轮 Compact 未开启，不能拿曲线替代对照。
+**先固定逻辑设备号。** 进入 `a8w4-compact assets` 指向的 `validation/`，按可见卡映射设置 `DEV`，导出全新的 `A8W4_VALIDATE_DIR`，并给本轮取唯一的 `RUN_ID`。[验证器](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/validate.py#L124-L136)默认从 `A8W4_VALIDATE_DEVICE` 取卡号，缺省 4。[探针](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/probe_kernel.py#L34-L50)默认 0，独立使用 `--device`。两者都显式传同一值。
+
+- 在独立进程按[原脚本](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/validate.py#L1-L15)分别执行 `python validate.py run --device "$DEV" --tag stock` 和 `VLLM_ASCEND_A8W4_COMPACT=1 python validate.py run --device "$DEV" --tag compact`，第一臂清除该开关并恢复原 OPP。核实首次调用前实际加载的完整 OPP 和插件状态。[落盘的 `active`](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/validate.py#L87-L100) 在计时之后求值，[探针初始化](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/probe_kernel.py#L8-L12)只显式启用自定义算子，两者都要用实际加载路径和 trace 确认选核。`python validate.py compare --a stock --b compact` [只比较了 y 的位模式](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/validate.py#L93-L120)，还要在 `A8W4_VALIDATE_DIR` 下用 NumPy 打开 `stock.npz`、`compact.npz` 为 `a`、`b`，另验 `np.array_equal(a["y_scale"].view(np.uint32), b["y_scale"].view(np.uint32))`，再核对解量化结果。这里比较的是脚本转成 FP32 后的数组。
+- 每个条件分别执行 `A8W4_VALIDATE_T=24 A8W4_VALIDATE_ACTIVE=8 python probe_kernel.py --device "$DEV" --tag "stock8-${RUN_ID:?}" --iters 20`，用 `VLLM_ASCEND_A8W4_COMPACT=1` 和 `compact8-` 前缀重复，避免复用 `/tmp/a8w4_kprof_<tag>`，固定 E=256、K=2048、N=1024、type 1。再只改活跃专家数为 24，另取两个新 tag。[计数按整除构造](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/probe_kernel.py#L14-L32)，若取 10，实际只分出 20 行。[10 次预热后采样](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/validation/probe_kernel.py#L44-L64)的匹配只查 `GroupedMatmul` 子串，需回到 trace 按 device 类别和迭代过滤。先对比 µs/核，再看真实路由下每步 MoE 与 TPOT。核对[历史 TP2 报告](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/reports/qwen35-w4a8-gdnw8a8-tp2-20261030/README.md#L32-L36)的开关，这一轮 Compact 未开启，不能拿曲线替代对照。
 - 追[描述符生成](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/kernel/op_kernel/grouped_matmul_swiglu_quant_v2_a8w4_msd_pipeline.h#L145-L211)时，检查单个 AIV 核把分组表搬到 UB，跳过空专家，写出活跃 ID 和累计行数。E=256 时需 `(2E+2)×4=2056 B`。[后处理二分查找](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/kernel/op_kernel/grouped_matmul_swiglu_quant_v2_a8w4_msd_post.h#L261-L305)要求只切一次工作区、描述符放得下，且分组总行数 M [不超过 1,024](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/src/vllm_ascend_a8w4_compact/bundles/assets/kernel/op_kernel/grouped_matmul_swiglu_quant_v2_utils.h#L64-L66)。固定 8 个活跃专家，在有效形状内把 `A8W4_VALIDATE_T` 从 1,024 改为 1,032，观察后处理是否回到原扫描。用同一 M 下 stock/compact 的差值判断，不能直接相减两个 M 的耗时。不要使用[不支持 TP2 的早期补丁](https://github.com/vLLM-HUST/vllm-ascend-quant-hust/blob/3f1eb6aa4cae9251e337c87b908dcdc6fc9b0c8d/a8w4_compact/README.md#L83-L91)。
 
 </details>
@@ -438,18 +445,25 @@ for arm in ("w4a8", "w8a8"):
 
 [vLLM-HUST Profiling](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/README.md) 适合把排队、框架与模型执行分开。它依赖 msServiceProfiler，和上文 torch profiler 分轮做。先在兼容容器取源码并按仓库配置路径，显式导出 `DEVICE`、`PORT`、全新的 `ROOT_DIR` 和 `VLLM_ROOT`、`VLLM_ASCEND_ROOT` 两个源码目录。[预检查](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/check_environment.sh#L22-L43)还会检查 14B/7B、两种数据集、`ms_service_profiler` 与 `msguard`，默认只记当前 HEAD。另查[脚本加载的 CANN 与符号表](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_msserviceprofiler.sh#L69-L101)。若存在旧 9.0.0 环境，脚本可能再次加载它，须排除版本混用并指定匹配的 `PROFILING_SYMBOLS_PATH`。下面是单臂诊断模板。
 
+在 Profiling 仓库的独立副本中，先按[组织实验的观测条件](../benchmarking-analysis/platform.md#组织实验的观测条件)下「打通服务采集与调度身份」保存 `read_random.py`，在 `scripts/run_msserviceprofiler.sh` 的 `BENCH_ARGS` 中给 `--save-result` 同行加 `--save-detailed` 并记录差异。在采集终端重新设置本臂的 `CKPT`，前面服务脚本中的变量不会自动传过来。空值会让[路径脚本](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/config/paths.env#L32-L37)另找默认 14B 模型。核实 `DEVICE` 与两个可见卡环境变量映射到同一张获分配的卡，确认以下绑核设置受支持。
+
 ```bash
 export VLLM_COMMIT=5df63a7203cdb9328d824a27b682e77c7b9928be
 export VLLM_ASCEND_COMMIT=24487f4f48ee99cf45d86d1c504e645549b8c1ef
-export HOST=127.0.0.1 MODEL_14B="$CKPT"
-bash scripts/check_environment.sh &&
+: "${ROOT_DIR:?请指定全新采集目录}" "${DEVICE:?请指定分配的卡}" "${PORT:?请指定空闲端口}"
+export ROOT_DIR DEVICE PORT
+export VLLM_USE_RUST_BENCH=0 PYTHONHASHSEED=0
+export HOST=127.0.0.1 MODEL_14B="${CKPT:?请在此终端指定本臂模型目录}"
+export ADDITIONAL_CONFIG='{"enable_cpu_binding":false}'
+test -d "$MODEL_14B" && test ! -e "$ROOT_DIR" &&
+  bash scripts/check_environment.sh &&
   SCENARIO_FILTER=random-online MODE_FILTER=true RANDOM_PROMPTS=32 RANDOM_REQUEST_RATE=1 \
     bash scripts/run_profiling.sh &&
-  python scripts/analyze_top10.py --data-root "$ROOT_DIR"
+  python3 read_random.py true
 ```
 
-- [场景脚本](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_profiling.sh#L58-L88)会跳过已有结果，TP1、eager、1 req/s、随机 1,024 入 / 256 出、最长 4,096、最多 8 条序列。[服务命令](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_msserviceprofiler.sh#L177-L196)未加 `--quantization ascend`，[客户端](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_msserviceprofiler.sh#L232-L249)使用制品自身 tokenizer。先用可自动识别且 tokenizer 相同的制品，核实实际输出长度。跑 ModelSlim 或需要锁定 KV 预算时，按前面模板对齐参数并记录脚本差异。宿主符号变更导致采集不到事件时，以缺测处理。
-- 在[解析结果](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L179-L209)对齐 `queue_p95_ms`、`decode_model_exec_p95_ms` 和 `model_exec_max_ms`。[原数据](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L130-L165)来自请求、批次 CSV 与 profiler.db。若只有排队增大，先看准入和有效批量。若 decode 执行变慢，再对齐实际活跃行数与 NPU 时间线，定位量化、搬运或乘法。`eager-ab-comparison` 按[同场景不同 eager](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L227-L243)配对，两种权重应另从各自 `metrics-all-runs.json` 取相同模式比较。
+- [场景脚本](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_profiling.sh#L58-L88)会跳过已有结果，TP1、eager、1 req/s、随机 1,024 入 / 256 出、最长 4,096、最多 8 条序列。[服务命令](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_msserviceprofiler.sh#L177-L196)未加 `--quantization ascend`，[客户端](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_msserviceprofiler.sh#L232-L249)使用制品自身 tokenizer，默认没指定 `--temperature 0`。先用可自动识别且 tokenizer 相同的制品，核实实际输出长度。跑 ModelSlim 或需要锁定 KV 预算时，按前面模板对齐参数并记录脚本差异。宿主符号变更导致采集不到事件时，以缺测处理。
+- 在[解析结果](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L179-L209)对齐 `queue_p95_ms`、`decode_model_exec_p95_ms` 和 `model_exec_max_ms`。[原数据](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L130-L165)来自请求、批次 CSV 与 profiler.db。若只有排队增大，先看准入和有效批量。若 decode 执行变慢，再对齐实际活跃行数与 NPU 时间线，定位量化、搬运或乘法。`eager-ab-comparison` 按[同场景不同 eager](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L227-L243)配对，此处单臂 `pairs` 为空。分别保存两种权重的标准输出，比较 `rows` 中相同模式的记录。只有全场景流程才在此基础上另写 `metrics-all-runs.json` 等报表。
 - **CPU 复核统计口径。** 在该仓库根运行下面的合成例子。[组内脚本](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L58-L62)的 CSV 和 slice 分位数取排序后 `floor(p×(n−1))` 的样本，[固定版 vllm bench serve](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L753-L777)用 NumPy 插值。相同的三项输入给出 2 与约 98.04。脚本从 benchmark JSON 直接读入的 p99 不重算。比较时对齐数据源、样本集合与算法。
 
 ```python
@@ -535,33 +549,59 @@ for arm in ("w8a8", "w8a8nr"):
 <details>
 <summary>用公开客户端测新制品 · 一份冻结计划，冒烟与全量各用独立目录</summary>
 
-新实验可用[hust-eval-mmlu-pro](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/README.md#L68-L103)依次 `prepare` 固化计划、`receipt` 记录服务、`run --limit 20` 冒烟、换独立输出目录跑完整计划，再 `summary`。检查[实传并发和偏离项](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/run.py#L80-L117)。`materialize --sample 200` 是另一个吞吐子集，不能替换全量计分。即使固定 seed 也应做[重复运行](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/README.md#L147-L156)。
+新实验可用[hust-eval-mmlu-pro](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/README.md#L68-L103)依次 `prepare` 固化计划、`receipt` 记录冒烟服务、`run --limit 20` 冒烟，重启后换独立目录重做 `receipt`，跑完整计划，再 `summary`。检查[实传并发和偏离项](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/run.py#L80-L117)。`materialize --sample 200` 是另一个吞吐子集，不能替换全量计分。即使固定 seed 也应做[重复运行](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/README.md#L147-L156)。
 
 使用[客户端参数](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/cli.py#L143-L179)和[汇总入口](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/cli.py#L206-L212)。安装该提交的客户端及数据依赖，`ASSETS` 指向校验过的两个 parquet，`REF` 指向固定版 MMLU-Pro 仓库，`BASE` 给出相同 tokenizer 与对话模板。历史轮要求 32K 上下文、最大输出 2,048、并发 16，关闭 APC 与 MTP。先按所测模型配置独立服务，勿沿用前面的 4,096 长度和 4 序列上限。
+
+**按服务进程留证。** 每臂设置 `SMOKE`、`RUN` 为两个不同的新目录，在各目录留本次启动日志 `server.log` 和实际启动参数 `argv.json`（JSON 字符串数组，勿含凭据）。`PROFILE` 指向目录外按本臂填写的期望配置，参照[示例 profile 与参数](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/README.md#L71-L88)。[同目录不能重复采集](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/receipt.py#L44-L79)，若不传 `--profile`，只记录服务信息，不生成 `receipt/effective.json`。每次检查该文件的差异和未验证项，尤其是模型、量化、缓存、并发和上下文。用[核对函数](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/config_check.py#L179-L235)测 `max_num_seqs=16`，没有日志和参数时得到 `ok=true` 且该项在 `unverified` 内。仅传值 16 的启动参数，变为 `argv_only`。参数改为 8 则 `ok=false`。另核服务实际生效值，核对通过后再发请求。
 
 ```bash
 # 只在第一轮制备一次，PLAN 指向尚不存在的目录
 hust-eval-mmlu-pro mmlu-pro prepare --assets "$ASSETS" --model-path "$BASE" \
   --reference "$REF" --output "$PLAN"
 
-# 各臂独立 RUN，服务就绪后运行
+# 冒烟服务就绪后，在同一 Bash 终端分步执行
 URL=http://127.0.0.1:8000
-hust-eval-mmlu-pro receipt --run-dir "$RUN" --base-url "$URL" --startup-log "$RUN/server.log"
 args=(--plan "$PLAN" --base-url "$URL" --served-model qtest --concurrency 16 --expected-concurrency 16)
-hust-eval-mmlu-pro mmlu-pro run "${args[@]}" --output "$RUN/smoke" --limit 20
-# 冒烟通过后另起干净的一轮，保存对应的服务记录
+capture() {
+  hust-eval-mmlu-pro receipt --run-dir "${1:?}" --base-url "$URL" \
+    --profile "${PROFILE:?}" --startup-log "$1/server.log" --server-argv "$1/argv.json"
+}
+capture "$SMOKE"
+```
+
+检查冒烟回执，确认服务名 `qtest` 和各项参数与本臂配置一致后运行。
+
+```bash
+hust-eval-mmlu-pro mmlu-pro run "${args[@]}" --output "$SMOKE/smoke" --limit 20
+```
+
+冒烟通过后，在服务端停止本次进程，按相同配置冷启动，重新保存日志和参数到 `RUN`。等服务就绪，在刚才的客户端终端继续。
+
+```bash
+test "${SMOKE:?}" != "${RUN:?}" && capture "$RUN"
+```
+
+检查全量回执，并与冒烟轮对照。旧目录、错误服务或回执不完整都先停下排查。
+
+```bash
 hust-eval-mmlu-pro mmlu-pro run "${args[@]}" --output "$RUN/all"
+```
+
+核对退出状态和下方的全量清单，再汇总。
+
+```bash
 hust-eval-mmlu-pro mmlu-pro summary --plan "$PLAN" --accuracy-dir "$RUN/all"
 ```
 
-先对照 `cases.json` 和 `contract.json`。[计划冻结 token ID](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/plan.py#L78-L104)，[运行前校验计分器、摘要和题号](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/plan.py#L214-L226)。用 `case_id`、`prompt_sha256` 连接各臂 `results.json`，再对照传输状态、停止原因、原答和判分。若有失败，保留在清单并分列其对分数的影响。先定可接受的质量降幅，再结合区间判断。
+先对照 `cases.json` 和 `contract.json`。[计划冻结 token ID](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/plan.py#L78-L104)，[运行前校验计分器、摘要和题号](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/plan.py#L214-L226)。用 `case_id`、`prompt_sha256` 连接各臂 `results.json`，再对照传输状态、停止原因、原答和判分。有传输失败时，客户端可[先写出完整结果](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/run.py#L153-L168)，再[以非零状态退出](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/cli.py#L66-L72)。核齐所有计划题号，保留失败及其对分数的影响。缺结果的中断轮不能当作全量。先定可接受的质量降幅，再结合区间判断。
 
 </details>
 
 <details>
 <summary>判分客户端的成功条件 · 缺少流结束标记时重放三条合成响应</summary>
 
-这版[公开客户端](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/run.py#L32-L77)把首段非空文本时间记作 TTFT，与前面 vLLM bench 的首个非空 choices 定义不同。正常结束读取时，它用 `finish_reason` 判成功。若需审计流是否完整，要额外保存原始事件，核对 `[DONE]` 与最终 usage。
+这版[公开客户端](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/run.py#L32-L77)把首段非空文本时间记作 TTFT，与前面 vLLM bench 的首个非空 choices 定义不同。正常结束读取时，它用 `finish_reason` 判成功。例如[读取循环](https://github.com/vLLM-HUST/hust-eval-client-mmlu-pro/blob/29b244894d9529012032e8510e38b6ea87dc6151/src/hust_eval_mmlu_pro/mmlu_pro/run.py#L48-L70)收到 stop 后再收到仅含 `error` 的 JSON，仍可能返回成功。每次尝试另存原始流，核对同一非空响应 ID、无错误帧、唯一合法结束原因、最后一包 usage 与输入输出计数、末尾恰一条 `[DONE]`。缺失、重复或矛盾均单列，失败留在原计划分母。
 
 在客户端源码根执行以下 CPU 测试。只替换 HTTP 响应，未调用模型或服务。
 
