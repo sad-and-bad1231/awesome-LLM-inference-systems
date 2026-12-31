@@ -89,6 +89,8 @@ VLLM_USE_V2_MODEL_RUNNER=1 vllm serve "$MODEL" --served-model-name decode-check 
 
 客户端先检查单请求。保留返回的 ID、停止原因和用量。投机组送一条 prompt、`n=1` 才能归属[逐请求字段](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L581-L636)。`detailed` [要求已启用投机](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/config/vllm.py#L1659-L1666)，流式模式还要[显式索取 usage](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/docs/features/speculative_decoding/acceptance_metrics.md#L70-L86)。
 
+下列检查适用于 `PROBE=1`。客户端的 `ARM` 必须与当次服务一致。投机报告缺字段时保留响应并以非零状态结束，零步单列为未触发。
+
 ```bash
 base=http://127.0.0.1:18032
 set -eu
@@ -98,9 +100,13 @@ for n in 1 2; do
     -d '{"model":"decode-check","prompt":"1, 2, 3, 1, 2, 3, 1, 2,","temperature":0,"max_tokens":32,"n":1,"return_token_ids":true}' \
     -o "$OUT/one-$n.json"
 done
-python3 - "$OUT" <<'PY'
+python3 - "$OUT" "${ARM:?}" <<'PY'
 import sys, json
 from pathlib import Path
+arm = sys.argv[2]
+if arm not in {"ar", "dspark", "adaptive", "dflash"}:
+    raise SystemExit("unknown ARM")
+missing = False
 ids, requests = [], set()
 for n in (1, 2):
     x = json.loads((Path(sys.argv[1])/f"one-{n}.json").read_text())
@@ -111,24 +117,36 @@ for n in (1, 2):
     ids.append(seq)
     spec = (x.get("metrics") or {}).get("speculative_decoding")
     print(n, x["choices"][0]["finish_reason"], len(seq), spec)
-    if spec is None or "num_spec_steps" not in spec:
-        print("逐步报告缺失，纯目标组不适用")
-    elif spec["num_spec_steps"] == 0:
-        assert spec.get("num_draft_tokens", 0) == spec.get("num_accepted_draft_tokens", 0) == 0
-        assert not spec.get("per_step_accepted") and not spec.get("per_step_drafted")
-        print("有零步记录，未触发")
-    elif not spec.get("per_step_accepted") or not spec.get("per_step_drafted"):
-        print("逐步数组缺失或为空，无法验收")
+    if arm == "ar":
+        assert spec is None, "纯目标组意外返回投机报告"
+        print("纯目标组，逐步报告不适用")
+        continue
+    required = ("num_spec_steps", "num_draft_tokens", "num_accepted_draft_tokens")
+    if not isinstance(spec, dict) or any(spec.get(k) is None for k in required):
+        print(arm, "投机报告缺失或缺少计数字段，无法验收")
+        missing = True
+        continue
+    assert all(type(spec[k]) is int and spec[k] >= 0 for k in required)
+    a, d = spec.get("per_step_accepted"), spec.get("per_step_drafted")
+    if spec["num_spec_steps"] == 0:
+        assert spec["num_draft_tokens"] == spec["num_accepted_draft_tokens"] == 0
+        assert a in (None, []) and d in (None, [])
+        print(arm, "有零步记录，未触发")
+    elif not a or not d:
+        print(arm, "逐步数组缺失或为空，无法验收")
+        missing = True
     else:
-        a, d = spec["per_step_accepted"], spec["per_step_drafted"]
-        assert all(0 <= x <= y for x, y in zip(a, d, strict=True))
         assert len(a) == len(d) == spec["num_spec_steps"]
+        assert all(type(x) is int and type(y) is int and 0 <= x <= y
+                   for x, y in zip(a, d, strict=True))
         assert sum(a) == spec["num_accepted_draft_tokens"]
         assert sum(d) == spec["num_draft_tokens"]
-        print("逐步报告有效")
+        print(arm, "逐步报告有效")
 from itertools import zip_longest
 print("首处分叉（从 0 计）", next((i for i, (x, y) in
       enumerate(zip_longest(*ids)) if x != y), None))
+if missing:
+    raise SystemExit("投机报告不完整，请核对 ARM、PROBE 和服务端启动参数")
 PY
 ```
 
@@ -167,7 +185,9 @@ python3 scripts/check_stream.py capture plan.jsonl 128 18032 decode-check > cand
 python3 scripts/check_stream.py compare plan.jsonl 128 ar.jsonl candidate.jsonl
 ```
 
-按 case 配对，排除重复请求、缺帧、非定长结束和计数异常后，定位每条首个不同的输出位置。重复 token 合法。串行合成校验与随机并发压测使用不同输入，不能据此前推压测逐条正确。要核验特定并发，另在同一发送端冻结实际题单、顺序与时钟并记录每条原始流。
+这里只核对固定版直连服务。每条非错误事件的 [响应 ID](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L135-L145) 都应为 `cmpl-{request_id}`。长度结束后只收[一条空 choices 的 usage](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L480-L503)，再收 `[DONE]`。查看每行的 `response_id`、`prompt_echo` 和 `error`。输入回显缺失（`missing`）时无法核验，回显不符（`mismatch`）时输入有差异，两者都不能通过。旧采集文件缺这些证据时重新采集。
+
+按 case 配对，排除组内或跨组重复的请求号、缺帧、非定长结束和计数异常后，定位每条首个不同的输出位置。重复 token 合法。串行合成校验与随机并发压测使用不同输入，不能据此前推压测逐条正确。要核验特定并发，另在同一发送端冻结实际题单、顺序与时钟并记录每条原始流。
 
 1. **核对负载。** [随机长度参数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/datasets/datasets.py#L1887-L1907)固定时，32 条各 128 个输出应合计 4,096。失败、提前结束和非预期重分词要逐条查。客户端[优先取 usage，缺失时可能重分词](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L605-L624)。保留原始计数和墙钟。详细结果可能含响应内容，只在本地保管。
 2. **核对分母。** [压测前后取差](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1092-L1132)，读结果 JSON 的 [`spec_decode_num_drafts`、`spec_decode_draft_tokens`、`spec_decode_accepted_tokens`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1335-L1345)，分别记为 R、D、A。总接受率为 `A/D`，JSON 中报百分数，平均接受长度为 `1+A/R`。分母为零时标为不可用，纯目标本来就没有这组字段。`/metrics` 的 [`vllm:spec_decode_num_*_total`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L180-L195) 必须同模型、同进程、按 engine 区分，排除重启与其他流量。[Ascend 工具](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/tools/spec_decode_metrics.py#L31-L66)可在预热后抓基线，`position="0"` 是[首位](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L249-L263)。

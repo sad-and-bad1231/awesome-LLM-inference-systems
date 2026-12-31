@@ -27,51 +27,91 @@ def read_rows(path):
     return rows
 
 
+def valid_ids(values):
+    return isinstance(values, list) and all(type(t) is int and t >= 0 for t in values)
+
+
 def consume(lines, row):
+    """固定版直连、单路、仅末次 usage。逐行处理，保留失败前的证据。"""
+    expected = "cmpl-" + row["request_id"]
     for raw in lines:
-        if not raw.startswith(b"data:"):
+        if not raw.strip() or raw.startswith(b":"):
             continue
-        data = raw[5:].strip()
+        if not raw.startswith(b"data:"):
+            raise ValueError("非单行 data 事件")
         if row["done"]:
             raise ValueError("DONE 后仍有数据")
+        data = raw[5:].strip()
         if data == b"[DONE]":
             row["done"] = True
             continue
+
         event = json.loads(data)
-        if event.get("error"):
+        if not isinstance(event, dict):
+            raise ValueError("SSE 事件须为对象")
+        if "error" in event:
             raise ValueError("SSE error")
-        if event.get("usage") is not None:
-            row["usage"] = event["usage"]
-        for choice in event.get("choices", []):
-            if choice["index"] != 0 or row["finish"] is not None:
-                raise ValueError("非单路或结束后仍有增量")
-            if choice.get("prompt_token_ids") is not None and choice["prompt_token_ids"] != row["prompt"]:
+        row["response_id"] = event.get("id")
+        if row["response_id"] != expected:
+            raise ValueError("响应 ID 缺失或不符")
+        if row["usage"] is not None:
+            raise ValueError("末次 usage 后只允许 DONE")
+
+        choices = event.get("choices")
+        usage = event.get("usage")
+        if usage is not None:
+            if not isinstance(usage, dict) or choices != [] or row["finish"] is None:
+                raise ValueError("usage 须在结束帧后单独返回")
+            row["usage"] = usage
+            continue
+
+        if not isinstance(choices, list) or len(choices) != 1 or row["finish"] is not None:
+            raise ValueError("非单路或结束后仍有增量")
+        choice = choices[0]
+        if not isinstance(choice, dict) or type(choice.get("index")) is not int or choice["index"] != 0:
+            raise ValueError("无效 choice 或序号")
+        prompt = choice.get("prompt_token_ids")
+        if prompt is not None:
+            if not valid_ids(prompt) or prompt != row["prompt"]:
+                row["prompt_echo"] = "mismatch"
                 raise ValueError("输入 ID 不符")
-            row["chunks"].append(choice.get("token_ids") or [])
-            row["finish"] = choice.get("finish_reason")
+            row["prompt_echo"] = "matched"
+        chunk = choice.get("token_ids")
+        if not valid_ids(chunk):
+            raise ValueError("无效输出 ID 增量")
+        row["chunks"].append(chunk)
+        row["finish"] = choice.get("finish_reason")
 
 
 def token_ids(row):
     if row.get("error"):
         raise ValueError(row["error"])
+    if row.get("response_id") != "cmpl-" + row["request_id"]:
+        raise ValueError("响应 ID 缺失或不符")
+    if row["done"] is not True or row["finish"] != "length":
+        raise ValueError("缺 DONE 或非定长结束")
+    if not all(valid_ids(chunk) for chunk in row["chunks"]):
+        raise ValueError("无效输出 ID")
     ids = [t for chunk in row["chunks"] for t in chunk]
     usage = row["usage"]
+    if not isinstance(usage, dict):
+        raise ValueError("缺少有效末次 usage")
     n, m = len(row["prompt"]), row["out"]
-    if not row["done"] or row["finish"] != "length":
-        raise ValueError("缺 DONE 或非定长结束")
-    if not ids or any(type(t) is not int or t < 0 for t in ids):
-        raise ValueError("无有效输出 ID")
-    if (usage.get("prompt_tokens"), usage.get("completion_tokens"),
-            usage.get("total_tokens"), len(ids)) != (n, m, n + m, m):
+    counts = tuple(usage.get(k) for k in ("prompt_tokens", "completion_tokens", "total_tokens"))
+    if (not ids or any(type(c) is not int for c in counts)
+            or counts != (n, m, n + m) or len(ids) != m):
         raise ValueError("输入、输出、总量或 ID 长度不符")
+    if row.get("prompt_echo") != "matched":
+        raise ValueError("缺少输入回显，无法核验")
     return ids
 
 
 def capture(case, port, model, out):
     row = dict(case, out=out, request_id=uuid4().hex, chunks=[], done=False,
-               finish=None, usage={}, error=None)
+               finish=None, usage=None, response_id=None, prompt_echo="missing", error=None)
     body = dict(model=model, prompt=row["prompt"], request_id=row["request_id"],
-                max_tokens=out, n=1, ignore_eos=True, temperature=0, repetition_penalty=1.0,
+                max_tokens=out, n=1, ignore_eos=True, add_special_tokens=False,
+                temperature=0, repetition_penalty=1.0,
                 stream=True, return_token_ids=True, stream_options={"include_usage": True})
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=120)
     try:
@@ -92,9 +132,15 @@ def capture(case, port, model, out):
 def compare(plan, a, b, out):
     if plan.keys() != a.keys() or a.keys() != b.keys():
         raise ValueError("清单与两组 case 集合不一致")
+    seen = set()
     for rows in (a, b):
-        if len({r["request_id"] for r in rows.values()}) != len(rows):
-            raise ValueError("重复请求 ID")
+        for row in rows.values():
+            request_id = row.get("request_id")
+            if not isinstance(request_id, str) or not request_id:
+                raise ValueError("请求 ID 缺失")
+            if request_id in seen:
+                raise ValueError("组内或两组之间重复请求 ID")
+            seen.add(request_id)
     for k in plan:
         try:
             if any((r["prompt"], r["out"]) != (plan[k]["prompt"], out) for r in (a[k], b[k])):
