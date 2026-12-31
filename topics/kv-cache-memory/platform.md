@@ -757,6 +757,8 @@ PYTHONPATH=src python3 -B -m pytest -q -rs -p no:cacheprovider tests -m 'not hos
 <details>
 <summary>按成本和正确性选对照 · SuperLoad、BidKV、PegaFlow 与 KV Controller</summary>
 
+[BidKV 的 Ascend 适配仓库](https://github.com/vLLM-HUST/vllm-ascend-hust-bidkv)已于 2026-07-24 归档。下文的 `5ee8025` 是历史快照。核对[上游抢占策略](../../communities/research-labs.md#排队与显存)时，请分开记录上游版本和适配版本。
+
 | 状态决策 | 公开项目 | 对照重点 |
 | --- | --- | --- |
 | 哪些冷块值得写 | [KV Tiering](https://github.com/vLLM-HUST/vllm-hust-kv-tiering/blob/78b73679bc80a942737724354b51bffc28843255/src/vllm_hust_kv_tiering/policy.py#L187-L233) · [Mapped KV Offload](https://vllm-hust.sage.org.ai/plugins.html#ascend-mapped-kv-offload) | KV Tiering 用高低水位控制卸载。启用成本估计时，若 `复用概率 × (重算耗时 − 恢复耗时) ≤ 安全系数 × 写入耗时`，则拒绝写入。[混合模型依赖指定宿主补丁](https://github.com/vLLM-HUST/vllm-hust-kv-tiering/blob/78b73679bc80a942737724354b51bffc28843255/README.md#L56-L65)，需验证 attention 与 GDN 整组回读。映射主存包仅可发现和检查。 |

@@ -168,7 +168,7 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 
 [已合入的 #70205](https://github.com/vllm-project/vllm/pull/70205) 报告 B300 上该模型 512 入/512 出、两个 GPU 放置方案共八轮，TP1 相对主线的 TPOT 中位数在 C2 降 8.5%，C8 仅降 0.2%，A/A 波动约 ±0.8%。服务测量早于最后一次删除 TP2 某个 `M=16` 计划的提交，该点未重测。比较正确性也要区分容差和逐位一致。
 
-**少一排 CTA，什么时候才少一波？** [SGLang #61747](https://github.com/sgl-project/sglang/pull/61747) 于北京时间 2027-01-01 04:04 合入。SM103 的 NVFP4 GEMM、SwiGLU 和再量化融合核在 [K、N 落入指定范围且网格能少一波时](https://github.com/sgl-project/sglang/blob/2405045ad70e69e1eec292ba8635d35e2a484ff8/python/sglang/kernels/ops/gemm/nvfp4_gemm_swiglu_nvfp4_quant.py#L2838-L2882)才切形状。GB300 有 152 个 SM，M=384、交错 FC1 的 N=6,144。原 256×128 双 CTA 方案含填充，发出 192 个 CTA。改 128×128 后 `3 × 48 = 144`，一波可排下。作者在 K=4,096、PDL 开启的 CUDA Graph 回放中测得 9.38 → 7.10 μs，M=64 却为 7.08 → 7.09 μs。98 组回放的打包输出和重排后 scale 逐字节相同。这里测的是单核，服务收益还取决于实际形状分布。
+**少一排 CTA，什么时候才少一波？** [SGLang #61747](https://github.com/sgl-project/sglang/pull/61747) 于北京时间 2027-01-01 04:04 合入。SM103 的 NVFP4 GEMM、SwiGLU 和再量化融合核按[矩阵形状和网格波数选核](https://github.com/sgl-project/sglang/blob/2405045ad70e69e1eec292ba8635d35e2a484ff8/python/sglang/kernels/ops/gemm/nvfp4_gemm_swiglu_nvfp4_quant.py#L2838-L2882)。调优范围为 `2048 ≤ K ≤ 8192`，N 取 1,536、3,072、6,144 或 12,288。M > 128 默认用双 CTA。只有在调优范围内、`0 < M % 256 ≤ 128`、切换后波数减少且新网格至多两波时，才改用单 CTA。M ≤ 128 时另选 cluster，调优范围内且 N ≤ 3,072 用 `1×1`，其余用 `1×2`。GB300 有 152 个 SM，M=384、交错 FC1 的 N=6,144。原 256×128 双 CTA 方案含填充，发出 192 个 CTA。改 128×128 后 `3 × 48 = 144`，一波可排下。作者在 K=4,096、PDL 开启的 CUDA Graph 回放中测得 9.38 → 7.10 μs，M=64 却为 7.08 → 7.09 μs。98 组回放的打包输出和重排后 scale 逐字节相同。这里测的是单核，服务收益还取决于实际形状分布。
 
 </details>
 
