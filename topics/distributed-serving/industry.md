@@ -382,10 +382,10 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 
 ### 故障后谁还能继续出字
 
-先分清三种失败。单次加载失败查 `kv_load_failure_policy`。进程组故障查主线 `request_failure_policy` 和通信组恢复。计划缩容先封住新派单、排空或迁移旧流。把最后已交付 token、故障轮次、状态切换、通信组重建、首次正确应答、恢复到原有 goodput 的时间分列。若旧请求已经 abort，热备能迅速接新请求也不能算原请求恢复。
+单次加载失败查 `kv_load_failure_policy`。进程组故障查主线 `request_failure_policy` 和通信组恢复。计划缩容先停止派单，再排空或迁移旧流。分列最后已交付 token、故障轮次、状态切换、通信组重建、首次正确应答和恢复原有 goodput 的时间。热备接单不等于旧流恢复。[已出字，换实例怎样续推？](#华为-mindie-motor-怎样续推已出字的请求)
 
 <details>
-<summary>Ascend 主线如何重试与缩容，SGLang 为什么仍要暂停</summary>
+<summary>Ascend 重试与缩容、SGLang 暂停和 MindIE Motor 续推</summary>
 
 一次加载失败、进程组故障和有计划缩容需要不同证据。以下按 Ascend `51133d99` 与其 CI 指定的 Core `49130c54` 阅读。固定版 NPU 的 [`_NpuAll2AllManager`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/device_communicators/npu_communicator.py#L23-L39) 仅提供占位检查，不能把下面的恢复流程当成固定版已有能力。
 
@@ -394,6 +394,10 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 3. **移除 rank 要重新安置专家。** Core [核对失效 DP 集合](https://github.com/vllm-project/vllm/blob/49130c548905a096cc70e91a16de356e1ac4b834/vllm/v1/fault_tolerance/engine_core_sentinel.py#L372-L423)，若移走原 store 主节点还需新地址和端口。[worker](https://github.com/vllm-project/vllm/blob/49130c548905a096cc70e91a16de356e1ac4b834/vllm/v1/worker/sentinel/gpu_worker_sentinel.py#L206-L266) 根据 TP/PCP 推导失效 EP rank，重分配专家并退役旧通信器。Ascend [`scale_down`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/worker/sentinel/npu_worker_sentinel.py#L338-L398) 要求 EPLB 与冗余专家，拒绝 950。普通 MC2 还要求关闭融合 MC2、不用 hierarchy 且具备 V2 dispatch 接口。最后需通过 dummy batch。[四卡测试设计](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/tests/e2e/pull_request/four_card/fault_tolerance/test_fault_tolerance_e2e.py#L525-L553) 移走 DP rank 1，让 2、3 重映射为 1、2，并在幸存者上验证新请求。它不验证旧流逐 token 连续交付。
 
 **扩 EP 时，旧流必须停多久？** [SGLang #45560](https://github.com/sgl-project/sglang/pull/45560) 已合入主线。[默认同步扩容](https://github.com/sgl-project/sglang/blob/9d91aa7eeddbaabf8d451179347ca1a3b90368cd/docs/docs/advanced_features/expert_parallelism.mdx#L263-L286)，开启 `--elastic-ep-live-scale` 才能让旧 rank 在新成员建连时继续服务。需 Mooncake PG、支持 live connect 的 NIXL EP CUDA wheel（≥1.5.0），并将 `--max-ep-size` 设得比起始 EP 大。attention TP/CP、DCP、PP 均为 1，不支持投机解码。复用图还需 dense TP1、DP LM head 和非 LP 分发算法。开启 `--elastic-ep-reuse-cuda-graph` 后，仅新 rank 捕获图，旧 rank [检查图与缓冲地址](https://github.com/sgl-project/sglang/blob/9d91aa7eeddbaabf8d451179347ca1a3b90368cd/python/sglang/srt/elastic_ep/live_scale.py#L217-L242)，最终[排空重叠结果并接纳新成员](https://github.com/sgl-project/sglang/blob/9d91aa7eeddbaabf8d451179347ca1a3b90368cd/python/sglang/srt/managers/scheduler.py#L2655-L2661)仍会暂停。PR 作者在五个 H100 80GB 节点上跑 DeepSeek-V3 FP8，EP32→40，128 条长流固定在原 rank，另加 8 条短请求/秒。与同步扩容相比，在线准备加图复用把提交到 ready 从 51.08 缩到 24.37 秒，窗口内最长输出空档从 36.21 缩到 1.37 秒。故障补员仍走同步路径。
+
+#### 华为 MindIE Motor 怎样续推已出字的请求？
+
+按[部署条件](https://github.com/Ascend/MindIE-Motor/blob/0c3b64871da8d589627ed5e728072c7642db1ae5/docs/zh/user_guide/features/fault_tolerance/request_rescheduler.md#L27-L50)开启默认关闭的 `reschedule_config.enable`。vLLM 的 `n=1` 文本流尚未结束，遇到可重试故障先查[续推资格](https://github.com/Ascend/MindIE-Motor/blob/0c3b64871da8d589627ed5e728072c7642db1ae5/motor/coordinator/router/rescheduler/rescheduler.py#L139-L158)。要有健康实例，输入和已输出的 token ID 都须完整。[拼接 ID](https://github.com/Ascend/MindIE-Motor/blob/0c3b64871da8d589627ed5e728072c7642db1ae5/motor/coordinator/router/rescheduler/rescheduler.py#L224-L252) 后，可转换的 Chat 改走 Completions。[单测](https://github.com/Ascend/MindIE-Motor/blob/0c3b64871da8d589627ed5e728072c7642db1ae5/tests/coordinator/router/test_rescheduler.py#L353-L425)中输入 `[1,2]`，已出 `[10]`，P、D 都收到 `[1,2,10]`。`max_tokens` 在 P 端保持 1，D 端[从 8 减到 7](https://github.com/Ascend/MindIE-Motor/blob/0c3b64871da8d589627ed5e728072c7642db1ae5/motor/coordinator/router/rescheduler/rescheduler.py#L266-L293)。再让下一段可见文本缺少 ID，或给 Chat 加 `tools`，均应拒绝续推。
 
 </details>
 
