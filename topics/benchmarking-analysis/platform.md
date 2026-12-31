@@ -53,7 +53,7 @@ for cap in (1, 4):
 <details>
 <summary>910B2 上机第一步，启动服务并留一条原始流</summary>
 
-以下用单张 910B2（A2）、本地完整 Qwen3-0.6B、FP16、TP1、无投机和外部 KV 连接器，关闭前缀缓存，先隔离客户端并发。使用[固定版兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)的 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7，按需核对 Triton Ascend 3.6.0.post2 与 Mooncake 0.3.14.rc1。记录驱动、镜像摘要、实际安装路径、两仓提交与本地补丁、模型和 tokenizer 修订。安装版本相同的两个环境仍可能加载不同的代码。
+以下用单张 910B2（A2）、本地完整 Qwen3-0.6B、FP16、TP1、无投机和外部 KV 连接器，关闭前缀缓存，先隔离客户端并发。结合[Core 的 Python 要求](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/pyproject.toml#L23-L35)和[固定版兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)，设备环境选 Python 3.11 或 3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7，按需核对 Triton Ascend 3.6.0.post2 与 Mooncake 0.3.14.rc1。记录驱动、镜像摘要、实际安装路径、两仓提交与本地补丁、模型和 tokenizer 修订。安装版本相同的两个环境仍可能加载不同的代码。
 
 在独占的测试环境中把两端 `MODEL` 设成同一个本地目录。一个终端启动服务，另一个终端运行客户端，把文件写到新的实验目录。
 
@@ -87,29 +87,41 @@ curl -fsSN http://127.0.0.1:8000/v1/completions \
 <details>
 <summary>核对首包、输入输出 ID、结束原因与 usage 末包</summary>
 
-**先查响应。** 下面检查只适合当前 [completions 单行 data 格式](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L404-L425)与[结束顺序](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L480-L504)。在客户端结果目录执行，失败时先停在该项。将输出 ID 与独立的贪心参考对齐时，使用原始 ID 序列，不能只比较长度或排除特殊 token 后的文本。若缺提示 ID，先查服务是否回传、是否[跳过空 prefill 片](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L365-L380)或被代理裁剪。缺少计时字段时单列无法归因，不按 0 补。
+**先查响应。** 下面检查只适合当前 [completions 单行 data 格式](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L404-L425)与[结束顺序](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L480-L504)。在客户端结果目录用普通模式 Python 执行，保留断言。只按换行符拆行，避免把 JSON 文本中的 U+2028 当作换行。当前请求没开持续统计，故非末包有 usage 也要拒绝。将输出 ID 与独立的贪心参考对齐时，使用原始 ID 序列，不能只比较长度或排除特殊 token 后的文本。若缺提示 ID，先查服务是否回传、是否[跳过空 prefill 片](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L365-L380)或被代理裁剪。缺少计时字段时单列无法归因，不按 0 补。
 
 ```python
 from pathlib import Path
-import json
+import json, math
 
-data = [s[5:].strip() for s in Path("preflight.sse").read_text().splitlines()
-        if s.startswith("data:")]
-assert data[-1] == "[DONE]" and data.count("[DONE]") == 1
+raw = Path("preflight.sse").read_text(encoding="utf-8")
+assert raw.endswith("\n\n")
+lines = raw[:-1].split("\n")
+assert len(lines) % 2 == 0 and all(not s for s in lines[1::2])
+assert all(s.startswith("data:") for s in lines[::2])
+data = [s[5:].strip(" \t") for s in lines[::2]]
+assert data and data[-1] == "[DONE]" and data.count("[DONE]") == 1
 events = [json.loads(s) for s in data[:-1]]
-assert all("error" not in e for e in events)
+assert len(events) >= 2 and all("error" not in e for e in events)
+assert all(isinstance(e["id"], str) and e["id"].strip() for e in events)
 assert len({e["id"] for e in events}) == 1
 tail = events[-1]
-assert tail["choices"] == [] and tail["usage"]["completion_tokens"] == 8
-choices = [c for e in events for c in e["choices"]]
+assert tail["choices"] == []
+assert all(e.get("usage") is None and len(e["choices"]) == 1 for e in events[:-1])
+choices = [e["choices"][0] for e in events[:-1]]
 assert all(c["index"] == 0 for c in choices)
+assert choices[-1]["finish_reason"] == "length"
+assert all(c.get("finish_reason") is None for c in choices[:-1])
 ids = [i for c in choices for i in (c.get("token_ids") or [])]
-assert len(ids) == 8 and choices[-1]["finish_reason"] == "length"
-assert not any(c.get("finish_reason") for c in choices[:-1])
 prompts = [c["prompt_token_ids"] for c in choices if c.get("prompt_token_ids")]
-assert len(prompts) == 1 and len(prompts[0]) == tail["usage"]["prompt_tokens"]
+u = tail["usage"]
+assert all(type(u[k]) is int for k in ("prompt_tokens", "completion_tokens", "total_tokens"))
+assert len(ids) == u["completion_tokens"] == 8
+assert len(prompts) == 1 and len(prompts[0]) == u["prompt_tokens"]
+assert all(type(i) is int and i >= 0 for i in ids + prompts[0])
+assert u["total_tokens"] == u["prompt_tokens"] + u["completion_tokens"]
 for key in ("time_to_first_token_ms", "queue_time_ms"):
-    assert tail["metrics"].get(key) is not None
+    x = tail["metrics"][key]
+    assert type(x) in (int, float) and math.isfinite(x) and x >= 0, key
 print(tail["id"], len(ids), tail["metrics"])
 ```
 
@@ -185,11 +197,13 @@ import json, math
 with open("A1.json") as f:
     d = json.load(f)
 n = d["completed"]
-assert n == 128 and d["failed"] == 0 and d["duration"] > 0
+assert n == d["num_prompts"] == 128 and d["failed"] == 0
+assert d["total_output_tokens"] == n * 64 and 0 < d["duration"] < math.inf
 cols = [d[k] for k in ("output_lens", "ttfts", "latencies", "queue_times", "errors")]
 assert all(len(col) == n for col in cols)
 good = with_queue = 0
 for length, first, last, wait, err in zip(*cols):
+    assert all(math.isfinite(x) for x in (first, last, wait))
     assert not err and length == 64 and 0 <= first <= last and wait >= 0
     tpot_ok = (last - first) / (length - 1) <= 0.050
     good += tpot_ok and first <= 0.500 and last <= 4
@@ -737,9 +751,68 @@ CPU 从 [Qwen 22 点](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d941
 [TraceLoom 接入条件](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/traceloom.html#L206-L258)区分 `TracingAsyncScheduler` 与 `LinkedTracingAsyncScheduler`。前者只留调度上下文。要关联设备，需要匹配的独立源码副本、已审核的 `transport-worker.patch`、正常 profiler 及全部相关 producer 的 JSONL。缺任一项就把结论停在已覆盖的层。
 
 - **先检查负载计划。** [SAGE 负载工作台](https://workbench.sage.org.ai/#/workloads/library)已有导出的公开材料计划时，按 [`studio_plan`](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/7aa7cdd3afe0d99fcd6c206986ef0b71aae2e278/src/vllm_hust_benchmark/studio_plan.py#L525-L583)执行 `python3 -m vllm_hust_benchmark.studio_plan "$STUDIO_DIR/plan" --receipt "$STUDIO_DIR/receipt.json" --profile`。核对分来源长度、频数、滑窗峰值、相对时序与配额。`runtime=not_executed` 表示只做构造核验。用计划中的同一批 ID 分层观察短长上下文、冷暖前缀和工具阻塞。[SAGE 推理优化定位](https://workbench.sage.org.ai/#/topics/inference-diagnosis)帮助区分工作量变化、偶发慢步和持续回归。
-- **同一对照不要暗改绑核。** 按[组内 Profiling 环境说明](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/README.md#L65-L92)准备实际模型、设备和新的 `ROOT_DIR`，先 `bash scripts/check_environment.sh`，再 `SCENARIO_FILTER=random-online MODE_FILTER=both RANDOM_PROMPTS=32 bash scripts/run_profiling.sh`。检查[启动脚本](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_profiling.sh#L46-L73)，`false` 臂未给 `ADDITIONAL_CONFIG` 时会额外关闭 CPU 绑定。两臂应显式用同一受支持的设置并核实最终亲和性。例如确认后统一导出 `ADDITIONAL_CONFIG='{"enable_cpu_binding":false}'`。记录 `COMMON_MODEL_14B` 对应的真实版本，`RANDOM_REQUEST_RATE=1` 时核对[参数](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_profiling.sh#L65-L87)为 TP1、输入 1,024、输出 256、上下文 4,096、最大并发序列 8、每步预算 4,096。已有 benchmark 和解析 trace 时可能跳过。核对 `versions.txt`、`benchmark/random-online.json`、`parsed/chrome_tracing.json` 后再看 `python3 scripts/analyze_top10.py --data-root "$ROOT_DIR"`，按 step 和 rank 检查最长项是否在关键路径。
-- **同一页两个 P99 可能用不同算法。** [分析器](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L125-L165)从 `parsed/request.csv` 和 `batch.csv` 读毫秒，另将 [`profiler.db` 的 `slice.duration`](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L88-L105) 除以一百万。`queue_p99_ms` 等取[排序后下标](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L58-L63) `int(0.99×(n−1))`，[`p99_ttft_ms` 直接抄 benchmark](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L179-L192)，固定版 [vLLM 用 NumPy 插值](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L756-L760)。本页 CPU 用 31 个 1 ms 和一个 100 ms 对照，得到 1 ms 和 69.31 ms。先统一样本与分位数算法，再判断尾部变化。`analysis/metrics-all-runs.csv` 保留全部轮次，[主表同场景同模式优先选 `-32` 后缀](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L213-L221)，不能据文件名推断独立重复数。
+- **同一对照不要暗改绑核。** 按[组内 Profiling 环境说明](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/README.md#L65-L92)准备实际模型、设备和新的 `ROOT_DIR`，按下方单场景步骤采集。检查[启动脚本](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_profiling.sh#L46-L73)，`false` 臂未给 `ADDITIONAL_CONFIG` 时会额外关闭 CPU 绑定。两臂应显式用同一受支持的设置并核实最终亲和性。例如确认后统一导出 `ADDITIONAL_CONFIG='{"enable_cpu_binding":false}'`。记录 `COMMON_MODEL_14B` 对应的真实版本，`RANDOM_REQUEST_RATE=1` 时核对[参数](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_profiling.sh#L65-L87)为 TP1、输入 1,024、输出 256、上下文 4,096、最大并发序列 8、每步预算 4,096。已有 benchmark 和解析 trace 时可能跳过。核对 `versions.txt`、`benchmark/random-online.json`、`parsed/chrome_tracing.json` 后，按 step 和 rank 检查最长项是否在关键路径。
+- **同一页两个 P99 可能用不同算法。** [分析器](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L125-L165)从 `parsed/request.csv` 和 `batch.csv` 读毫秒，另将 [`profiler.db` 的 `slice.duration`](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L88-L105) 除以一百万。`queue_p99_ms` 等取[排序后下标](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L58-L63) `int(0.99×(n−1))`，[`p99_ttft_ms` 直接抄 benchmark](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L179-L192)，固定版 [vLLM 用 NumPy 插值](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L756-L760)。本页 CPU 用 31 个 1 ms 和一个 100 ms 对照，得到 1 ms 和 69.31 ms。先统一样本与分位数算法，再判断尾部变化。全场景流程的 `analysis/metrics-all-runs.csv` 保留全部轮次，[主表同场景同模式优先选 `-32` 后缀](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L213-L221)，不能据文件名推断独立重复数。
 - **只看到事件时，先验证覆盖。** [TraceLoom 公开页](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/traceloom.html#L92-L98)的 Qwen3-0.6B Ascend TP1 独立示例有 30 次回放、10,170 个关联成员。[观察条件](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/traceloom.html#L145-L154)要求显式身份传递。核对未匹配和重复的 step、缺 rank、回放成员总数及时间重叠，不把相近的 launch 强行归属。对[请求生命周期卡片](https://github.com/intellistream/auto-research-report-website/blob/58de2ae96d0d06a575b3351e14285074622ec903/data/group-research/research-atlas.v1.json#L1615-L1621)保留原故障对照和预设门槛。对[恢复观测卡片](https://github.com/intellistream/auto-research-report-website/blob/58de2ae96d0d06a575b3351e14285074622ec903/data/group-research/research-atlas.v1.json#L1380-L1386)要求同一次恢复的唯一身份和完整回执，缺失、重复均记为不可验证。对 [CLM](https://github.com/intellistream/auto-research-report-website/blob/58de2ae96d0d06a575b3351e14285074622ec903/data/group-research/research-atlas.v1.json#L1733-L1739)分别记录回收意图、实际释放与控制器收件。卡片未给出可独立复跑的实现时，止于这些验收条件。
+
+**只跑 random-online，怎样读结果？** [全场景绘图](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L349-L359)要查六个场景的两种模式，只跑一项时可能在[写出部分报表之后](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L383-L395)抛异常。在上述 Profiling 仓库的独立副本中，把以下代码保存为根目录的 `read_random.py`，用普通模式 Python 调用[单轮读取](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L125-L210)和[场景配对](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L213-L257)。这里只读本轮默认目录，`-32` 历史目录不参与。
+
+```python
+import json, math, os, sys
+from pathlib import Path
+from scripts.analyze_top10 import one_run, primary_rows, ab_rows
+
+if len(sys.argv) != 2 or sys.argv[1] not in ("true", "false", "both"):
+    raise SystemExit("python3 read_random.py true|false|both")
+modes = ("true", "false") if sys.argv[1] == "both" else (sys.argv[1],)
+assert os.environ["ROOT_DIR"].strip(), "ROOT_DIR"
+root = Path(os.environ["ROOT_DIR"])
+rows = []
+for mode in modes:
+    path = root / f"random-online-eager-{mode}"
+    raw = json.loads((path / "benchmark/random-online.json").read_text())
+    for key, value in dict(num_prompts=32, completed=32, failed=0,
+                           total_output_tokens=32*256).items():
+        assert raw[key] == value, (mode, key, raw[key])
+    assert len(raw["input_lens"]) == 32 and all(n > 0 for n in raw["input_lens"])
+    assert sum(raw["input_lens"]) == raw["total_input_tokens"]
+    assert raw["output_lens"] == [256]*32, (mode, "output_lens")
+    assert isinstance(raw["errors"], list) and len(raw["errors"]) == 32, (mode, "errors")
+    for i, error in enumerate(raw["errors"]):
+        assert error in ("", None), (mode, i, error)
+    r = one_run(path)
+    assert r and r["scenario"] == "random-online" and r["mode"] == mode
+    for k in ("trace_present", "request_csv_present", "batch_csv_present"):
+        assert r[k], (mode, k)
+    assert (path / "parsed/chrome_tracing.json").stat().st_size > 0
+    for k in ("duration_s", "output_throughput", "mean_tpot_ms", "p99_ttft_ms",
+              "queue_p95_ms", "decode_model_exec_p95_ms", "model_exec_max_ms"):
+        assert r[k] is not None and math.isfinite(r[k]) and r[k] >= 0, (mode, k)
+    assert r["duration_s"] > 0 and r["output_throughput"] > 0
+    rows.append(r)
+pairs = ab_rows(primary_rows(rows))
+assert len(pairs) == len(modes) - 1
+print(json.dumps(dict(rows=rows, pairs=pairs), allow_nan=False))
+```
+
+**采集前准备。** 用[ Python 版 `vllm bench`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/cli/benchmark/main.py#L23-L35)。在同一副本的 `scripts/run_msserviceprofiler.sh` 中，给 [`BENCH_ARGS` 的 `--save-result`](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_msserviceprofiler.sh#L232-L249) 同行追加 `--save-detailed`，保存差异。原脚本[不保留 `output_lens` 与 `errors`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2380-L2395)，缺列时停下补采。固定版 [random + openai 会忽略 EOS](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2133-L2139)。核对实际输入长度与模板，逐条保存完整流以独立判断终态。指定绝对路径 `CKPT`、已分配设备号 `DEVICE`、空闲端口 `PORT`（[资源检查](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/check_runtime_resources.sh#L10-L22)要求 `npu-smi` 能直接查询该设备）、全新的绝对路径 `ROOT_DIR`，导出两个源码根 `VLLM_ROOT` 和 `VLLM_ASCEND_ROOT`。核实[可见卡、CANN 和符号表](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/run_msserviceprofiler.sh#L61-L90)以及[7B、两个数据集和采集依赖](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/check_environment.sh#L22-L43)。预检通过也要核对工作进程加载的版本。
+
+```bash
+export VLLM_COMMIT=5df63a7203cdb9328d824a27b682e77c7b9928be
+export VLLM_ASCEND_COMMIT=24487f4f48ee99cf45d86d1c504e645549b8c1ef
+: "${ROOT_DIR:?请指定全新采集目录}" "${DEVICE:?请指定分配的卡}" "${PORT:?请指定空闲端口}"
+export ROOT_DIR DEVICE PORT
+export VLLM_USE_RUST_BENCH=0 PYTHONHASHSEED=0
+export HOST=127.0.0.1 MODEL_14B="${CKPT:?请在此终端指定本臂模型目录}"
+export ADDITIONAL_CONFIG='{"enable_cpu_binding":false}'
+test -d "$MODEL_14B" && test ! -e "$ROOT_DIR" &&
+  bash scripts/check_environment.sh &&
+  SCENARIO_FILTER=random-online MODE_FILTER=both RANDOM_PROMPTS=32 RANDOM_REQUEST_RATE=1 \
+    bash scripts/run_profiling.sh &&
+  python3 read_random.py both
+```
+
+**判读。** 只采 eager 时两处 `both` 都改为 `true`。CPU 用合成 benchmark、CSV 与 SQLite 复跑，单臂 `rows` 含一条记录、`pairs` 为空，双臂两条记录、一对。在 false 臂的索引 30 注入超时错误，`both` 中止且不输出配对，单读 `true` 仍通过。缺列、短输出或关键指标缺失也会中止。`trace_present` 只查文件，`mode_evidence` 只查[日志关键字](https://github.com/vLLM-HUST/vllm-hust-profiling/blob/4a0dfbfd33779b03db6998350825ad7ff889789e/scripts/analyze_top10.py#L116-L122)。再检查版本、实际绑核、图回放、trace 可读性和事件覆盖。逐一用请求 ID 和时间窗排除探活、预热及额外请求，CSV 行数和这 32 条没有天然的一一对应关系。任一臂缺数据都不能宣称加速。
 
 </details>
 

@@ -78,7 +78,7 @@ python3 reports/offline-inference-controller-20261225/verify.py
 <details>
 <summary>启动命令与版本核对 · 两臂单独预热，主实验关闭前缀缓存</summary>
 
-按 [A2 镜像示例](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/getting_started/quick_start/ascend_image/atlas-a2.inc.md#L7-L49)准备本地权重与 tokenizer。镜像标签 `quay.io/ascend/vllm-ascend:v0.32.0rc1`，另记镜像摘要、驱动、固件及权重 revision。[配套矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)是 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2，使用 Mooncake 时对应 0.3.14.rc1。先在容器内确认实际导入路径，源码安装另核 `git rev-parse HEAD` 和工作区改动。下例是原生调度验证，历史 MOD 的宿主与图档位另见[组织实验](#分块与捕图的实证)。
+按 [A2 镜像示例](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/getting_started/quick_start/ascend_image/atlas-a2.inc.md#L7-L49)准备本地权重与 tokenizer。镜像标签 `quay.io/ascend/vllm-ascend:v0.32.0rc1`，另记镜像摘要、驱动、固件及权重 revision。[配套矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)与[Core 的 Python 要求](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/pyproject.toml#L23-L35)的交集为 Python 3.11 或 3.12。配套 CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2，使用 Mooncake 时对应 0.3.14.rc1。先在容器内确认实际导入路径，源码安装另核 `git rev-parse HEAD` 和工作区改动。下例是原生调度验证，历史 MOD 的宿主与图档位另见[组织实验](#分块与捕图的实证)。
 
 ```bash
 npu-smi info

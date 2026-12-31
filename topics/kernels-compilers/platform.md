@@ -33,7 +33,7 @@
 
 [固定实验平台](../README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
 
-**先核对环境。** 在 910B2 上核对 [vLLM `5df63a7`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be)、[Ascend `24487f4`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef) 与[配套表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)。Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7，Triton Ascend 3.6.0.post2，使用 Mooncake 时另核对 0.3.14.rc1。
+**先核对环境。** 在 910B2 上核对 [vLLM `5df63a7`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be)、[Ascend `24487f4`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef) 与[配套表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)。结合[Core 的 Python 要求](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/pyproject.toml#L23-L35)，固定服务选 Python 3.11 或 3.12。配套 CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7，Triton Ascend 3.6.0.post2，使用 Mooncake 时另核对 0.3.14.rc1。
 
 服务端和客户端分别留存 `vllm --version`、`python -m pip freeze`，核实可编辑安装指向哪个 checkout，另记镜像摘要、驱动、固件、CANN 算子包、模型与分词器 revision、启动参数和每个 rank 的设备映射。版本字符串无法排除本地补丁。
 

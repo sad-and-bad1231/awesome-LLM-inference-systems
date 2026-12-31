@@ -41,7 +41,7 @@
 <details>
 <summary>环境、权重与服务启动 · ar、dspark、adaptive、dflash 每次只选一个</summary>
 
-按[配套矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)准备 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7，涉及 Triton 时核对 triton-ascend 3.6.0.post2。先记 `npu-smi info`、两仓 SHA、镜像摘要、`python -m pip show vllm vllm-ascend torch torch-npu`、worker 实际导入位置、模型与 tokenizer 修订。用分配给本次试验的空闲卡，固定同一张卡、同一份目标权重。公开示例给出配置，具体卡型、内存和图捕获仍须现场验证。
+按[配套矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)和[Core 的 Python 要求](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/pyproject.toml#L23-L35)取交集，固定服务选 Python 3.11 或 3.12。配套 CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7，涉及 Triton 时核对 triton-ascend 3.6.0.post2。先记 `npu-smi info`、两仓 SHA、镜像摘要、`python -m pip show vllm vllm-ascend torch torch-npu`、worker 实际导入位置、模型与 tokenizer 修订。用分配给本次试验的空闲卡，固定同一张卡、同一份目标权重。公开示例给出配置，具体卡型、内存和图捕获仍须现场验证。
 
 用 Bash 在服务端和客户端两个终端设相同的 `MODEL`（本地 Qwen3-8B 路径）、`ARM`（先 `ar`，随后 `dspark`、`adaptive`，最后可单测 `dflash`）和 `OUT`（每次启动独立的新目录）。`DRAFT` 指向与目标配套的本地 [DSpark block7](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/speculative_decoding.md#L433-L467) 或 [DFlash b16](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/speculative_decoding.md#L262-L272) 目录。下例把 DFlash 的并发上限也收至 8，便于对齐。先用 `PROBE=1` 诊断，计时另起进程并在各组都设 `PROBE=0`。服务终端每次只启动一组。
 

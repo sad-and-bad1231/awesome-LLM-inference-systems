@@ -86,7 +86,7 @@ PY
 
 [固定实验平台](../README.md#固定实验平台) · vLLM `v0.32.0` + vLLM-Ascend `v0.32.0rc1`
 
-以 [Core `5df63a7`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) 和 [Ascend `24487f4`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef) 为准。插件是候选版。[匹配环境](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)为 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2，对应的 Mooncake 版本为 0.3.14.rc1。先记录实际镜像、驱动、包版本和路径、两仓补丁、卡型、可见卡与拓扑、权重与 tokenizer 修订。下面的服务示例假定环境已就绪，模型已准备好，独占一张 A2，使用 Bash。每次重启先停上一组，保留原始日志，端口按需替换。
+以 [Core `5df63a7`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) 和 [Ascend `24487f4`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef) 为准。插件是候选版。[匹配环境](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)与[Core 的 Python 要求](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/pyproject.toml#L23-L35)的交集为 Python 3.11 或 3.12。配套 CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2，对应的 Mooncake 版本为 0.3.14.rc1。先记录实际镜像、驱动、包版本和路径、两仓补丁、卡型、可见卡与拓扑、权重与 tokenizer 修订。下面的服务示例假定环境已就绪，模型已准备好，独占一张 A2，使用 Bash。每次重启先停上一组，保留原始日志，端口按需替换。
 
 **先跑最小对照。** 以下固定实验用 Qwen3-0.6B、TP1、BF16、eager。先只开 APC，再仅加本机 CPU 卸载。两组都串行、无抢占、冷暖分开。从[四次请求](#从请求到物理槽)开始，再查[复制完成到重新上批的等待](#定位主机和设备等待)。
 
