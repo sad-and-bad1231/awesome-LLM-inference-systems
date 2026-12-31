@@ -1,24 +1,36 @@
 # 研究前沿 · 工业实现
 
-[← 前沿入口](README.md) · [组织与固定平台](platform.md) · [研究问题与论文](papers/README.md)
+[← 前沿入口](README.md) · [组织与固定平台](platform.md) · [研究问题与论文](papers/README.md) · [固定实验平台](../topics/README.md#固定实验平台) · [专题与论文](../topics/README.md)
 
-[固定实验平台](../topics/README.md#固定实验平台) · [专题与论文](../topics/README.md)
+**一次请求结束后，哪些状态还有效？** 选一个问题追到源码，再做一个 CPU 实验。
 
-**执行单位、状态寿命或反馈时限变了，原有的服务指标还能解释用户体验吗？**
+- [Agent 会话](#agent-会话能回到哪个副本)能回原副本吗？ [查续轮准入](platform.md#续轮准入和分叉位置)
+- [引擎演化与 RSI](#引擎演化的上线条件)选中的算子生效了吗？ [验算命中组](platform.md#验收一个候选算子)
+- [扩散推理](#扩散模型的提议与提交)在哪一步出字？ [跑采样函数](platform.md#逐步检查发出的-id)
+- [共享文档](#共享文档中的独立判定)换序后读几次？ [重排四个问题](platform.md#换序会改变几次读取)
+- [实时交互](#实时交互的取消和交付)还能接收回调吗？ [测提交截止点](platform.md#回调恰好赶上截止点)
 
-[Agent 会话能回到哪个副本](#agent-会话能回到哪个副本) · [引擎演化的上线条件](#引擎演化的上线条件) · [扩散模型的提议与提交](#扩散模型的提议与提交) · [共享文档中的独立判定](#共享文档中的独立判定) · [实时交互的取消和交付](#实时交互的取消和交付)
+固定环境为 910B2 上的 vLLM `v0.32.0` 与 vLLM-Ascend `v0.32.0rc1`。下文另标已发布版本、候选版和主线。CPU 只复核控制流与归档。
 
-从一次工具调用追到用户听到回答。工具返回时会话可能已被驱逐，等待期间模型可能换过权重，服务端提交的内容也可能还在播放器里排队。每节都沿着同一条线索读源码，找出谁持有状态、哪一步允许提交、什么事件才能停表。
+<details>
+<summary>版本依据 · Core、Ascend、Omni、SGLang 的提交与兼容矩阵</summary>
 
 **版本边界**　固定版为 vLLM `v0.32.0` 与 vLLM-Ascend `v0.32.0rc1`，以 910B2 为参照。[Core 0.36.0](https://github.com/vllm-project/vllm/releases/tag/v0.36.0) 和 [Omni 0.36.0](https://github.com/vllm-project/vllm-omni/releases/tag/v0.36.0) 各有发布标签。[Ascend 0.35.0rc2](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc2) 的[兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc2/docs/source/community/versioning_policy.md#L20-L29)对应 Core 0.35.0、CANN `9.3.0_20261222201300`。下文主线取 2027-01-01（北京时间）的 [Core](https://github.com/vllm-project/vllm/tree/051b29b9ed79ed25ddad64805c4afecc90df9502)、[Ascend](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/.github/vllm-release-tag.commit#L1)、[Omni](https://github.com/vllm-project/vllm-omni/tree/369b2784b3e421c7b80cc353d418709aa7ad1637) 和 [SGLang](https://github.com/sgl-project/sglang/tree/59d352c8f45f7dbe1ce26663219679e6038f7486) 独立快照。Ascend 的 CI 标签指向 Core 0.36.0，本文未将这些主线提交联合装机。设备性能数字来自各链接所列环境，本地只用 CPU 检查控制流和复算指标。下方各节展开后可查原始版本、对照条件和负结果。
+
+</details>
 
 ## Agent 会话能回到哪个副本
 
 [实验 · 重放工具返回与前缀恢复](platform.md#agent-回放与前缀恢复) · [研究 · 分支恢复与程序调度](papers/agent.md)
 
-**先把一次任务中的各级 ID 连起来。** 一次任务可以有多个并行分支，一个分支可能经过多轮模型请求，一次生成又能发起多个工具调用。把任务、分支、轮次、`tool_call_id` 和每次引擎请求 ID 关联起来。在分叉处记录父子关系，在汇合处等待必需的结果。任务耗时沿关键路径计算，消耗的 token、传输和失败重试按所有分支累加。
+**从任务到请求。** 按 `任务 → 父子分支 → 轮次 → 尝试` 关联引擎请求和 `tool_call_id`。两条必需分支同时开始，分别在 4 秒和 7 秒交齐结果，父任务再用 1 秒收尾，任务完成时间（JCT）是 8 秒。把每条分支的 token、传输和重试成本相加，失败不重置时钟。另记后台子树排空与最后一个缓存引用释放。可用[28 道真实工具任务](platform.md#逐题复算程序耗时)比较程序耗时和答题结果。
 
 ### 谁在等待工具返回
+
+Chat 自定义函数由应用拼齐参数、执行工具并带结果重发。固定版 `/v1/responses` 的内置工具由服务循环再次调用 `engine_client.generate`。两种路径都要分别记录生成工具参数、工具完成和下一轮放行。固定版会回显 `max_tool_calls`，但没把它传到内置循环。Core 0.36.0 已在执行工具前检查限额。
+
+<details>
+<summary>工具执行 · Chat 与 Responses 的预算、三版 CPU 对照、SDK 串并行和调用配对</summary>
 
 | 从哪条入口读 | 下一轮怎样产生 | 哪个计数容易读错 |
 |---|---|---|
@@ -31,22 +43,53 @@
 **同一轮返回两个调用时，等待方式由谁决定？**
 
 - [火山方舟 Arkitect](https://github.com/volcengine/ai-app-lab/blob/047ea9a8a0ae7244974436a11971ede2db0890ec/README.md#L3-L13) 的流式 [`_AsyncCompletions`](https://github.com/volcengine/ai-app-lab/blob/047ea9a8a0ae7244974436a11971ede2db0890ec/arkitect/core/component/context/context.py#L244-L275) 在模型输出后进入 [`create_tool_call_stream`](https://github.com/volcengine/ai-app-lab/blob/047ea9a8a0ae7244974436a11971ede2db0890ec/arkitect/core/component/context/context.py#L302-L348)。它按调用顺序执行，先发 `ToolChunk`，等待 [ToolPool 本地函数或 MCP 客户端](https://github.com/volcengine/ai-app-lab/blob/047ea9a8a0ae7244974436a11971ede2db0890ec/arkitect/core/component/tool/tool_pool.py#L85-L100)，再发带结果或异常的事件并按 ID 写回消息。区分首个工具事件和最后一个结果。这里能观察到的是 SDK 编排，方舟服务内部的排队和 KV 策略仍不可见。
-- [字节 Seed 发起、社区维护的 verl](https://github.com/verl-project/verl/blob/5444681aca8382dab4839aa9dfced1d44dcd6893/README.md#L13) 在 [`ToolAgentLoop`](https://github.com/verl-project/verl/blob/5444681aca8382dab4839aa9dfced1d44dcd6893/verl/experimental/agent_loop/tool_agent_loop.py#L306-L343) 截取前 `max_parallel_calls` 项后用 `asyncio.gather` 等待，保留返回项与[调用 ID 的对应关系](https://github.com/verl-project/verl/blob/5444681aca8382dab4839aa9dfced1d44dcd6893/verl/experimental/agent_loop/tool_agent_loop.py#L364-L370)。[合并上下文](https://github.com/verl-project/verl/blob/5444681aca8382dab4839aa9dfced1d44dcd6893/verl/experimental/agent_loop/tool_agent_loop.py#L395-L433)若移除末尾边界 token，要同步裁掉相应的专家路由记录。比较时先核对实际发出和收齐的调用集合，再看串行等待与并发等待的差异。
-- [DeepSeek 的协议转换库](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/README.zh.md#L9-L16)给出了回放失败的例子。[Chat 请求](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/deepseek-recipe/src/protocol/openai/chat_completion/request/convert.rs#L481-L519)检查assistant 消息后的连续工具消息是否与各调用一一配对。思考模式下，[生成的调用 ID](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/deepseek-recipe/src/protocol/openai/chat_completion/response/chunk_generator.rs#L161-L171)可携带空思考标记。[`Reject` 策略](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/deepseek-recipe/src/protocol/reasoning_content.rs#L60-L79)下，最后一条用户消息之后涉及工具的 assistant 消息若缺失 `reasoning_content`，且没有这个标记，就会被拒绝。脱敏替换 ID 后即使配对仍正确，也可能改变请求的可接受性。使用合成对话测试空思考、遗漏结果和重复 ID，避免记录真实工具内容。
+- [字节 Seed 发起、社区维护的 verl](https://github.com/verl-project/verl/blob/5444681aca8382dab4839aa9dfced1d44dcd6893/README.md#L13) 的训练采样代码在 [`ToolAgentLoop`](https://github.com/verl-project/verl/blob/5444681aca8382dab4839aa9dfced1d44dcd6893/verl/experimental/agent_loop/tool_agent_loop.py#L306-L343) 截取前 `max_parallel_calls` 项后用 `asyncio.gather` 等待，保留返回项与[调用 ID 的对应关系](https://github.com/verl-project/verl/blob/5444681aca8382dab4839aa9dfced1d44dcd6893/verl/experimental/agent_loop/tool_agent_loop.py#L364-L370)。[合并上下文](https://github.com/verl-project/verl/blob/5444681aca8382dab4839aa9dfced1d44dcd6893/verl/experimental/agent_loop/tool_agent_loop.py#L395-L433)若移除末尾边界 token，要同步裁掉相应的专家路由记录。比较时先核对实际发出和收齐的调用集合，再看串行等待与并发等待的差异。
+- [DeepSeek 的协议转换库](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/README.zh.md#L9-L16)给出了回放失败的例子。[Chat 请求](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/deepseek-recipe/src/protocol/openai/chat_completion/request/convert.rs#L481-L519)检查 assistant 消息后的连续工具消息是否与各调用一一配对。思考模式下，[生成的调用 ID](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/deepseek-recipe/src/protocol/openai/chat_completion/response/chunk_generator.rs#L161-L171)可携带空思考标记。[`Reject` 策略](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/deepseek-recipe/src/protocol/reasoning_content.rs#L60-L79)下，最后一条用户消息之后涉及工具的 assistant 消息若缺失 `reasoning_content`，且没有这个标记，就会被拒绝。脱敏替换 ID 后即使配对仍正确，也可能改变请求的可接受性。使用合成对话测试空思考、遗漏结果和重复 ID，避免记录真实工具内容。
+
+</details>
+
+**工具暂停期间，Router 保留什么？** vLLM-Router [v0.2.0](https://github.com/vllm-project/router/releases/tag/v0.2.0) 混部开启 `--enable-program-scheduling` 后，给每条独立分支传 [`vllm_xargs.agentic_context`](https://github.com/vllm-project/router/blob/0cc6a5f6ae0f6f787a87cc97cc4f23e1b7be3fa8/docs/program_scheduling/program-scheduling.md#L161-L197)。用 `program_id` 标识分支，用 `parent_program_id` 和 `root_program_id` 还原树。重试沿用 `step_id`，只有确定是最后一轮才声明 [`expected_resume=false`](https://github.com/vllm-project/router/blob/0cc6a5f6ae0f6f787a87cc97cc4f23e1b7be3fa8/docs/program_scheduling/agent-integration.md#L17-L37)。父子关系本身不提高优先级，应用仍要决定等哪些结果。
+
+让 A 等工具，B 争最后一个名额。A 结束生成后进入 Acting（等待外部动作），[TTL 到期检查](https://github.com/vllm-project/router/blob/0cc6a5f6ae0f6f787a87cc97cc4f23e1b7be3fa8/src/admission/scheduler_lifecycle.rs#L649-L682)只暂停这个状态下没有在途请求的活跃程序。B 能否进来要看可用容量。A 回来再查引擎命中，[网关让出的只是逻辑席位](https://github.com/vllm-project/router/blob/0cc6a5f6ae0f6f787a87cc97cc4f23e1b7be3fa8/docs/program_scheduling/program-scheduling.md#L394-L420)。
+
+<details>
+<summary>乱序完成 · 让两轮请求反过来结束，查 TTL 归属与终止样本</summary>
+
+先对照 [Router 回归用例](https://github.com/vllm-project/router/blob/0cc6a5f6ae0f6f787a87cc97cc4f23e1b7be3fa8/src/admission/scheduler_lifecycle.rs#L1687-L1784)。同一 Program 有两轮在途，给第 0、1 轮的返回预测分别喂 1 秒和 5 秒。先完成第 1 轮，再完成非终止的第 0 轮。最后等待的是第 0 轮的返回，Active 模式用 1 秒，Shadow 保留本例基线 0 秒。每次记录派发时的键，事后按最新一轮覆盖会把训练样本记错。这里的预测只服务网关。
+
+终止时沿 [`observe_no_return`](https://github.com/vllm-project/router/blob/0cc6a5f6ae0f6f787a87cc97cc4f23e1b7be3fa8/src/admission/scheduler_lifecycle.rs#L555-L559)看最后一次派发。明确结束才是不会再来的样本，TTL 过期只能说明观察中断。对比 `program_admit`、`program_pause` 和 [缓存不连续事件](https://github.com/vllm-project/router/blob/0cc6a5f6ae0f6f787a87cc97cc4f23e1b7be3fa8/docs/program_scheduling/program-scheduling.md#L109-L113)，按同一分支查重排前后的实际命中与 JCT。gRPC 路径下这组元数据由 Router 消费，不能假定它会自动出现在 EngineCore。
+
+[上游 AgentX 回放](https://vllm.ai/blog/2026-12-28-vllm-router-agent-aware-scheduling)在 16 张 H20-3e、并发 128 会话、混部下比较 Router 0.1.15 和实验构建。平均首字由 21.23 降至 15.65 秒，平均端到端由 70.68 降至 69.47 秒。这里量的是请求。整棵树还需在客户端记录工具等待、汇合、正确答案和截止时刻。配置、卡数和负载见[调度专题](../topics/runtime-scheduling/industry.md#vllm-router-的-program-准入与续轮)。
+
+</details>
 
 ### 回调后的预填充由 P 做还是 D 做
 
 以下对照面向外部编排的 `/v1/chat/completions` 和 `/v1/completions`。Responses 的内置子请求在服务内部生成，不能直接套用这层 HTTP 代理。
 
+**在 Ascend 上跟踪一次回调。** 固定版示例的 `--enable-prefill-affinity` 影响预填充端 P。主线追加预填充代理可按会话尝试原解码端 D。打开 `--enable-decoder-append-prefill` 后，继续查 [本地准入](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/core/decoder_append_prefill_scheduler.py#L61-L85)。若命中 16 个 token 却需重放 16 个，D 拒绝。[零输出的 −1 可退回 P/D，出字后丢 KV 的 −2 必须报错](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/examples/disaggregated_prefill_v1/decoder_append_prefill_proxy_server.py#L1896-L1941)。把初选和最终路由都记下。
+
+<details>
+<summary>Ascend 示例代理 · 两端开关、会话并发、缓存拒绝与 #19884 的 TTFT 和 TPOT 反向变化</summary>
+
 1. **定位。** 固定版 Ascend 示例的 [`X-Session-Id`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L1079-L1086) 只在 `--enable-prefill-affinity` 开启时参与[预填充端 P 的选择](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L991-L998)，[解码端 D 另选](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L1020-L1025)。主线另有 [Decoder Append-Prefill](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/user_guide/feature_guide/decoder_append_prefill.md#L24-L32)。D 需设 `kv_role="kv_consumer"`、`--enable-prefix-caching` 和 [`scheduler_config.decoder_append_prefill_enable=true`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/user_guide/feature_guide/decoder_append_prefill.md#L84-L102)，[专用代理](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/user_guide/feature_guide/decoder_append_prefill.md#L125-L132)加 `--enable-decoder-append-prefill`。客户端每轮发送完整历史和稳定的 `X-Session-ID`。首轮解码流打开时[绑定 D 实例及 DP rank](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/examples/disaggregated_prefill_v1/decoder_append_prefill_proxy_server.py#L1767-L1772)，在 `--session-affinity-ttl` 内优先尝试原 D。绑定不预留 KV。[续轮选路](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/examples/disaggregated_prefill_v1/decoder_append_prefill_proxy_server.py#L1297-L1353)排除无会话、多提示和多输出请求，同一会话并发会收到 [409](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/user_guide/feature_guide/decoder_append_prefill.md#L44-L49)。分叉时区分不同会话，另测新分支失去亲和的代价。
 2. **准入。** 代理给本地尝试[加上 `require_decoder_cache_hit=1`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/examples/disaggregated_prefill_v1/decoder_append_prefill_proxy_server.py#L1539-L1549)。关闭重算调度器时，[按同步或异步模式选择专用调度器](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/platform.py#L1281-L1290)。沿 [`_handle_blocked_waiting_request`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/core/decoder_append_prefill_scheduler.py#L160-L199) 追到 [`DecoderCacheAdmissionMixin`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/core/decoder_append_prefill_scheduler.py#L61-L85)。混合模型取各组能共同恢复的边界。若本地命中量不超过滑窗重放量 `prefix_replay_tokens`，可节省的工作量为零，此时拒绝。这个判据也见于 [0.35.0rc2](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc2/vllm_ascend/core/decoder_append_prefill_scheduler.py#L75-L85)。[上游测试](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/tests/ut/core/test_decoder_append_prefill_scheduler.py#L296-L352)里命中 16、重放 16 时分配次数为 0。分配失败后重试会重新查驻留。启用重算调度器及 `PreemptOffloadConnector` 时，CPU 卸载状态可帮助[同一被抢占请求的恢复](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/core/decoder_append_prefill_scheduler.py#L215-L243)，无法为一个新续轮承诺本地命中。
 3. **重试。** [完成对应批次时](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/core/decoder_append_prefill_scheduler.py#L92-L128)才为被拒请求发空 ID 列表。零输出的 `stop_reason=-1` 允许[代理](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/examples/disaggregated_prefill_v1/decoder_append_prefill_proxy_server.py#L1896-L1949)丢弃暂存回显，按原历史和原输出预算走 P/D。已经输出后丢 KV 的 `-2` 会报错，防止重复交付。本地路由收到旧式 `recomputed` 也会报错。记录流内 [`proxy_metrics`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/examples/disaggregated_prefill_v1/decoder_append_prefill_proxy_server.py#L1853-L1874) 的 `initial_route → final_route`、`decoder_owner`、`decoder_dp_rank`、`decoder_engine_epoch` 和 `cached_tokens_source`，HTTP 头只能说明初选。
 
-**把首字改善和解码干扰放在同一张表里。** [Ascend #19884 的 MRV2 对照](https://github.com/vllm-project/vllm-ascend/pull/19884)用三张 NPU，P 端 TP1、D 端 TP1/DP2/EP2，Qwen3-30B-A3B-Instruct-2507 BF16，eager、异步调度、分块预填充。90 个会话在 120 秒内到达，每个三轮，间隔 10 秒，首轮约 12K token，每轮至多输出 64。先跑普通 P/D，再跑本地追加，分别沿用各自生成的历史。180 次续轮中 113 次本地命中、67 次回退。TTFT 包含从各轮可发送时起的客户端和排队时间。p95 TTFT 从 68.007 降至 30.243 秒，**p95 TPOT 从 216.0 升至 345.5 毫秒**。两组均有 270 个协议有效请求、269 个答案正确。要定位因果，先固定历史、到达时刻与工具等待，按 D 端混合批次中的新增预填充量分桶，观察同批其他会话的间隔。再恢复闭环核对最终任务。
+**把首字改善和解码干扰放在一起看。** [Ascend #19884 的 MRV2 对照](https://github.com/vllm-project/vllm-ascend/pull/19884)用三张 NPU，P 端 TP1、D 端 TP1/DP2/EP2，Qwen3-30B-A3B-Instruct-2507 BF16，eager、异步调度、分块预填充。90 个会话在 120 秒内到达，每个三轮，间隔 10 秒，首轮约 12K token，每轮至多输出 64。先跑普通 P/D，再跑本地追加，分别沿用各自生成的历史。180 次续轮中 113 次本地命中、67 次回退。TTFT 包含从各轮可发送时起的客户端和排队时间。p95 TTFT 从 68.007 降至 30.243 秒，**p95 TPOT 从 216.0 升至 345.5 毫秒**。两组均有 270 个协议有效请求、269 个答案正确。要定位因果，先固定历史、到达时刻与工具等待，按 D 端混合批次中的新增预填充量分桶，观察同批其他会话的间隔。再恢复闭环核对最终任务。
+
+</details>
+
+**在 SGLang 上改一次历史。** 混合模型还需恢复循环状态。`--hybrid-cache-checkpoints-level 2` 下，[`--hybrid-cache-checkpoint-policy both`](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/docs/docs/advanced_features/hybrid_cache_checkpoints.mdx#L27-L39)尝试保留提示与解码检查点。仅有 8、16 两处有效时，前缀匹配 13、18 分别从 8、16 续算。固定工具等待只改模板，再固定历史只延长等待，才能分辨改写与驱逐。
+
+<details>
+<summary>分叉与重算 · SGLang 的检查点选择和 DeepInfer 的滑窗保留行</summary>
+
+读 [`branch_checkpoint`](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/mem_cache/prefill_checkpoint.py#L36-L50)。设前缀长 8、本次跟踪上界 24、状态块长 8，分叉位置 15、16、24 只有 16 通过这个局部判据。还要看 [`_select_checkpoint`](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/mem_cache/prefill_checkpoint.py#L80-L109)能否为后续尾段保留完整区间。用 [两套缓冲策略的测试](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/test/registered/unit/mem_cache/test_hybrid_cache_checkpoints_level.py#L979-L990)比较 `both / prefill / decode`。[早期 B300 回放](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/docs/docs/advanced_features/hybrid_cache_checkpoints.mdx#L41-L49)用的是旧默认 `decode`，不能当作当前 `both` 的测量。
 
 **DeepInfer 中还剩几行要算？** 上述准入判断需要知道重放代价。在另一套[公开离线引擎](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/README.md#L23-L42)里，可沿 YoCo 消费层查这个量。`DEEPINFER_YOCO_PREFILL_TRUNCATION_MODE=compact` 时，[保留长度](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/worker/model_runner.py#L111-L120)应覆盖滑窗加最大回退量。[C++ 构造元数据](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/csrc/engine/input_metadata/prepare_tensor_input_v4.cpp#L244-L256)时，整块都早于保留区仍留最后一行占位，[不写滑窗环形缓存](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/csrc/engine/input_metadata/prepare_tensor_input_v4.cpp#L288-L302)。用上游 [`build_mask_cases` 和可见域参考函数](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/examples/yoco/yoco_equiv.py#L79-L119)做 CPU 核算，令保留长度 140、窗口 128、分块 1,024，按裁剪公式计算，首块保留 1 行、可见行 0，跨边界的末块 904 行中保留 140 行。`mask` 模式仍计算所有行，两种模式都会[关闭 `prompt_logprobs`](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/engine/llm_engine.py#L552-L560)。这项局部优化不能推出 DeepSeek 线上采用哪一种续轮路由。
 
-**SGLang 如何处理回退的历史？** 模板去掉上轮思考内容后，最长公共前缀仍可能落在两个循环状态检查点之间。下面的 13 → 8、18 → 16 反例说明，要同时记匹配长度与可恢复长度。先改变工具等待，再单独改变历史的首处编辑位置，便能分开驱逐与重写。
+</details>
 
 <details>
 <summary>原始对照 · FreeInference 的重算、SGLang 检查点与 vLLM 外部缓存</summary>
@@ -63,15 +106,45 @@
 
 [实验 · 区分复用补丁与跨任务迁移](platform.md#区分搜索继承与跨任务迁移) · [研究 · 搜索继承与线上验收](papers/evolution.md)
 
-先给候选变更分清对象。修改路由参数、热换一段代码、训练一个新草稿模型，都会改变下一轮服务。要检验递归自我改进（RSI），还得考察**下一轮负责改进的优化器**。可从 [SAGE 的状态变更问题](https://workbench.sage.org.ai/#/topics/rsi?view=analysis&problem=live-state)进入，按下面的顺序找谁能发布、谁能撤回、谁在独立验收。
+先分清搜索改了什么。修改路由参数、热换一段代码、训练一个新草稿模型，都会改变下一轮服务。要检验递归自我改进（RSI），还得考察**下一轮负责改进的优化器**。可从 [SAGE 的状态变更问题](https://workbench.sage.org.ai/#/topics/rsi?view=analysis&problem=live-state)进入，把每轮留下的东西写清楚。
+
+- **运行参数。** vLLM 扫并发、TP/DP 或批预算，Dynamo 用历史窗口模拟路由参数。按同一份留出流量比较固定配置，再查实际切换与撤回。
+- **算子与编译。** NVIDIA KDA 从引擎抽取调用。ForgeKernel 让外层修订实现计划，内层改核。核对编译产物、命中形状、数值与整机耗时。
+- **代码与策略。** InferRSI 比较候选和父版本，RSInfer 可在排空后替换代码。重启复测并回滚，检查进程、图与缓存。
+- **训练中的草稿模型。** 按新策略的隐藏状态更新草稿并同步权重。分开看接受长度、采样耗时和完整训练步。
 
 ### 用自动调参建立比较基线
+
+先比同预算的常规搜索。主线 [`_sla_eligible`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/tools/recipes/sweep/adaptive_concurrency.py#L34-L77)既看汇总达标率，也取各轮 p99 的中位数。三轮首字 p99 为 70、80、240 ms，100 ms 的门槛可能放行。服务若要求**每轮**都通过，保留逐轮值。换图档位还可能打破单调性。[用原搜索函数检查漏测](platform.md#自动调参漏掉的并发点)。
+
+<details>
+<summary>vLLM 参数搜索 · 在途并发估计、二分前提与 SLA 反例</summary>
 
 [固定版](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/sweep/serve_workload.py#L128-L167)与[主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/benchmarks/sweep/serve_workload.py#L128-L184)的 `serve_workload` 先测串行和整批，缺任一端就跳过中间点。搜索并发时，用[请求吞吐乘平均端到端耗时](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/benchmarks/sweep/serve_workload.py#L33-L52)估算平均在途数。主线另有 [Recipe 调优工具](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/tools/recipes/docs/SWEEP_TUNING.md#L146-L163)，依次选 TP/DP、并发和调度参数，文档列出 CPU、Intel XPU 与 CUDA 后端。移到 Ascend 要另验硬件适配。
 
 读 [`adaptive_concurrency.py`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/tools/recipes/sweep/adaptive_concurrency.py#L198-L262)，先测并发 1 和种子值，按通过与否扩张或折半，夹住边界后再二分。全不通过也可能退出码为零。用 CPU 给 [`_sla_eligible`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/tools/recipes/sweep/adaptive_concurrency.py#L34-L77) 喂三行合成数据，每轮完成 100、失败 0，`request_goodput × duration` 各为 100、100、94。最低达标率设 95%，只设 TTFT 上限 100 毫秒。三轮 p99 依次为 70、80、240 毫秒时仍通过，因为总达标率 98%，且各轮 p99 的中位数为 80。把第二个值改到 125 或缺一轮就不通过。若要求每轮都达标，需另查逐轮记录。图档位切换会影响耗时，二分结束后还可复测边界两侧。
 
+</details>
+
+**把候选接回引擎。** 从 [KDA 的真实调用点](https://github.com/NVlabs/kda/blob/0fdb470214e5ffe2e299f7b915c5a637dbbbd1ce/engine/workflows/engine_to_kernel/README.md#L57-L83)切出形状、数据和别名关系，按原始请求拆分搜索集和留出集。用 [`routing`](https://github.com/NVlabs/kda/blob/0fdb470214e5ffe2e299f7b915c5a637dbbbd1ce/engine/workflows/kernel_to_engine/check.py#L241-L247)对账“调用数 = 命中 + 各类回退”。全量请求更快也可能全靠没命中的那组。[`compare`](https://github.com/NVlabs/kda/blob/0fdb470214e5ffe2e299f7b915c5a637dbbbd1ce/engine/workflows/kernel_to_engine/check.py#L269-L315)还检查有命中的配对子集。[CPU 反例](platform.md#验收一个候选算子)只改最后一组耗时就能改变判断。
+
+<details>
+<summary>编译反馈与代码进化 · 什么能保留到下一轮，什么必须回滚</summary>
+
+**看同一个候选经过哪些关口。** KDA [校对通过记录和文件摘要](https://github.com/NVlabs/kda/blob/0fdb470214e5ffe2e299f7b915c5a637dbbbd1ce/engine/workflows/kernel_to_engine/check.py#L195-L238)后，还需证明实际部署的补丁、工作负载、请求数与计时记录相符。各候选至少命中一次。`verified` 用于只验正确性的方案，`accept` 还要有性能目标和质量、保护指标结论。对照测量波动和新形状覆盖率，少量命中不足以判断生产风险。
+
+另看 OpenBMB ForgeKernel 的 [`run_two_layer`](https://github.com/OpenBMB/ForgeKernel/blob/b2c8ae8510e02c28576808910a6b8827721ab7dc/src/forgekernel/loop/driver.py#L11398-L11407)。内层尝试实现，遇到停滞等条件再让外层改计划。读 [编译反馈](https://github.com/OpenBMB/ForgeKernel/blob/b2c8ae8510e02c28576808910a6b8827721ab7dc/src/forgekernel/loop/driver.py#L2618-L2643)时对照上次保留记录，看本次有无新出现的 WGMMA 串行化。[计时诊断](https://github.com/OpenBMB/ForgeKernel/blob/b2c8ae8510e02c28576808910a6b8827721ab7dc/src/forgekernel/loop/driver.py#L1953-L1971)把候选每次重编译与参考程序 Python 包装开销分开。图重放窗口没有覆盖的主机时间，要回服务测。
+
+默认 [`harness_guard`](https://github.com/OpenBMB/ForgeKernel/blob/b2c8ae8510e02c28576808910a6b8827721ab7dc/src/forgekernel/loop/harness_guard.py#L12-L28)会撤回触碰受保护评测路径的提交，远端任务另用任务卡中的评测文件。[`_judge_patch`](https://github.com/OpenBMB/ForgeKernel/blob/b2c8ae8510e02c28576808910a6b8827721ab7dc/src/forgekernel/loop/driver.py#L8142-L8168)按后续内层实测判断计划修改。超出容差的新最佳可保留，有测量却无收益可恢复计划和工作区，尚无指标的轮次可暂挂。检查 `KEEP_PATCH / REVERT_PATCH / HOLD_PATCH` 与失败预算。这里的编译反馈和工作区恢复都发生在搜索阶段，尚需另验线上发布与撤回。
+
+</details>
+
 ### 哪些状态必须跨过版本边界
+
+**建议、切换、恢复各用一个回执。** 路由参数先看应用版本和收敛。换代码要追到子进程首次命中、各 rank 容量收齐，再测冷缓存恢复。训练同步要区分 base 和 draft，只有草稿更新成功时，主模型仍可能处于 `POISONED`。
+
+<details>
+<summary>训练同步 · Ascend 的 NZ 与 LoRA、Core 分目标状态和失败恢复</summary>
 
 **先沿一次权重更新读 vLLM。** 训练端 [`send_weights()`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/training/weight_updates/README.md#L122-L133) 把暂停范围限制在应用权重阶段。`pause_mode` 默认 `keep`，还可选 `wait`、`abort`。更新失败会维持暂停，直至重试成功或调用方显式恢复。为每个生成片段记下 base/draft 版本、暂停方式、是否沿用旧 KV，最后按 `rollout_id` 汇总完成且通过奖励检查的轨迹。把下面三处状态拆开看。
 
@@ -81,11 +154,23 @@
 | 主线 [Ascend 入口](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/worker/worker.py#L466-L498) 和 [Core worker](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu_worker.py#L1955-L1997) | Ascend 预检权重是否可独占修改、NZ 和各层重载条件，再调用父类。Core 按 `is_draft` 分开记录状态，先写 `INCOMPLETE`。[更新异常](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu_worker.py#L2023-L2058)可留下 `POISONED`，[完成](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu_worker.py#L2064-L2089)只清当前目标。成功更新草稿无法修复失败的主模型。两仓应按实际配对重新核实。 |
 | [版本汇总](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/distributed/weight_transfer/state.py#L15-L62)和[接口约定](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/training/weight_updates/README.md#L222-L243) | 不同引擎报出不同版本会抛错。同版取各 worker 最差状态，`pending_commit` 也会追加未完成状态。这些 HTTP 接口需要 `VLLM_SERVER_DEV_MODE=1`。即便 `/health` 为 200，也要查 `/weight_info` 的版本和状态。版本字段可单独更新，故还要用相同前缀与干净进程核对 logits。若更新中途失败，先完整重传受影响的模型。 |
 
+</details>
+
+<details>
+<summary>线上控制 · Dynamo 的建议模式和两种分母、RSInfer 的排空与阿里冷启动反例</summary>
+
 **同样是在线改动，回退成本不同。** NVIDIA Dynamo 的实验性 [Retune](https://github.com/ai-dynamo/dynamo/blob/5386f0b4a176f91b5bf8b94ee96afe0a4f1f5040/docs/fern/pages/kubernetes/auto-deployment/planner-live-retune.md#L22-L39) 用刚结束的流量窗口模拟候选。[`_decide`](https://github.com/ai-dynamo/dynamo/blob/5386f0b4a176f91b5bf8b94ee96afe0a4f1f5040/components/src/dynamo/planner/retune/controller.py#L974-L1014)在基线回放失败时拒绝决策，平分优先基线。[`_improves`](https://github.com/ai-dynamo/dynamo/blob/5386f0b4a176f91b5bf8b94ee96afe0a4f1f5040/components/src/dynamo/planner/retune/controller.py#L1069-L1094)要求收益严格超过阈值，`advisory` 只记录推荐，主动模式才更新目标配置。实测回归后还要有独立撤回条件。对照下面的两小时回放时，注意模拟打分用达标请求的**输出 token**，在线比较用达标**请求数**，分母均为 GPU 秒。
 
 独立引擎 RSInfer 允许[仅含 live 键的变更](https://github.com/open-agent-infra/RSInfer/blob/11f6721dacb69092eba33d48b4aa1d95c7e56cc8/doc/specs/empty-apply.md#L17-L36)带流量生效。代码变更默认遇忙拒绝。选择 `apply --wait-empty` 时，新请求收到 503 和 `Retry-After`，[参与进程](https://github.com/open-agent-infra/RSInfer/blob/11f6721dacb69092eba33d48b4aa1d95c7e56cc8/engine/core/change/participant.py#L503-L548)检查所有 drain 动作，调度器连[未决缓存操作](https://github.com/open-agent-infra/RSInfer/blob/11f6721dacb69092eba33d48b4aa1d95c7e56cc8/engine/core/sched/drain.py#L48-L68)也要等。即使撤销，旧缓存也可能失效。[提交和撤销](https://github.com/open-agent-infra/RSInfer/blob/11f6721dacb69092eba33d48b4aa1d95c7e56cc8/engine/core/sched/drain.py#L76-L90)都会清前缀记录，提交还要重新收齐各 rank 容量。回滚验收应覆盖拒绝数、排空时间、重建图、首批重算与再次达到稳态的时间。[阿里 FastRSI §6.2](https://arxiv.org/html/2612.45300v1) 记录了 H20 上 GLM-5.3 同一调度修改从热进程提升 414% 变成新进程回退 5.1% 的反例。
 
+</details>
+
 ### 一次搜索到底改进了什么
+
+**读一次真实选择。** InferRSI 的 MiniMax-H3 Ref2VA 试验选中了已有 Cache-DiT 的一组参数。另一项音频修改通过质量却慢了 1.23%，被撤回。先[从四个候选复算选型](platform.md#复算四个缓存候选)，再看独立进程的完整 MP4 延迟与显存。要验证 RSI，清空继承补丁，给两代搜索器相同预算和未见任务，比较各自产生的后代。
+
+<details>
+<summary>搜索验收 · 初始基线、当前父代、漂移重测、知识迁移与递归改进</summary>
 
 按 [InferRSI 的默认顺序评估](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/src/inferrsi/harness/README.md#L131-L161)，先冻结基线 A 和验收规则。候选同时与 A、当前父版本比较，过门槛且严格优于父版本才继承。参考漂移时重测 A 和父版本，最终对选中实现另做验收。核查 [L1 预检判据](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/src/inferrsi/harness/evaluator/_l1_gate.py#L561-L650)时，缓存别名错误、只读输入被改写、图回放失败都能阻止后续评测。单项探测超时可以进入后续流程，而整个评测会话过期则不能。[回放测试](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/tests/harness/test_screening_replay.py#L806-L852)中先发生精度失败、随后取消，记录可验证，结论仍是失败。
 
@@ -94,6 +179,11 @@
 1. **继承补丁。** 在相同初始引擎上交叉切换已知补丁与搜索记忆，分别记录起点和预算耗尽时的表现。若只在保留补丁时领先，收益应先记到引擎。每一组都保留失败轮次、编译时间和预热开销。
 2. **迁移经验。** 在未见负载上清空补丁，按[知识开关](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/README.md#L61-L78)配对搜索。核对知识是否送达，送达[不能证明被采用](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/docs/benchmarks/benchmark-comparison.md#L81-L89)。[`_matched`](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/src/inferrsi/benchmark/evaluation/comparison.py#L123-L144)按事前的 `pair_keys` 匹配，用[缺失一侧的回归用例](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/tests/benchmark/test_evaluation_compare.py#L66-L89)检查统计程序。计划 3 对只合格 2 对时，[`observed` 可描述子集，`value` 仍为空](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/src/inferrsi/benchmark/evaluation/comparison.py#L157-L183)。
 3. **递归改进。** 固定外部评分器和保留任务，让两代优化器各自修改下一代的搜索策略，再从相同空档案、相同预算比较其后代。必须记录搜索器版本、产生后代的代价、达到质量门槛的时间与未完成比例。仅缩短试验启动时间、增加接受长度或选出更快的一个服务端，都不足以回答这一问。
+
+</details>
+
+<details>
+<summary>InferRSI 实测 · 读出 8×910B1 的两组进程均值、峰值 HBM 与未过门槛的尝试</summary>
 
 **拿一份有负结果的制品练习。** InferRSI 对 MiniMax-H3 Ref2VA 的[候选归因](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/trace/evidence/h3-ref2va-ascend-293/results/final-5s/README.md#L38-L51)显示，音频变更通过质量检查却慢了 1.23%，因此被撤回。另一次常驻参考 KV 的试验没有并入最终配置。下列代码在 [InferRSI 的固定提交](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/trace/evidence/h3-ref2va-ascend-293/results/final-5s/measurements.json#L1-L26)根目录读取公开数据，不需要权重。
 
@@ -110,6 +200,8 @@ for metric in report["metrics"]:
 ```
 
 [原始汇总](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/trace/evidence/h3-ref2va-ascend-293/results/final-5s/measurements.json#L28-L68)按 A1/B1/B2/A2 各服务器均值等权计算。8 张 910B1、BF16、并发 1、50 步、标称 5 秒视频，从 HTTP POST 到完整 MP4 为 **407.269 → 108.120 秒**，全生命周期抽样的单设备峰值 HBM 为 **25.085 → 25.863 GiB**。每台服务预热两次、计时三次。选中的是已有 Cache-DiT 的有损配置，虽[通过 14 项媒体比较](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/trace/evidence/h3-ref2va-ascend-293/results/final-5s/README.md#L14-L34)，仍缺语义和口型保证。不要将每组两次独立启动的均值当作尾延迟，也不能外推到 15 秒视频。另一个 [Qwen3.8 FP8 项目](https://github.com/InferMatrixLab/InferRSI/blob/781846b5d5054d7098c5eb3eadd4037619e55d67/trace/evidence/qwen38-h20-fp8-single-request-vllm032/README.md#L1-L20)保留了失败尝试，两项配对性能门槛未过，档案可回放与模型验收应分别判定。
+
+</details>
 
 <details>
 <summary>原始对照 · Herschel、Dynamo Retune 与 vime 的生效条件和负结果</summary>
@@ -130,9 +222,20 @@ for metric in report["metrics"]:
 
 [实验 · 按固定版复核 canvas 提交](platform.md#在固定版本追踪-canvas) · [研究 · 去噪调度与生成正确性](papers/diffusion.md)
 
-看到一块 canvas（同一轮并行更新的一组位置）时，先问谁有权提交它。**离散扩散语言模型**在去噪后提交一块 token。**自投机解码**用 canvas 提议未来 token，由自回归目标验证。**连续视频扩散**更新 latent，最终还要经过解码、封装和播放。三者都能减少前向次数，分母分别是已交付 token、已接受且发出的 token 和可播放帧。
+看到一块 canvas（同一轮并行更新的一组位置）时，先问谁有权提交它。**离散扩散语言模型**在去噪后提交一块 token。**自投机解码**用 canvas 提议未来 token，由自回归目标验证。**连续视频扩散**更新 latent，最终还要经过解码、封装和播放。衡量三者的产出时，分别看已交付 token、已接受且发出的 token 和可播放帧。
 
 ### 沿 DiffusionGemma 的一个块读到 NPU
+
+**把一个块跟到真正出字。** Core 0.36.0 的 [`_finish_prefills`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/model_executor/models/diffusion_gemma.py#L1280-L1309)只在最后一个提示分块完成后初始化 canvas 并把该槽从因果切到双向。[采样器](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/model_executor/models/diffusion_gemma.py#L1752-L1761)每次读当前槽的阶段，[参考实现](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/model_executor/models/diffusion_gemma_sampler.py#L599-L622)决定下一次的阶段。
+
+1. **继续去噪。** 未收敛且没到步数上限，更新候选和稳定性历史，保持双向注意力，发出 0 个 ID。
+2. **最后一次去噪。** 保存本块概率最高的 token（argmax）。普通生成仍发出 0 个 ID，切回因果注意力。`diffusion_read_only` 直接发出有效位置的结果并结束。
+3. **普通生成提交。** 写入后续可用的状态，发出上一步保留的 argmax，排除填充，再切到下一块。
+
+**跟到 Ascend worker。** 固定版可查到模型状态入口，910B2 执行未证实。Ascend 主线[启动校验](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/models/config.py#L270-L286)要求 950DT。[V2 runner](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/worker/v2/model_runner.py#L1423-L1432)沿上游输入布局，按请求槽填入持久掩码。同一份 KV 做[因果和双向两次 FIA](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/attention_v1.py#L1402-L1415)，逐位置选择。上游测试把 192 个真实位置补到 256 行抓图，算有效吞吐时只计 192。[复查掩码和指针](platform.md#复查图回放的掩码)。
+
+<details>
+<summary>调度到算子 · 异步占位、阶段翻转、日志、FIA 工作区和 950DT 图模式实测</summary>
 
 1. **准入和排步。** [`DiffusionConfig`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/diffusion.py#L18-L33)复用投机解码的数据结构。`canvas_length` 控制服务宽度，`max_denoising_steps` 给出去噪上限。[固定版](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/config/vllm.py#L1993-L2005)与[主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/vllm.py#L2421-L2433)都在平台钩子之后、已有扩散配置且 `scheduler_cls` 为空时，按异步开关选择 `DiffusionAsyncScheduler` 或 `DiffusionScheduler`。Ascend [短请求优先策略](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/platform.py#L1457-L1461)与扩散配置冲突时会报错。先记录实际类名，再看批次。
 2. **区分服务宽度、请求宽度和在途工作。** [输入处理](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/engine/input_processor.py#L196-L207)校验[请求宽度与种子长度](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/utils/diffusion.py#L48-L75)，[只读模式](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/utils/diffusion.py#L101-L114)限制输出上限并忽略 EOS。检查[固定版异步调度](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/core/sched/diffusion_scheduler.py#L20-L66)和[主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/diffusion_scheduler.py#L91-L120)时，在 `schedule()` 记录 `spec_token_ids` 长度和 `num_output_placeholders`。若给定 `diffusion_max_steps`，只读请求的在途占位达到“请求宽度 × 步数”就暂缓下一次调度。CPU 直接调用 [`_read_in_flight`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/diffusion_scheduler.py#L25-L39)，服务宽 32、请求宽 8、上限两步时，15 个占位返回假，16 个返回真。关掉只读后，16 个也返回假。
@@ -142,11 +245,20 @@ for metric in report["metrics"]:
 
 [Ascend #22665](https://github.com/vllm-project/vllm-ascend/pull/22665) 的 `b2cf3b8` 配 Core `c410543`，单张 950DT、BF16、TP1、异步、最多四条活跃序列、批预算 256 token、关闭前缀缓存。预热 3 秒、测 15 秒，并发 4 的文本流从 eager 到图模式为 198.7 → 400.3 输出 token/s。相同并发的单题 `/v1/systemone` 则为 10.27 → 22.60 请求/s。另一次 `top_k=1` 的图回放检查只能说明 ID 一致，返回的所选 token logprob 均为零，不能证明完整概率一致。跨卡及固定 910B2 组合仍待验证。
 
+</details>
+
 ### 每一步到底跑了几次前向
+
+ZAYA 的 canvas 给自回归目标提议 token。用实际交付的 token 数除以验证和草稿前向总次数。SGLang 的部分离散扩散算法填完最后一个 mask 后，仍需下一次前向写 KV。
+
+<details>
+<summary>ZAYA 与 SGLang · 图未命中、独立草稿、FDFO 和 CUDA 重叠条件</summary>
 
 **ZAYA。** [`single_forward` 与 `double_forward`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/features/speculative_decoding/single_forward.md#L13-L35)分别默认提议 7 和 15 个 token，不配投机参数则走自回归。即使选择前者，主线 [`_stage_canvas`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/models/zaya/nvidia/model.py#L477-L492) 在 `PIECEWISE` 下也会[跳过附加行](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/models/zaya/nvidia/model.py#L567-L581)。[`SingleForwardSpeculator.propose`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/models/zaya/nvidia/single_forward_speculator.py#L624-L635)读取并清除 `canvas_skipped`，这一轮单独跑草稿，按实际模式[选择能容纳请求数的最小图，未命中直接调用 `_propose`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/models/zaya/nvidia/single_forward_speculator.py#L686-L698)。分别数验证前向、独立草稿前向和最终输出。下方发布实验的每步 3.2 对 5.4，按前向折算为 3.2 对 2.7。主线分支只解释要打哪些点，不能据此倒推该实验每步的图模式。
 
 **SGLang。** [当前重叠开关](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/arg_groups/overrides.py#L2672-L2699)要求算法支持重叠、启用 `--dllm-fdfo`、运行在 CUDA 上，且关闭投机和注意力数据并行。保持先完成先出队策略，只用 `--disable-overlap-schedule` 切换重叠。需要独立上下文编码的算法中，若活跃块可能完成，[调度器要等停止信号](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/dllm/overlap.py#L64-L89)，只要一行停止，整批就回到普通提交和补位路径。把最后一个 mask 消失、最后一次 KV 写入、首个块离开队列分别打点。队列里一行先结束就可能改变后面的请求组合，比较时需对齐输入、到达时刻与输出 ID。
+
+</details>
 
 <details>
 <summary>原始对照 · ZAYA、ROCm、SGLang 和 SGLang-Omni 的前向与调度</summary>
@@ -165,13 +277,29 @@ for metric in report["metrics"]:
 
 ### 视频按块生成时，谁决定历史还能不能用
 
-[Omni 0.36.0 社区对腾讯混元 Hy-Nomas 的适配](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/recipes/Tencent/Hy-Nomas.md#L5-L28)按段自回归、段内去噪。跨段保留 DiT 的 KV，PixelUMM 解码器另有滚动状态。读代码时要同时画出三条边界。
+[Omni 0.36.0 社区对腾讯混元 Hy-Nomas 的适配](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/recipes/Tencent/Hy-Nomas.md#L5-L28)按段自回归、段内去噪。跨段保留 DiT 的 KV，PixelUMM 解码器另有滚动状态。分别检查历史保留、输出撤回和播放时限。
+
+**交互视频还要给下一条控制留时间。** Omni 主线的 [分组入口](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/vllm_omni/diffusion/worker/diffusion_model_runner.py#L1960-L1977)要求 runner 启用、流式输出、当次仅一条调度请求且流水线支持。[首次执行后](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/vllm_omni/diffusion/worker/diffusion_model_runner.py#L1984-L2029)由 worker 在块内继续，最后一步前让调度器处理新输入。单步块没有这次机会。把动作 ID 对齐到[第一张反映动作的可见帧](#相机控制如何影响下一帧)。
+
+<details>
+<summary>Omni 视频 · 历史预算、撤销边界、首帧与整段耗时</summary>
 
 - **历史能留多长。** [`ar_history_mode=recent`](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/recipes/Tencent/Hy-Nomas.md#L427-L455)以 latent 帧为单位给视频和文本共用预算。驱逐完整帧及其尾随文字，保留绝对帧号与 RoPE 进度，等所有层和序列并行 rank 发布后才释放旧 KV。名义块长 16 时，33 个 latent 会分成 16+17。小于半块的尾部可并到前一块，临时分配要按最大 23 个 latent 核算。[参考实现对照](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/tests/diffusion/models/hy_nomas/test_reference_history.py#L43-L59)逐层比较 K、V 和历史掩码。`full` 与 `recent` 的噪声序列不同，固定 seed 仍需复查质量。
 - **输出能撤回多远。** [实验性时间线](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/recipes/Tencent/Hy-Nomas.md#L296-L308)只撤销最近一段。[`timeline_stage`](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/vllm_omni/entrypoints/openai/video/generation/timeline.py#L24-L42)要求 AR-Diffusion、`ar_enable_undo=true`、`step_execution=false`、`streaming_output=false`。这条路径与实时播放节流分开。[`undo`](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/vllm_omni/entrypoints/openai/video/generation/timeline.py#L168-L186)先验 `timeline_revision`，过期或无检查点会保留现有输出。成功后客户端从 `video.timeline_replace.frame_start` 起丢弃旧片段。可用[已有时间线用例](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/tests/entrypoints/openai_api/test_video_timeline.py#L281-L320)核对零稳定帧时的元数据与二进制消息配对。
 - **质量和时限是否一起满足。** [旧适配器的长流诊断](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/recipes/Tencent/Hy-Nomas.md#L607-L623)用两张 H200、SP2、BF16、4 步、2,881 帧、20 次控制更新。历史预算 18 与 36 时首个可播放帧分别需 17.18 和 19.04 秒，按整次耗时除以视频时长得到 RTF 4.485 和 4.619。每档只有一条会话，未剔除编译影响，计时工具未公开。[原生移植仍待 GPU 验收](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/recipes/Tencent/Hy-Nomas.md#L19-L23)。
 
 读后面的工业案例时，先固定分辨率、步数、引导方式和质量门槛。用 FLUX 对照蒸馏与跳步，用 MAGI-2 查预取是否被算力掩盖、音视频是否同一步跳过，用 Wan2.2 查 VAE 是否已比 DiT 更慢。各自的卡型、检查点和计时范围见表内出处。
+
+</details>
+
+<details>
+<summary>Omni worker · 何时停止继续去噪，谁回收失败请求</summary>
+
+沿 [`advance_chunk`](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/vllm_omni/diffusion/worker/chunk_executor.py#L89-L147)记录 `chunk_index / step_in_chunk / chunk_num_steps`。一次四步块若第 1 步已执行且进度正常，worker 可继续到第 3 步。每次继续前，[CPU 进程组](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/vllm_omni/diffusion/worker/chunk_executor.py#L37-L46)汇总继续、停止、失败三个标志。有的 rank 停、有的想继续会返回分歧错误。单 rank 也要防止步号原地不动耗尽预算。
+
+在失败回调检查 `release_step_requests`，分页调度模式还要移除 KV 请求。[缓存批次失效](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/vllm_omni/diffusion/worker/diffusion_model_runner.py#L1578-L1599)时未结束的会话仍保有自身状态，下次重新组批。用[单 rank CPU 桩](platform.md#块内推进与失败回收)先验继续次数和回收，再做下一项原始对照里的双 rank 故障注入。此处描述支持分组的流水线，不能直接套用到上面的 Hy-Nomas 时间线。
+
+</details>
 
 <details>
 <summary>原始对照 · 离散图像、文本扩散、视频和音频的逐项实验条件</summary>
@@ -209,15 +337,29 @@ For generated media, record resolution, frame count, quality, steps and guidance
 
 同一份材料要同时回答多道问题，应用往往得等最后一项才可行动。先看不同问题能否互相注意，再看引擎请求数。逐题、同一 canvas 联合读、共享状态但隔离不同问题，三者都可以只向外暴露一次 HTTP 请求。
 
+**先看接口返回什么。** Core 0.36.0 的 DiffusionGemma 联合读把多题放进双向可见的 canvas。[准入](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/entrypoints/openai/decisions/serving.py#L41-L53)按实际分组算请求，[用量](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/entrypoints/openai/decisions/strategies.py#L749-L758)只记在每组第一题。[`/v1/systemone`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/entrypoints/generate/structured_decisions/serving.py#L130-L155)按题目 ID 返回答案、诊断和联合布局。[`/v1/decisions`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/entrypoints/openai/decisions/serving.py#L113-L131)按请求顺序组装答案列表，不带同款布局。保留题目与原位置的映射，等所有必需答案正确且按时返回再计成功。
+
+<details>
+<summary>DiffusionGemma · 固定版代理、主线联合读取、标签约束、padding 和噪声种子</summary>
+
 **DiffusionGemma。** [固定版示例](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/README.md#L10-L26)在引擎外启动 `structured_server.py`，用种子、固定位置和只读参数表达一次判定。它还能用 [`depends_on` 和 `ask_if`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/examples/features/structured_diffusion/README.md#L54-L57)显式安排后继。使用 [Core 主线的联合读](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/models/structured_decisions_models.md#L184-L204)时，按以下三处检查。
 
 1. [`_init_joint_lines`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L609-L651)检查换行是否一个 token、不同标签是否共用行前缀，以及标签 ID 总数是否超限。[`_admit`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/serving.py#L41-L53)对不支持联合读却指定 `joint=true` 的请求报错。支持时，单题走逐题路径，多题才按实际 canvas 数检查准入。
-2. [`_joint_chunks`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L653-L671)按原顺序找能容纳的最少均衡分组。每行占“前缀长度 + 标签位 + 换行”，再加一个结束符后必须**严格小于**服务宽度，给 [padding 留一行](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L689-L707)。用主线函数做 CPU 边界检查，构造三题、每题行前缀 3 个 token，则 `1 + 3 × (3 + 2) = 16`。宽度 16 时分成 2+1，宽度 32 时三题合读。这是合成分词长度，真实分组要读响应里的 `joint.canvases`。
+2. [`_joint_chunks`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L653-L671)按原顺序找能容纳的最少均衡分组。每行占“前缀长度 + 标签位 + 换行”，再加一个结束符后必须**严格小于**服务宽度，给 [padding 留一行](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L689-L707)。用主线函数做 CPU 边界检查，构造三题、每题行前缀 3 个 token，则 `1 + 3 × (3 + 2) = 16`。宽度 16 时分成 2+1，宽度 32 时三题合读。这是合成分词长度，在原生 `/v1/systemone` 上查实际分组要读响应里的 `joint.canvases`。
 3. [`read_joint`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L726-L759)将各题的槽位映射到标签 logprobs，[`_read_params`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L777-L789)设一步只读。题目顺序会改变提示，初始噪声也按提示 ID 确定。调换题序观察到的翻转不能全归因于槽位互见。下面的 H200 试验中，压力集多答对 2 题，但 [常规集从 85/85 降至 84/85](https://github.com/vllm-project/vllm/pull/62437)。同时记录每题概率、阈值翻转和整组超时。
+
+</details>
+
+**想共享输入又隔离问题时**，另查 Nemotron 的 `state_sees_no_questions`。各题只能读共享状态和自身，但共享段被读多次，容量还受展开后键行数限制。950DT 逐题实测只覆盖独立读取。
+
+<details>
+<summary>Nemotron · 120 个输入位置如何变成 320 个键行，哪些情况拒绝打包</summary>
 
 **NVIDIA Nemotron 的另一种布局。** 在 `/v1/systemone` 或 `/v1/decisions` 中，[主线 `read_kwargs.decision_attention_layout`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/models/structured_decisions_models.md#L666-L699) 默认取检查点配置，未指定时逐题双向读。`state_sees_no_questions` 让共享状态看不到题目，各题只看共享状态和自身。即使只来一题也会[保持这种布局](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L2035-L2064)。[`_packs`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L1951-L1973)同时限制输入 token 数和展开后的键行数，后者上限为 1,048,576。[`key_rows`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/nemotron_packed_layout.py#L87-L89) 对 `[100, 10, 10]` 算出 `100 × 3 + 20 = 320`，拼接后只有 120 个输入位置，[构造注意力序列](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/nemotron_packed_layout.py#L211-L238)时共享段本身算一次，每个问题再各读一次。[`_packed_read`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/openai/decisions/strategies.py#L1985-L2004)取前几题的提示位置分数，末题取下一 token 的分数。[`cannot_pack`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/nemotron_packed_layout.py#L92-L137)要求配置状态结束符、无滑窗，且能用 FP16 或 BF16 的 FlashAttention。未满足条件时，显式请求打包返回 400，若默认布局就要求打包则启动失败。原始生成接口若 `segment_lengths` 总和与提示长度不符，则会[按普通提示读取](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/nemotron_packed_layout.py#L159-L173)。
 
 **怎样判读跨平台复现？** [Ascend #26710](https://github.com/vllm-project/vllm-ascend/pull/26710)用单张 950DT、CANN 9.3.0、BF16、TP1、eager，在关闭前缀缓存和分块预填充后测试 Nemotron-3.5-Decision-8B。[验证范围](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/user_guide/support_matrix/structured_decisions_models.md#L10-L12)是逐题文本。对 Transformers 的 16 个请求，48 个最高分选项全部一致，概率最大绝对差仍为 0.016443。部署有阈值时，应看边界附近的决策和校准误差。不能据此认定 NPU 已验证上述打包路径。
+
+</details>
 
 <details>
 <summary>原始对照 · 联合判定的延迟、答对数和题序敏感性</summary>
@@ -234,6 +376,11 @@ In the [joint vs per-question test](https://github.com/vllm-project/vllm/pull/62
 
 ### 暂停、让出执行槽和清空会话是三件事
 
+**让新会话争一个槽。** Core 转写流暂停后，`WAITING_FOR_STREAMING_REQ` 可从未完成数扣除却仍占 runner 行。Omni 双工的 `parked` 路径能暂时移除行，保留 KV 和模型会话。分别记行、块、续算量和播放器收到的音频。上游 MiniCPM-o 4.5 在 Ascend910_9382、峰值重叠 32 时写出 32 条记录，只有 24 条收到 PCM。
+
+<details>
+<summary>转写与双工 · commit、断开、parked 钩子、单槽恢复和 32 条记录里的无声样本</summary>
+
 先用同一段音频分别制造静默、显式结束和断线。Core [固定版](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/speech_to_text/realtime/connection.py#L144-L177)与[主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/speech_to_text/realtime/connection.py#L157-L190)的转写 WebSocket 在模型校验后，非最终 `input_audio_buffer.commit` 仅在空闲时启动生成，最终提交给音频队列写入结束标记。[断线清理](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/entrypoints/speech_to_text/realtime/connection.py#L302-L317)还会向引擎发 `abort`。仅取消前端任务可能遗留请求。
 
 - **Core。** [`Scheduler.add_request`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L3557-L3579)把同一 ID 的后续输入变成 `StreamingUpdate`。来得早就排进 `streaming_queue`，来得晚则直接唤醒。[`_handle_stopped_request`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L3352-L3378)先扣除在途占位，再消费队列。无后续输入时转为 `WAITING_FOR_STREAMING_REQ`。[未完成数](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L3805-L3813)扣掉这种请求，但[新请求准入](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L1217-L1224)仍计算它占用的 runner 槽。即使未完成数为零，下一条流也可能拿不到槽。
@@ -241,7 +388,14 @@ In the [joint vs per-question test](https://github.com/vllm-project/vllm/pull/62
 
 **如何识别“测完了但没听到”？** [已合入的 Omni #13475](https://github.com/vllm-project/vllm-omni/pull/13475) 在单张 Ascend910_9382、MRv2、MiniCPM-o **4.5** 上，用 FDB v1.0 的前 32 个 `synthetic_pause_handling` 样本测并发。峰值重叠 16 和 32 时，基线均在 Stage 0 报 `No free indices`，CLI 仍返回零。候选两档均发布 32/32 条记录，**实际收到 PCM 的分别只有 28/32 和 24/32**。诊断中 12 次关闭都达到 2 秒静默条件，11 次仍有待处理的 `speak`。查[结束判定](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/vllm_omni/benchmarks/duplex/omni_duplex_eval_runner.py#L1317-L1398)与服务端剩余工作，再核对首包和播放。缺少同并发成功基线，无从计算延迟收益，也没有证据把无声归因于释放行。
 
+</details>
+
 ### 回调能赶上哪一轮语音
+
+**对齐两个时钟。** 服务端看 `call_id` 的公开、准入、复查和提交。[最后复查](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/vllm_omni/engine/duplex/session/control.py#L647-L683)前跨过时限或发生打断，结果可能失效。客户端从工具调用开始计到首次听到正确答案。服务端确认只说明本次写入已接受，仍要查它进入哪一轮输入和哪一段播放。
+
+<details>
+<summary>双工工具 · 重发结果、超时代次、MiniCPM-o、JoyAI 与 CPU 用例</summary>
 
 在 Omni 0.36.0 的原生双工路径中，用 `session_id → call_id → epoch → turn_id → response_id` 串起事件。`epoch` 记录打断等操作造成的会话代际变化，模型轮次可以在工具执行期间自行推进。
 
@@ -259,11 +413,18 @@ python3 -m pytest -q tests/engine/duplex/test_tool_call_ledger.py \
 
 做端到端验证时，使用带唯一合成答案的工具，打点调用公开、客户端完成、服务端确认、首个携带结果的输入单元、首次正确说出答案和实际播放。把漏触发、超时、被打断和无声会话留在总样本中。下面的 OmniLiveAct 衡量触发与参数，不能代替最后两个打点。
 
+</details>
+
 ### 相机控制如何影响下一帧
 
 从 [`max_num_seqs=1` 的逐步生成路径](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/docs/serving/streaming_video_output_api.md#L226-L257)入手。在可交互视频里，先用客户端确认的播放位置限制领先量，再看[块内推进](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/vllm_omni/diffusion/worker/chunk_executor.py#L76-L113)。多 rank 在每次继续前通过 CPU 进程组表决，最后一步留给调度器重新处理交互。按[事件到块的映射](https://github.com/vllm-project/vllm-omni/blob/v0.36.0/vllm_omni/entrypoints/openai/serving_video_output_stream.py#L1555-L1579)关联 `started_event_ids` 和 `generation_chunk_index`，另计被合并的目标。对照[背压和断线用例](https://github.com/vllm-project/vllm-omni/blob/369b2784b3e421c7b80cc353d418709aa7ad1637/tests/e2e/online_serving/test_lingbot_world_v2_stepwise.py#L272-L296)，在播放器记录首个可见变化。入队、参与生成、编码器出包都只算中间点。
 
+<details>
+<summary>相机作为输入 · SGLang Ora 的选择性驱逐与循环状态</summary>
+
 反过来，摄像头是输入时，保留了什么历史？[SGLang #59852](https://github.com/sgl-project/sglang/pull/59852) 引入选择性驱逐。[Amazon FAR 的 Ora](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/docs/cookbook/autoregressive/Amazon/Ora.mdx#L179) 在[示例配置](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/docs/cookbook/autoregressive/Amazon/Ora.mdx#L326-L331)中开启 `streaming=True` 和 `attention_eviction=True`，先预填任务前缀，再将 `evict_attention_to` 指向前缀末端。首 token 是动作时，8 层全注意力 KV 退回前缀，24 层 GDN 的[循环状态仍参与后续计算](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/layers/attention/linear/gdn_backend.py#L1676-L1680)。首 token 为保留集合里的 `<think>` 时留下本轮。[提交逻辑](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/session/attention_eviction.py#L201-L222)的 CPU 对照中，前缀 4 位再消费 3 位，动作与思考的 `committed_len` 分别为 4、7，`physical_tokens` 都为 7。撤掉 KV 无法抹掉已经发生的计算。[中断测试](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/test/registered/unit/session/test_attention_eviction.py#L100-L114)也区分是否已消费输入，已消费再中断会使该状态失效。
+
+</details>
 
 <details>
 <summary>原始对照 · 转写槽位、播放进度、相机事件、OmniLiveAct 与 TokenBox</summary>
@@ -284,11 +445,18 @@ python3 -m pytest -q tests/engine/duplex/test_tool_call_ledger.py \
 
 以一张图的 `identifier` 串起编码端 E、预填充端 P、解码端 D。E 到 P 传视觉嵌入，P 到 D 传语言模型 KV。先判断哪端持有原始输入，再选择失败后的恢复路径。
 
+若像素只在 E，P 收到的布局无法重建视觉输入。传输中取消请求，还要查异步读取是否已下发。Ascend 主线的 `ABANDONED` 仍占预算，重试可能接手。记录最后一个等待者离开、读取完成和归还字节三次事件。
+
+<details>
+<summary>多模态交接 · 缺图报错、ECMooncake 异步预算、取消与加卡后的每卡吞吐</summary>
+
 1. **消费者能重算吗？** Core 主线 [`mm_metadata_only`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/inputs/engine.py#L167-L168)按模态标出只带布局的项。[`has_encoder_input`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/distributed/ec_transfer/ec_connector/utils.py#L54-L69)先查共享内存输入，再判断是否只剩占位信息。对允许缺失嵌入的非 encoder-decoder 模型，若外部编码缓存（EC）和转入的 KV 都未覆盖该项，又没有像素，[`_reject_on_missing_encoder_input`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L2340-L2371)把请求 ID 放入异常集合，最终返回 [`FINISHED_ERROR`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L3080-L3107)。重试应回到仍有原图或可重新获取嵌入的入口。
 2. **生产者要等多久？** 沿 Core [`_ec_transfer_pending`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L3236-L3244) 找 Ascend 的 `ECMooncakeConnector`。[固定版](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/connector.py#L42-L47)沿用上游调度器，替换 worker。主线[按原名注册](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/distributed/ec_transfer/__init__.py#L31-L43)，[两侧都替换](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/connector.py#L35-L49)，worker [校验协议与设备](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/worker.py#L84-L109)。开启跨编码器缓存后，生产端 [`ensure_cache_available`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/scheduler.py#L71-L108)按图像 ID 合并在途读取。`ascend_store_get_async_bytes` [默认 2 GiB](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/scheduler.py#L50-L63)，超出预算的项走同步路径。把异步等待、同步读取和模型重算分开计时。
 3. **取消能立刻回收预算吗？** 最后一个等待者离开时，[尚未下发的读取直接撤回，已下发的标为 `ABANDONED`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/scheduler.py#L161-L181)。此时相同图片的新请求仍可接手。用主线调度类和模拟的父类、worker 消息做 CPU 检查，设预算和单项各 64 字节，读取下发后取消，预算仍用满。新请求接手后无第二次下发。[命中、未命中、读取失败](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/scheduler.py#L110-L139)三种结果中，后两种在分配后发重算标记。若一直无人接手，[迟到结果被丢弃并归还预算](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/scheduler.py#L141-L159)。这只验证命令和记账，未测 Mooncake 或 NPU 传输。
 
 **什么时候值得增加 E？** [DeepInfer 的公开部署说明](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/doc/inference_deployment_qa.md#L19-L35)披露独立扩缩的 E/P/D 和[单卡视觉实例](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/doc/inference_deployment_qa.md#L77-L79)，未完全公开生产负载均衡和 KV 管理。另看 vLLM 的 [V4.1 Flash 原始 CSV](https://github.com/vllm-project/vllm-project.github.io/blob/7c5fb44dfcfeb0f85745004bf675e2a9c01ce108/assets/figures/2026-10-18-encoder-disaggregation-epd/05-deepseek-v41-epd.csv#L1-L11)，在 GB200 上用 512 道 MP-DocVQA 题跑三次，平均只输出 5.2 token。由 4P+4D 变为 4E+4P+4D，并发 16 时总吞吐增加 25.4%，每卡反降 16.4%。并发 32 时总吞吐增加 50.1%，每卡仅由 6,773.31 变为 6,775.91 token/s（约 +0.04%），TTFT p90 却从 4.01 降到 2.36 秒。要评估交互服务，可再固定总卡数，分长短回答各测一次，加上提问被替换后仍在传输的字节和过期回答数。
+
+</details>
 
 <details>
 <summary>原始对照 · DeepInfer、Dynamo、多阶段交接与双工播放的企业案例</summary>
