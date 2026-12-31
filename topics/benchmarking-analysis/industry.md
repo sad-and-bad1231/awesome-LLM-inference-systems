@@ -499,12 +499,18 @@ print(m.mean_tpot_ms, m.mean_itl_ms, m.max_output_tokens_per_s)
 
 ## Industry practice & engineering developments
 
-先核对各家实际在数什么。火山方舟按输入 token 加权算缓存命中，DeepInfer 的离线步频需要接受长度才能折算吞吐，Dynamo 的部分评分按达标请求产出的 token 计数。要与自己的实验对照，先统一接口、结束事件、质量要求和排空窗口。
+先统一接口、结束事件、质量要求和排空窗口。DeepInfer 离线步频要结合接受长度折算吞吐，Dynamo 部分评分只计达标请求的输出 token。火山方舟按输入 token 加权算缓存命中。[Go SDK 何时重试，怎样确认流结束？](#方舟-go-sdk-重试几次怎样确认流已完成)
 
 <details>
-<summary>火山方舟前缀复用与多轮历史</summary>
+<summary>火山方舟 · 前缀复用、多轮历史、重试与流结束</summary>
 
 **火山方舟如何区分前缀复用与多轮历史？** [上线前性能评测指南](https://docs.volcengine.com/docs/ark/go-live-benchmark-guide?lang=zh)分 `run_prefix.sh` 与 `run_multiturn.sh`。同机同网、相同并发和生成上限下，前者固定共享前缀与独有后缀长度，后者按会话和轮次看上下文增长。报告 TTFT 含网络往返，E2E 到最后内容包，缓存命中率按 `Σcached_tokens / Σprompt_tokens`。例如两次调用分别为 90/100 和 0/900，合并后为 9%，逐请求均值却为 45%。这是文档口径的算例，不能从接入点读数反推内部路由、KV 驻留或清退策略。
+
+#### 方舟 Go SDK 重试几次，怎样确认流已完成？
+
+用 v1.2.81 和本地 `RoundTripper` 模拟 [Chat 建流](https://github.com/volcengine/volcengine-go-sdk/blob/ed08bb39ccc2585ccf7069c89c810d6cdc46504f/service/arkruntime/client.go#L516-L538)，依次返回 429、429、200。[默认](https://github.com/volcengine/volcengine-go-sdk/blob/ed08bb39ccc2585ccf7069c89c810d6cdc46504f/service/arkruntime/config.go#L9-L56) `RetryTimes=2`，[含首次最多尝试 3 次](https://github.com/volcengine/volcengine-go-sdk/blob/ed08bb39ccc2585ccf7069c89c810d6cdc46504f/service/arkruntime/utils/retry.go#L23-L44)。两次限流都返回 `{"error":{"message":"rate"}}`，[`APIError` 429 触发重试](https://github.com/volcengine/volcengine-go-sdk/blob/ed08bb39ccc2585ccf7069c89c810d6cdc46504f/service/arkruntime/client.go#L635-L645)，实测 1 次调用发出 3 次 HTTP 请求。将[错误正文](https://github.com/volcengine/volcengine-go-sdk/blob/ed08bb39ccc2585ccf7069c89c810d6cdc46504f/service/arkruntime/client.go#L674-L688)换成 `not-json`，只发 1 次。换成空正文，`RequestError` [解包](https://github.com/volcengine/volcengine-go-sdk/blob/ed08bb39ccc2585ccf7069c89c810d6cdc46504f/service/arkruntime/model/error.go#L46-L48)出 `io.EOF`，又发 3 次。
+
+拿到流后，用 [`Recv()`](https://github.com/volcengine/volcengine-go-sdk/blob/ed08bb39ccc2585ccf7069c89c810d6cdc46504f/service/arkruntime/utils/stream_reader.go#L87-L133) 读相同正文，一份追加 `data: [DONE]` 行，另一份直接关流。两者最终都返回 `io.EOF`，只有前者置 `IsFinished=true`。单列缺终止标记的请求，建流重试不会补发后半段。
 
 </details>
 

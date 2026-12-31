@@ -18,12 +18,12 @@
 | ② [末页读回](#512-个输入-id为什么末页可以记成-127128-或-0) → [故障定位](#source-lab-ready-is-not-the-same-as-hit) | 为什么分到了页，进度也到了 512，worker 仍不能读？ |
 | ③ [多源传输](#同样命中-96-个-token数据从哪里来什么时候可用) → [P/D 交接](#交接时谁算最后一个位置) → [企业对照](#industry-practice--engineering-developments) | 哪一端补尾、采样、等回执？哪些数据根本没过网？ |
 
-用 Python [重放一条四卡 910B2 的公开记录](platform.md#复算一条真实交接)，或在固定版[串行发送四次请求](platform.md#从请求到物理槽)。前者复算 vLLM-HUST 的历史实验，后者验证下面的源码推导。
+用 Python [复算 vLLM-HUST 四卡 910B2 记录](platform.md#复算一条真实交接)，或[在固定版串行发四次请求](platform.md#从请求到物理槽)。[手动设了 KV 还会启动失败吗？](#手动设了-kv为什么仍会启动失败)
 
 因果自注意力追加一个 token 时，历史位置的表示不随之改变。Prefill 为每层留下 K/V。Decode 计算本位置的 Q/K/V，追加 K/V，用 Q 访问允许看到的历史。旧 Q 无需保存，历史投影也无需重做，稠密 attention 每步仍要读历史 K/V。**少算 prefill、少搬数据、少读 HBM 是三个独立收益。**
 
 <details>
-<summary>算容量与选指标 · BF16、GQA、分页、卸载和稀疏读取</summary>
+<summary>算容量与选指标 · BF16、GQA、分页、卸载、稀疏读取与启动预算</summary>
 
 普通全注意力、K/V 头维相等、统一精度、无分片或复制时，裸载荷字节数为 `token 数 × 层数 × 2 × KV 头数 × 头维 × 每元素字节数`。32 层、8 个 KV 头、头维 128、BF16，得到 128 KiB/token，8,192 个 token 共 1 GiB。再算尾页空槽、对齐和元数据。不要用查询头数代替 KV 头数。分布式场景按每个 rank 实际分片和复制计，MLA、滑窗及循环层分别按布局和保留长度计。
 
@@ -36,6 +36,12 @@
 | 低比特、稀疏或窗口化 | 改动存储格式、保留集合或每步读集 | 实读字节、每输出 token 耗时 TPOT、选核与质量 |
 
 沿[一次请求](#read-the-main-path-as-a-state-machine)先求[所有缓存组](https://docs.vllm.ai/en/stable/design/hybrid_kv_cache_manager/)能恢复的共同位置，再取得物理页及其有效内容。CANN 按调用方传入的槽位、页表读写。比较首字时延 TTFT 时固定输出预算，比较 TPOT 时还要对齐在用上下文长度。
+
+#### 手动设了 KV，为什么仍会启动失败？
+
+vLLM 0.32.0 与 vLLM-Ascend 0.32.0rc1 先查启动快照。假设总量 64 GiB、空闲 58 GiB，权重由本进程加载，[默认比例](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/config/cache.py#L102-L110) 0.92 要求约 58.88 GiB。即使[手动指定 8 GiB](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/engine/arg_utils.py#L1357-L1364) `--kv-cache-memory-bytes 8589934592`，[GPU 的 `request_memory`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/worker/utils.py#L716-L772) 和 [NPU 初始化](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/worker.py#L544-L557) 都会先拒绝。只把 `--gpu-memory-utilization` 调到 0.90，门槛降到 57.6 GiB，仅通过这一步检查。
+
+再查 `determine_available_memory`。手动设值跳过 KV 容量估算，[GPU](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/worker/gpu_worker.py#L647-L674) 和 [NPU](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/worker.py#L671-L694) 仍跑 `profile_run()`。对照[插件单测](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/tests/ut/worker/test_worker_v1.py#L1218-L1245)，模拟稀疏卸载把 8,192 字节收紧到 4,096，`profile_run()` 仍调用一次。
 
 </details>
 
@@ -107,20 +113,24 @@ Ascend V2 先[累加已算和本步调度长度](https://github.com/vllm-project
 | 512 / 128，仅本地 | 开分块预填充为 `ChunkedPrefill`，关则 `PrefillCacheHit`，写 `[384,512)` | 从缓存视图按页表读，K 长 512 |
 | 512 / 1，末页恢复后 | `DecodeOnly`，重写位置 511 | 同样读页表。这里还没采样首 token，不能按状态名统计生成步数 |
 
-表中最后一行若与多 token 的预填充混批，整批就不满足全 1 条件。用[CPU 分支检查](platform.md#核实注意力选路)复核。
+末行与多 token 预填充混批后，每行只调度 1 个的条件失效，见 [CPU 分支检查](platform.md#核实注意力选路)。打分时[共享前缀为何仍零命中？](#腾讯-ksanallm-共享了前缀为什么命中仍是零)
 
 **从页号算地址。** 固定版 [Core 将分组页号交给 worker 块表](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/worker/gpu/model_runner.py#L1212-L1221)。插件的 [`NPUModelRunner`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v2/model_runner.py#L139-L145) 继承 [V2 `prepare_attn`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/worker/gpu/model_runner.py#L1556-L1574)，无 PCP 时按批收集读表、计算写槽。[插件块表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v2/block_table.py#L55-L69)区分分配块长和内核块长。[`append_block_ids`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v2/block_table.py#L117-L146) 按二者之比展开页表，[`compute_slot_mappings` 内核](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/triton/v2/block_table/compute_slot_mappings.py#L73-L113) 再取页号与页内偏移。手算一个无 CP、无填充的例子，分配块 128、内核块 64、分配页 7 展成 14、15，页内位置 70 写到 `15 × 64 + 6 = 966`。若直接拿 7 当内核页号就会写错。这里的 64 仅用于验算地址。固定版[普通后端声明的内核块长为 128](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L152-L154)。
 
 **写当前槽，读历史表。** 先核对[`forward` 的写读顺序](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1356-L1379)。固定版普通自注意力后端 `AscendAttentionBackendImpl` 的 [`reshape_and_cache`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1217-L1242) 按实际 token 截取 `slot_mapping`，跨层共享的消费层跳过写入，以免覆盖生产层。[`DeviceOperator`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/device_op.py#L145-L173) 在 BNSD 路径选扩展的 NHSD scatter，普通路径调用 `torch_npu.npu_scatter_pa_kv_cache`。再看 [`forward_impl`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1295-L1306) 和 [`using_paged_attention`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/utils.py#L288-L306)，纯 decode、无滑窗、无投机且硬件支持时，普通头还需 `FULL_DECODE_ONLY` 和 `pa_shape_list` 命中才调 [`_npu_paged_attention`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1140-L1162)，否则进入 `forward_fused_infer_attention`。固定版另有大头维特判。[主线选择器](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/utils.py#L431-L444)已去掉该参数。**分页分配和执行哪个算子要分开核实。**
 
 <details>
-<summary>旁路对照 · 提示打分、主线 GPU 的写入依赖与 CANN 接口</summary>
+<summary>旁路对照 · 提示打分、GPU 写入依赖、CANN 接口与腾讯批内共享</summary>
 
 主线 [`Request.get_max_cache_hit_length`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/request.py#L382-L406) 还按提示打分起点 `prompt_logprob_start` 限制本地前缀。`prefix_cache_hit_limit` 非空或请求曾加载失败时，即使 connector 返回正数，[调度器也把外部贡献置零](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L1307-L1331)。
 
 **对照主线 GPU 路径。** vLLM [V2 `prepare_attn`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu/model_runner.py#L1791-L1811) 也分别准备读表与写槽。当后端声明 [`forward_includes_kv_cache_update=False`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/backends/flash_attn.py#L530-L537)、当前层不共享前层 KV 且 K/V 存在，[`Attention.forward`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/attention/attention.py#L620-L661) 先发 `unified_kv_cache_update`。[返回的空张量](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/attention/attention.py#L858-L880)给编译器传递读写顺序依赖。以 FlashAttention 的 FA4 稠密路径为例，[`do_kv_cache_update`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/backends/flash_attn.py#L1720-L1754) 按槽散写，`forward` 读 [`block_table` 和有效 K 长度](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/backends/flash_attn.py#L1691-L1713)。比对 [Ascend 主线](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/attention_v1.py#L1320-L1345)时要追到其内部写缓存的位置，不能在两端只搜同一个算子名。
 
 华为 CANN 9.2.X 的 [ScatterPaKvCache](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/920/API/aolapi/context/ops-transformer/aclnnScatterPaKvCache.md) 定义写入位置，[FusedInferAttentionScore](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/920/API/aolapi/context/ops-transformer/aclnnFusedInferAttentionScore.md) 也有页表参数。查旧版 9.1 [ScatterPaKvCache](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnScatterPaKvCache.md) 时注意 A2/A3 排除场景 3，[SparseFlashAttention](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnSparseFlashAttention.md) 的分页布局还要求调用方提供稀疏索引。API 规格不能替代实际选核、前缀身份、逐出或同步的证据。
+
+#### 腾讯 KsanaLLM 共享了前缀，为什么命中仍是零？
+
+`PROMPT_SCORE` [只接收一次前向能完成的打分请求](https://github.com/Tencent/KsanaLLM/blob/d4084e26ae6cdd091f80caa358b18ac079a42e39/csrc/batch_scheduler/prompt_score/prompt_score_backend.cpp#L14-L34)。开启 [`enable_intra_batch_prefix_cache`](https://github.com/Tencent/KsanaLLM/blob/d4084e26ae6cdd091f80caa358b18ac079a42e39/docs/technology/design/prompt_score_scheduler.md#L108-L116) 后，[批内前缀树](https://github.com/Tencent/KsanaLLM/blob/d4084e26ae6cdd091f80caa358b18ac079a42e39/csrc/batch_scheduler/prompt_score/prompt_score_backend.cpp#L45-L91)只为本批入选请求生成 `shared_req_ids`。[同批输入](https://github.com/Tencent/KsanaLLM/blob/d4084e26ae6cdd091f80caa358b18ac079a42e39/csrc/batch_scheduler/prompt_score/prompt_score_scheduler_test.cpp#L140-L170) `[1,2,3,4]` 和 `[1,2,9,8]`，后者共享 2 位。把 logits 切片起点改为 1，只共享 1 位。两种情况下 `kv_cache_blocks` 都为空，`prefix_cache_len=0`。再看[两个在途批次](https://github.com/Tencent/KsanaLLM/blob/d4084e26ae6cdd091f80caa358b18ac079a42e39/csrc/batch_scheduler/prompt_score/prompt_score_scheduler_test.cpp#L280-L309)，第二批首条的共享列表为空，跨批没有可复用的请求 KV。
 
 </details>
 
@@ -247,7 +257,7 @@ python3 -m pytest -q \
 
 </details>
 
-**加载出错，沿错误类型追到实际补算。** 先看 [`kv_load_failure_policy`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/kv_transfer.py#L117-L122)，默认 [`fail` 结束受影响请求](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L3085-L3098)。下列重试均以连接器能上报相应错误、策略为 `recompute` 为前提。还需检查原生 worker 是否先断言失败。
+**加载出错，沿错误类型追到实际补算。** 先看 [`kv_load_failure_policy`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/kv_transfer.py#L117-L122)，默认 [`fail` 结束受影响请求](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/core/sched/scheduler.py#L3085-L3098)。重试须设 `recompute` 且连接器能上报相应错误。先查原生 worker 是否触发断言。[Tair 会再读坏页吗？](#阿里-tair-读失败后会再次加载同一批坏页吗)
 
 | 失败信号 | 有效前缀如何处理 | 正确性观察点 |
 |---|---|---|
@@ -473,11 +483,15 @@ Refreshed source walk: [vLLM main 5cff913](https://github.com/vllm-project/vllm/
 **对象什么时候能发布和回收？** 对照 [Mooncake 的可读副本与租约](https://github.com/kvcache-ai/Mooncake/blob/674ad731b169b31ba6515f5622f9fff16111d5b0/mooncake-store/src/master_service.cpp#L4749-L4787) 和阿里 [Tair `FinishWrite`](https://github.com/alibaba/tair-kvcache/blob/1a19292664ba2039f5f7f76bf299b33dc86d829c/src/master/manager/cache_manager.cc#L2015-L2109)，读者先需要已发布版本，设备可读还要核对复制完成。[Tair #614](https://github.com/alibaba/tair-kvcache/pull/614) 把过期和物理回收分开。进程内跟踪的对象写入过期时，[`ExpireSession`](https://github.com/alibaba/tair-kvcache/blob/20740c7f56fd2449b0ee07a2275317db377196f9/src/master/manager/kv_meta_manager.cc#L2371-L2441) 必须确认移除了同一代 `WRITING` 记录，原后端仍注册且[声明能隔离迟到的写入](https://github.com/alibaba/tair-kvcache/blob/20740c7f56fd2449b0ee07a2275317db377196f9/src/master/data_storage/data_storage_backend.h#L190-L192)。否则即使元数据已删，物理分配也可能保留。
 
 <details>
-<summary>主机缓冲区和轮询 · CRC 错误、QAT 解压、RDMA 延迟与吞吐的不同变化</summary>
+<summary>读取与重试 · CRC 错误、QAT 解压、RDMA 轮询和 Tair 坏页</summary>
 
 **目标缓冲区变了，能否交给下游？** [Mooncake v0.3.15-rc1](https://github.com/kvcache-ai/Mooncake/releases/tag/v0.3.15-rc1) 的 [`batch_get_compressed_into`](https://github.com/kvcache-ai/Mooncake/blob/v0.3.15-rc1/mooncake-integration/store/store_py.cpp#L3723-L3764) 跳过已识别的设备目的地址，逐对象同步解压到调用方主机内存。发布前检查[逐项返回值](https://github.com/kvcache-ai/Mooncake/blob/4a729293cd7629cb78b767823f1eb7541d636a6f/mooncake-store/src/compression/README.md#L112-L121)。容量不足在写前返回，后期 CRC 错误却可能已修改内容。[#6777](https://github.com/kvcache-ai/Mooncake/pull/6777) 在 Intel QAT、本地 TCP Store、每批 16 × 4 MiB 合成 BF16、深度 8、每路径 12 个样本下，从 Python bytes 再复制改成直接输出到目标主存，批耗时中位数 37.594→25.594 ms。该对照测的是主机读路径，未测 attention 或跨机吞吐。
 
 **完成多久后才被观察到？** [Mooncake Store-RS #6699](https://github.com/kvcache-ai/Mooncake/pull/6699) 在提交后先查一次状态，再用 [10 µs 起、倍增至 2 ms 的轮询间隔](https://github.com/kvcache-ai/Mooncake/blob/f80ed5ab61e302d9ba1d61930204de4c0587cdd8/mooncake-store-rs/crates/mooncake-store-client/src/transport.rs#L1995-L2024)，还受请求截止与停滞超时限制。作者在两台 Xeon Platinum 8558、TENT RDMA、注册 DRAM 上与固定等 2 ms 对照，每项 3 轮、每轮 30 s，取三轮中位数。单 worker 读 360 KiB，GET P50 从 2.476 降到 0.438 ms。8 CPU、8 worker、每批 16 × 360 KiB 时，吞吐上升 2.4%，GET P99 却从 10.675 升到 12.239 ms。固定并发时发压量也变了，不能外推等 QPS 下的尾延迟，更不能套到 C++ 客户端。
+
+#### 阿里 Tair 读失败后会再次加载同一批坏页吗？
+
+用 [vLLM 连接器的三组测试](https://github.com/alibaba/tair-kvcache/blob/457e2906d4dd2de6a59652551369b5820c076031/kv_cache_manager/py_connector/test/test_scheduler_state.py#L241-L293)对照同一请求重入队列。单组首次命中两块外部 KV，分配 `[100,101,102]` 后[上报坏页](https://github.com/alibaba/tair-kvcache/blob/457e2906d4dd2de6a59652551369b5820c076031/kv_cache_manager/py_connector/vllm/connector_scheduler.py#L652-L678) `invalid_block_ids={101}`。选择 `recompute` 时，[重查返回](https://github.com/alibaba/tair-kvcache/blob/457e2906d4dd2de6a59652551369b5820c076031/kv_cache_manager/py_connector/vllm/connector_scheduler.py#L451-L499) `(0, False)`，保留本地命中，避免反复加载坏页。只发生抢占则仍可匹配。若分配快照有多张块表，已尝试外部加载后即使没有报错，重查也不给外部命中。
 
 </details>
 

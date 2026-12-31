@@ -325,7 +325,7 @@ def check(root):
                   f"{pending} 篇全文待核", f"{cards} 篇有五段记录", f"{total-cards} 篇为简述"):
         if label not in topic_index:
             issues.append(f"topic index missing current count: {label}")
-    global_surveys = [line for line in section(home, "## Surveys — start here", "\n## ").splitlines() if re.match(r"^\| [^|]+\| \[", line)]
+    global_surveys = [line for line in section(home, "## Surveys — 综述选读", "\n## ").splitlines() if re.match(r"^\| [^|]+\| \[", line)]
     for row in global_surveys:
         uid = first_source_id(row)
         if uid:

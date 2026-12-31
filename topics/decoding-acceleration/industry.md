@@ -385,7 +385,7 @@ SGLang 用观测掩码把未验证的位置与已拒绝的位置分开。若打�
 
 ### 验证一整窗，拒绝后究竟留下了什么？
 
-沿同一请求检查**恢复分布、被接受的路径、下一步读取的状态**。树验证里，接受长度相同仍可能走过不同的节点。
+逐请求检查**恢复分布、接受路径和下一步状态**。树上等长路径可能经过不同节点。[语法在第二位结束，第三位还提交吗？](#sglang-验收三位为何只提交两位)
 
 **输出和状态为什么错开一位？** 按 [SAGE 的单轮示例](https://workbench.sage.org.ai/#/topics/speculative-decoding)，已知但尚待计算的末 token 是 `x`，目标模型一次读入 `x a b c`。若接受 `a`、拒绝 `b` 并纠正为 `d`，本轮新输出是 `a d`，新保留的目标状态却对应 `x a`；下一轮从 `d` 开始算。若全部接受且未触发停止条件，待算的是奖励 token。检验回滚时，拿相同前缀的纯 AR 重放对齐**下一轮**的 logits，别只核对本轮接受了几个。
 
@@ -407,7 +407,7 @@ SGLang 用观测掩码把未验证的位置与已拒绝的位置分开。若打�
 </details>
 
 <details>
-<summary>状态提交 · 流水级旧请求槽、压缩块跨界、ReplaySSM 环与提交核的分派</summary>
+<summary>状态提交 · 流水级旧槽、压缩块跨界、ReplaySSM 环、提交核与语法终止</summary>
 
 **谁把状态写回哪一行？** [SGLang #40001](https://github.com/sgl-project/sglang/pull/40001) 的末级流水段已提交 KDA 状态，前级只转发验证结果，下一轮便从旧状态出发。延迟返回时，当前批次的行序也可能已经改变；修复用[前向时的请求槽快照](https://github.com/sgl-project/sglang/blob/4407a21f3c390b4c34c367ac8a7eddaa45138f56/python/sglang/srt/managers/scheduler_pp_mixin.py#L53-L69)，在[推进序列长度前按原批次给非末级提交](https://github.com/sgl-project/sglang/blob/4407a21f3c390b4c34c367ac8a7eddaa45138f56/python/sglang/srt/managers/scheduler_pp_mixin.py#L1237-L1289)。作者在 GB300、GLM-5.3-Flash、PP2×TP2、MTP 的 200 道 GSM8K 上，准确率从 74.5% 恢复到 99.0%，平均接受长度反从 3.51 降到 3.39。复测时交错两条接受长度不同的请求，逐级核对请求槽、提交位置和下一步输出。
 
@@ -418,6 +418,10 @@ SGLang 用观测掩码把未验证的位置与已拒绝的位置分开。若打�
 1. **何时折回 checkpoint？** [worker 取实际 query 长度与接受行数](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/v1/worker/replayssm_utils.py#L232-L251)，[推进游标](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/v1/worker/replayssm_utils.py#L329-L351)。令 B=16，当前验证 4 行，采样后保留 2 行（含基础行）。旧历史为 12 时恰好放下，提交后有 14 行；旧历史为 13 时，虽然 13+2 仍小于 16，验证前却要容纳 13+4，故先折回旧历史，提交后仅留 2 行。让两批接受长度相同、只改变旧历史，查 flush 次数与下一轮 logits，才能看出拒绝后的状态成本。
 2. **还是同一个验证核吗？** [verify 的宽度上限和行数](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/model_executor/layers/mamba/ops/gdn_replayssm.py#L641-L666) 分别来自 K+1 与 `cu_seqlens` 的行数；[选核表](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/model_executor/layers/mamba/ops/replayssm_config.py#L79-L117) 看验证行数 × 本 rank 的 value heads。以 FP32 state、头维 128、32 个 value heads 为例，K=3 时 H200 路径在 16 行切到单 warp FP32 FMA，[capability family 100](https://github.com/vllm-project/vllm/blob/562b8b37a009ec6062cb0de38ff5856af980c5cd/vllm/model_executor/layers/mamba/ops/replayssm_config.py#L15-L21) 在 32 行才切；K=4 则两者都走 whole-tile。改变 K 时不能只看接受率。作者在单 H200、Qwen3.6-35B-A3B-FP8、FP32 state、SPEED-Bench 4K 低熵、并发 128 下，MTP3 从 4,657 到 4,940 **输出 tok/s**，DFlash7 从 4,031 到 4,579；后者相对增益更大，绝对吞吐仍低。各自对照的是不开 replay 的同一投机方法，非 AR。
 3. **提交核与验证核分开计。** [SGLang #51053](https://github.com/sgl-project/sglang/pull/51053) 在 [commit](https://github.com/sgl-project/sglang/blob/68aa558e6e57f93a3cc73d1332d3cee48f73d28f/python/sglang/kernels/ops/attention/linear/gdn_replayssm_spec_decode.py#L1662-L1706) 才区分更新活跃 checkpoint 与另存指定步快照。即使没有行跨边界，传入两份 track 张量也会改变[分派门槛](https://github.com/sgl-project/sglang/blob/68aa558e6e57f93a3cc73d1332d3cee48f73d28f/python/sglang/kernels/ops/attention/linear/gdn_replayssm_spec_decode.py#L55-L108)：SM 10.x、16 行环、半精度 checkpoint 与环、FP fusion 和形状均合格时，tiled 版要求的程序数从每 SM 16 个降至 4 个；FP32 仍走原核。对照应拆成不传 track、传入但不跨界、实际跨界三组，同时核对 checkpoint 和游标。
+
+#### SGLang 验收三位，为何只提交两位？
+
+SGLang v1.0.1 的 Spec V2 [回归用例](https://github.com/sgl-project/sglang/blob/48602b700b00aab999a28a1925c8012bec4c604a/test/registered/unit/managers/test_batch_result_processor_spec_grammar.py#L319-L344)给出 `stride=4`、`accept_len=3` 和 `[101,102,103,0]`。[`resolve_output_ids`](https://github.com/sgl-project/sglang/blob/48602b700b00aab999a28a1925c8012bec4c604a/python/sglang/srt/managers/scheduler_components/batch_result_processor.py#L1080-L1140) 在 `beam_group=None` 时逐个推进语法状态，语法在 102 处终止，保留 `[101,102]`。[KV 按保留长度提交](https://github.com/sgl-project/sglang/blob/48602b700b00aab999a28a1925c8012bec4c604a/python/sglang/srt/managers/scheduler_components/batch_result_processor.py#L1026-L1064)，`kv_committed_len` 增 2。让采样屏障先解析一次，再处理结果，确认语法状态机没有重复接收这两个 ID。
 
 </details>
 

@@ -4,7 +4,7 @@
 
 ## Technical Topics
 
-**第一次读，可以从一个前缀命中开始。** 沿[请求路径](topics/kv-cache-memory/industry.md#start-here-follow-one-request)区分命中与就绪，用[单卡校准示例](topics/README.md#先在一张卡上校准前缀命中)推算可复用长度，再查[相同文本更换上下文的对照](topics/kv-cache-memory/papers/README.md#同题对照)。推算值、作者报告和独立实测分别标明。
+**最短工程入口**　[沿 vLLM 与 Ascend 追一次前缀命中](topics/kv-cache-memory/industry.md#start-here-follow-one-request)，用[单卡示例](topics/README.md#先在一张卡上校准前缀命中)算出还需重算几个 token，再查[相同文本更换上下文的对照](topics/kv-cache-memory/papers/README.md#同题对照)。
 
 [八专题目录](topics/README.md) · [八组企业与上游实践](topics/README.md#同一问题企业和上游分别改了哪一层) · [跨专题诊断](topics/README.md#跨专题的六个判断) · [离线阅读与比较](CURATION.md#离线同题比较)
 
@@ -41,7 +41,9 @@
 
 [2026 社区年鉴](communities/README.md#2026-社区年鉴) · [98 个上游仓库](communities/README.md#open-source-systems--grouped-by-execution-boundary) · [研究组与社区](communities/README.md#research-source-directory--stable-roles) · [组织公开项目](topics/README.md#vllm-hust-公开项目)
 
-## Surveys — start here
+<a name="surveys--start-here"></a>
+
+## Surveys — 综述选读
 
 **4 global surveys** covering LLM inference and serving. Specialized surveys are part of their technical topics.
 
