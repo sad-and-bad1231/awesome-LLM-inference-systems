@@ -1,8 +1,8 @@
 # Anthropic
 
-Anthropic publishes **model-family tradeoffs and serving API behavior**, but comparatively little public detail about its internal inference kernels or scheduler. This distinction is intentional.
+用 [Claude 的前缀回查规则](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#how-automatic-prefix-checking-works)设计相邻两次请求。先在第 15 个位置写入，随后分别只在第 34、35 个位置设置断点。假设没有其他写入且缓存仍有效，前者能查到第 15 个位置，后者最远到第 16 个。用返回的缓存读取量确认，勿从 API 推断服务端页大小。
 
-[← Organizations](../README.md#organizations)
+[← Organizations](README.md) · [缓存与内存](../topics/kv-cache-memory/industry.md)
 
 <a name="claude-model-families-catalog-checked-2026-12-11"></a>
 

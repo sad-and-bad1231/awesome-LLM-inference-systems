@@ -1,8 +1,8 @@
 # Ant Group
 
-Inference-relevant work from **Ant Group and its credited collaborators**. Ant also develops foundation models, but this page prioritizes executable low-level performance mechanisms over model marketing.
+**形状相同，耗时差在哪里？** [cuLA 的 SM80 变长预填充表](https://github.com/inclusionAI/cuLA/blob/822bea730a303967b9f21e77a1ea98ebcf5478fe/BENCHMARK_KDA_SM80.md#L27-L36)中，10 条序列、总长 4,096 时，均匀和偏斜输入相对 FLA 的加速比分别为 1.30 与 1.15。记录总长之外还要保留长度分布。这里是 KDA 前向，不能套用下文 Hopper 卡内并行或另一条 Lightning Attention 解码路径的结果。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [SM80 反例](china-engineering.md#算子与异构执行) · [专题对照](../topics/kernels-compilers/industry.md)
 
 ## First-party / jointly maintained inference mechanisms
 

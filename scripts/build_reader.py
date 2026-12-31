@@ -8,26 +8,28 @@ from urllib.parse import urljoin, urlsplit
 
 import mistune
 
-from check_catalog import EXPERIMENT, GROUP, PENDING, ROW, SCOPES, TOPICS, anchors, check, release_pins
+from check_catalog import (EXPERIMENT, EXPLICIT, GROUP, HEADING, LINK, PENDING, ROW,
+                           SCOPES, TOPICS, anchors, check, fixed_experiment,
+                           paper_chapters, prose_lines, release_pins)
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://github.com/sad-and-bad1231/awesome-LLM-inference-systems/blob/main/'
-MD = mistune.create_markdown(escape=True, plugins=['table', 'strikethrough'])
 FIELDS = ['problem', 'gap', 'approach', 'evidence', 'takeaway']
 
 
 def render(value, path):
-    value = re.sub(r'^<a name="[^"]+"></a>$', '', value, flags=re.M)
-    html = MD(value.replace('<br>', '\n\n'))
-    # The downloaded file has no local Markdown siblings.
-    def href(m):
-        url = urljoin(BASE + path, m[1])
-        return f'href="{url}" target="_blank" rel="noopener noreferrer"'
-    return re.sub(r'href="([^"]*)"', href, html)
+    md = mistune.create_markdown(renderer=InlineLinks(path), plugins=['table', 'strikethrough'])
+    html = md(EXPLICIT.sub('', value)).replace('&lt;br&gt;', '<br>')
+    # Historical evidence stays available without repeating it in the main reading path.
+    # Only restore a plain, attribute-free disclosure. Summary text is already escaped.
+    html = re.sub(r'<p>&lt;details&gt;\n&lt;summary&gt;([^<\n]+)&lt;/summary&gt;</p>'
+                  r'(.*?)<p>&lt;/details&gt;</p>',
+                  r'<details><summary>\1</summary>\2</details>', html, flags=re.S)
+    return html
 
 
 class InlineLinks(mistune.HTMLRenderer):
-    """Keep searchable source text alongside escaped, inline-only reader markup."""
+    """Use the same safe links for Markdown documents and searchable inline fields."""
 
     def __init__(self, path):
         super().__init__(escape=True)
@@ -72,9 +74,62 @@ def paper(line, path, group, number):
                 pending=bool(PENDING.search(line)))
 
 
+def resource(path, text, kind='专题', topic=-1, name=None):
+    """Heading offsets include H1–H6 so deep links work in lazy-loaded articles."""
+    sections, aliases = {}, []
+    offset = 0
+    for line in prose_lines(text):
+        alias = EXPLICIT.fullmatch(line)
+        if alias:
+            aliases.append(alias[1])
+        if HEADING.match(line):
+            key = next(iter(anchors(line)))
+            slug = key
+            suffix = 0
+            while slug in sections:
+                suffix += 1
+                slug = f'{key}-{suffix}'
+            for label in [slug, *aliases]:
+                sections[label] = offset
+            aliases = []
+            offset += 1
+    # Bookmark aliases may precede the article title.
+    title = re.search(r'^# (.+)$', text, re.M)
+    return dict(name=name or (title[1] if title else path), path=path, kind=kind,
+                topic=topic, sections=sections, html=render(text, path))
+
+
+def redirects(path, text):
+    """Use the visible compatibility index as the single source for legacy links."""
+    for line in text.splitlines():
+        keys = EXPLICIT.findall(line)
+        if keys and (link := LINK.search(line)):
+            dest, _, section = urljoin(path, link[1]).partition('#')
+            for key in keys:
+                yield path + '#' + key, [dest, section]
+
+
+def outline(text):
+    """Keep chapter introductions and analysis. The dated rows live in the comparison UI."""
+    lines = []
+    table = False
+    for line in text.splitlines():
+        if line.startswith('| Year | Paper |'):
+            table = True
+        if table and not line.startswith('|'):
+            table = False
+        if not table:
+            lines.append(line)
+            if line.startswith('##### '):
+                lines.append('\n[查看本组论文](#' + next(iter(anchors(line))) + ')')
+    return '\n'.join(lines)
+
+
 def catalog():
     topics, groups, papers, resources = [], [], [], []
-    index = (ROOT / 'topics/README.md').read_text()
+    docs = {p.relative_to(ROOT).as_posix(): p.read_text(encoding='utf8')
+            for p in sorted((ROOT / 'topics').rglob('*.md'))}
+    index = docs['topics/README.md']
     platform = index.split('## 固定实验平台\n')[1].split('\n## ')[0]
     baseline = dict(
         pair=' + '.join(f'{label} {tag}' for label, tag, _, _ in release_pins(index)),
@@ -83,60 +138,65 @@ def catalog():
         guide=render(platform.split('### 验证范围\n')[1], 'topics/README.md'),
     )
     names = dict((m[2], m[1]) for m in re.finditer(
-        r'^\| \[(.+?)\]\(([-a-z]+)\.md#固定平台实验\)', platform, re.M))
+        r'^\| \[(.+?)\]\(([-a-z]+)/platform\.md#固定平台实验\)', platform, re.M))
+    legacy = {}
     for i, name in enumerate(TOPICS):
-        path = f'topics/{name}.md'
-        text = (ROOT / path).read_text()
-        front, body = text.split('## Papers (', 1)
-        intro, compare = front.split('## 同题对照\n', 1)
-        experiment = intro.split('### 固定平台实验\n')[1].split('### 上游与跨平台资料\n')[0]
-        # The panel supplies a common version line above its topic-specific details.
-        experiment = experiment.strip().split('\n\n', 1)[1]
+        root = f'topics/{name}'
+        landing = root + '.md'
+        legacy.update(redirects(landing, docs[landing]))
+        path = root + '/papers/README.md'
+        lab = root + '/platform.md'
+        experiment = fixed_experiment(docs[lab]).strip().split('\n\n', 1)[1]
+        compare = docs[path].split('## 同题对照\n', 1)[1]
         lead, compare = compare.split('**从上游到企业实现**')
         bridge, compare = compare.split('**重点问题**')
         compare, menu = compare.split('### 问题速查')
-        topic = dict(slug=name, name=names[name], experiment=render(experiment, path),
-                     lead=render(lead, path), bridge=render(
-            re.sub(r'\[([^\]]+)\]\(#[^)]+\)', r'\1', bridge), path), cases=[])
+        topic = dict(slug=name, name=names[name], experiment=render(experiment, lab),
+                     lead=render(lead, path), bridge=render(bridge, path), cases=[])
         topics.append(topic)
         lookup = {}
-        inline = InlineLinks(path)
-        aliases = []
-        for line in body.splitlines():
-            if not line.strip():
-                continue
-            # A renamed question retains its previous anchors directly above the heading.
-            alias = re.fullmatch(r'<a name="([^"]+)"></a>', line)
-            if alias:
-                aliases.append(alias[1])
-                continue
-            if GROUP.match(line):
-                direction = line[4:].rsplit(' (', 1)[0]
-            elif line.startswith('#### '):
-                family = line[5:]
-            elif line.startswith('##### '):
-                question = line[6:]
-                key = next(iter(anchors(line)))
-                if key in lookup:
-                    raise ValueError(question)
-                group = len(groups)
-                lookup[key] = group
-                groups.append(dict(id=group, topic=i, direction=direction,
-                                   family=family, name=question, anchors=[key, *aliases],
-                                   note='', ids=[]))
-            elif line.startswith('**同题辨析** · '):
-                groups[group]['note'] = line.split(' · ', 1)[1]
-                inline.add_to(groups[group], 'note')
-            elif ROW.match(line):
-                item = paper(line, path, group, len(papers))
-                groups[group]['ids'].append(item['id'])
-                papers.append(item)
+        direction = None
+        for filename, body in paper_chapters(docs, name).items():
+            chapter = root + '/papers/' + filename
+            inline = InlineLinks(chapter)
             aliases = []
+            family = None
+            for line in body.splitlines():
+                if not line.strip():
+                    continue
+                alias = EXPLICIT.fullmatch(line)
+                if alias:
+                    aliases.append(alias[1])
+                    continue
+                if GROUP.match(line):
+                    direction = line[4:].rsplit(' (', 1)[0]
+                elif line.startswith('#### '):
+                    family = line[5:]
+                elif line.startswith('##### '):
+                    question = line[6:]
+                    key = next(iter(anchors(line)))
+                    if not direction or not family or key in lookup:
+                        raise ValueError(question)
+                    group = len(groups)
+                    lookup[key] = group
+                    groups.append(dict(id=group, topic=i, direction=direction, path=chapter,
+                                       family=family, name=question, anchors=[key, *aliases],
+                                       note='', ids=[]))
+                elif line.startswith('**同题辨析** · '):
+                    groups[group]['note'] = line.split(' · ', 1)[1]
+                    inline.add_to(groups[group], 'note')
+                elif ROW.match(line):
+                    item = paper(line, chapter, group, len(papers))
+                    groups[group]['ids'].append(item['id'])
+                    papers.append(item)
+                aliases = []
         for key, g in lookup.items():
             entry = groups[g]
             count = len(entry['ids'])
-            if not entry['note'] or not count or f'](#{key})（{count}）' not in menu:
+            filename = Path(entry['path']).name
+            if not entry['note'] or not count or f']({filename}#{key})（{count}）' not in menu:
                 raise ValueError(entry['name'])
+        inline = InlineLinks(path)
         for line in compare.splitlines():
             if not line.startswith('| **'):
                 continue
@@ -145,52 +205,50 @@ def catalog():
             if not scope:
                 raise ValueError(f'Missing verification scope: {label}')
             question, links = label.split('<br>')
-            targets = [(title, lookup[key]) for title, key in
-                       re.findall(r'\[([^\]]+)\]\(#([^)]+)\)', links)]
             resolved = []
-            for label, g in targets:
+            for title, filename, key in re.findall(r'\[([^\]]+)\]\(([^#)]+)#([^)]+)\)', links):
+                g = lookup[key]
+                if Path(groups[g]['path']).name != filename:
+                    raise ValueError(f'Wrong comparison chapter: {title}')
                 entries = [papers[k] for k in groups[g]['ids']]
-                exact = [p for p in entries if p['title'].split(':')[0].strip() == label.strip()]
-                choices = exact or [p for p in entries if p['title'].startswith(label.strip())]
+                exact = [p for p in entries if p['title'].split(':')[0].strip() == title.strip()]
+                choices = exact or [p for p in entries if p['title'].startswith(title.strip())]
                 if len(choices) != 1:
-                    raise ValueError(f'Ambiguous comparison: {label}')
-                resolved.append((label.strip(), g, choices[0]['id']))
-            if not targets:
+                    raise ValueError(f'Ambiguous comparison: {title}')
+                resolved.append((title.strip(), g, choices[0]['id']))
+            if not resolved or len(resolved) != len(LINK.findall(links)):
                 raise ValueError(label)
             topic['cases'].append(dict(name=question.strip('*'), evidence=evidence,
                                        gap=gap[:scope.start()], scope=scope[1],
                                        plan=scope[2], targets=resolved))
             inline.add_to(topic['cases'][-1], 'evidence', 'gap', 'plan')
-        for part in intro.split('\n## ')[1:]:
-            heading, section = part.split('\n', 1)
-            resources.append(dict(name=names[name]+' · '+heading, kind='专题', topic=i,
-                                  anchor=next(iter(anchors('## ' + heading))), html=render(section, path)))
-    for name, body in [
-        ('vLLM-HUST 公开项目', index.split('### vLLM-HUST 公开项目')[1].split('\n## ')[0]),
-        ('跨专题的六个判断', index.split('### 跨专题的六个判断')[1].split('### 同一问题')[0]),
-        ('企业与上游对照', index.split('### 同一问题')[1].split('### 证据怎么读')[0].split('\n', 1)[1]),
-        ('证据怎么读', index.split('### 证据怎么读')[1].split('[离线比较器')[0])
-    ]:
-        resources.insert(0, dict(name=name, kind='专题', topic=-1,
-                                 html=render(body, 'topics/README.md')))
-    for path, title in [('frontiers/README.md', '研究前沿与待观察方向'),
+        for file, kind in [(root + '/industry.md', '工业'), (lab, '平台'),
+                           (landing, '专题'), (path, '研究导读')]:
+            resources.append(resource(file, docs[file], kind, i))
+        for filename, body in paper_chapters(docs, name).items():
+            resources.append(resource(root + '/papers/' + filename, outline(body), '研究导读', i))
+    for path, title in [('topics/README.md', '专题目录与跨专题诊断'),
                         ('topics/attention-fusion-map.md', 'Attention 与融合路径'),
-                        ('README.md', '全局综述')]:
-        text = (ROOT / path).read_text()
-        if path == 'README.md':
-            text = text.split('## Surveys')[1].split('## Technical Topics')[0]
-        resources.append(dict(name=title, kind='专题', topic=-1, html=render(text, path)))
-        if path == 'frontiers/README.md':
-            headings = re.findall(r'^#{2,3} .+$', text, re.M)
-            resources[-1].update(path=path, sections=[next(iter(anchors(h))) for h in headings])
-    for folder in ['communities', 'organizations']:
-        for file in sorted((ROOT / folder).glob('*.md')):
-            text = file.read_text()
-            resources.append(dict(name=text.splitlines()[0].strip('# '), path=file.relative_to(ROOT).as_posix(),
-                                  kind='上游' if folder == 'communities' else '企业',
-                                  topic=-1, html=render(text, file.relative_to(ROOT).as_posix())))
+                        ('README.md', '首页与全局综述'), ('CURATION.md', '维护与证据规则')]:
+        resources.append(resource(path, (ROOT / path).read_text(), name=title))
+    for folder, kind in [('frontiers', '前沿'), ('communities', '上游'), ('organizations', '企业')]:
+        for file in sorted((ROOT / folder).rglob('*.md')):
+            path = file.relative_to(ROOT).as_posix()
+            text = file.read_text(encoding='utf8')
+            if path == 'frontiers/README.md':
+                legacy.update(redirects(path, text))
+            if path in {'communities/engineering-map.md', 'communities/research-labs.md',
+                        'organizations/china-engineering.md', 'organizations/global-engineering.md'}:
+                category = '工程索引'
+            elif path in {'organizations/README.md', 'organizations/SOURCE_CHRONOLOGY.md'}:
+                category = '专题'
+            else:
+                category = kind
+            resources.append(resource(path, text, category))
+    order = ["工业", "平台", "前沿", "专题", "工程索引", "上游", "企业", "研究导读"]
+    resources.sort(key=lambda r: (order.index(r["kind"]), r["path"].endswith("frontier-scan.md")))
     return dict(topics=topics, groups=groups, papers=papers, resources=resources,
-                baseline=baseline)
+                baseline=baseline, legacy=legacy)
 
 
 if __name__ == '__main__':

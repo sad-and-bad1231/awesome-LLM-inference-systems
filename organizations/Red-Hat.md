@@ -1,8 +1,8 @@
 # Red Hat / llm-d
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [分布式服务](../topics/distributed-serving/industry.md)
 
-Red Hat is a founding contributor and distributor of **llm-d**, not the sole owner of its router or vLLM. Follow the distinction from desired service state to an individual request:
+Red Hat 参与的 llm-d 是多方共建项目。对 [v1.1.0 的条件解码判断](https://github.com/llm-d/llm-d-router/blob/v1.1.0/pkg/epp/framework/plugins/scheduling/profilehandler/disagg/prefix_based_pd_decider.go#L194-L223)，带上条件请求头并设正阈值。找不到主解码端点时会返回未命中。若有端点但计算是否需要远端预填充时报错，则记日志并继续转发。比较[端点评分](IBM.md)时要把这两类结果分开。
 
 | Boundary | Primary source | What it decides |
 |---|---|---|

@@ -11,7 +11,8 @@ class TestPlatform(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         paths = ["README.md", "topics/README.md", "topics/attention-fusion-map.md"]
-        paths.extend(f"topics/{name}.md" for name in TOPICS)
+        paths.extend(f"topics/{name}/{layer}" for name in TOPICS
+                     for layer in ("platform.md", "papers/README.md"))
         cls.docs = {path: (ROOT / path).read_text(encoding="utf8") for path in paths}
 
     def changed(self, path, old, new):
@@ -27,12 +28,12 @@ class TestPlatform(unittest.TestCase):
 
     def test_floating_experiment_source(self):
         sha = release_pins(self.docs["topics/README.md"])[1][-1]
-        self.assertTrue(self.changed("topics/kernels-compilers.md", f"/blob/{sha}/", "/blob/main/"))
+        self.assertTrue(self.changed("topics/kernels-compilers/platform.md", f"/blob/{sha}/", "/blob/main/"))
 
     def test_missing_or_duplicate_scope(self):
         for replacement in ("", "<br>**本版观测** · A<br>**代理实验** · "):
             with self.subTest(replacement=replacement):
-                issues = self.changed("topics/kernels-compilers.md", "<br>**本版观测** · ", replacement)
+                issues = self.changed("topics/kernels-compilers/papers/README.md", "<br>**本版观测** · ", replacement)
                 self.assertTrue(any("verification scope" in issue for issue in issues))
 
     def test_wrong_scope_total(self):

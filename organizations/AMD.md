@@ -1,8 +1,12 @@
 # AMD
 
-**ROCm inference execution**, with emphasis on reusable GPU kernels and their connection to serving engines.
+[← Organizations](README.md) · [混批对照](global-engineering.md#同一批请求会触发哪条路径) · [专题对照](../topics/kernels-compilers/industry.md)
 
-[← Organizations](../README.md#organizations)
+## 从批内行数定位 QKV 投影分块
+
+在 [ATOM v0.1.13](https://github.com/ROCm/ATOM/releases/tag/v0.1.13) 追一次 GLM 单体内核构建。先核对[每个线程块的 wave 数](https://github.com/ROCm/ATOM/blob/v0.1.13/atom/models/glm52/mono/kernels/geometry.py#L19-L20)和[权重格式判定](https://github.com/ROCm/ATOM/blob/v0.1.13/atom/models/glm52/mono/kernels/kernel.py#L292-L301)，再看 [`SAMPLE_TILE` 赋值](https://github.com/ROCm/ATOM/blob/v0.1.13/atom/models/glm52/mono/kernels/kernel.py#L394-L400)。这里连续调用[两个选择函数](https://github.com/ROCm/ATOM/blob/v0.1.13/atom/models/glm52/mono/kernels/layout.py#L303-L322)，第一个的返回值可能被第二个改写。
+
+固定 8 行、每个 wave 一头、外置索引器。`FP8_BLOCK128` 两步均为 8。把权重换为 `BF16_ABSORB_FP8`，第一步退到 6，第二步又回到 8。普通 `BF16` 两步均为 6。定位性能变化时要记录最终分块和权重格式，测量条件见下方 #4396。
 
 | Project | Role | Official source |
 |---|---|---|
@@ -35,7 +39,7 @@ A separate change lives in **vLLM**. [0.36.0](https://github.com/vllm-project/vl
 
 Read the [Quark export](https://huggingface.co/amd/GLM-5.3-Quark-MXFP4-AttnFP8/blob/3710dfe1d0df5f6f001f2fa173db57ab7b8755aa/config.json) before inferring precision from the [checkpoint name](https://huggingface.co/amd/GLM-5.3-Quark-MXFP4-AttnFP8/blob/3710dfe1d0df5f6f001f2fa173db57ab7b8755aa/README.md). The global weight rule uses FP4 groups of 32; **439 named attention overrides** instead use 128×128 FP8 E4M3 weight blocks and dynamic FP8 input groups of 128. The exported `kv_cache_quant_config` is empty. Look up the actual cache dtype in the runtime experiment.
 
-[ATOM #4396](https://github.com/ROCm/ATOM/pull/4396) (Dec 14 main) profiles GLM-5.3 Quark MXFP4 with block-FP8 attention, FP8 KV and FP4 index cache. On 8×MI355X, TP8, MTP depth 3, a request can contribute four rows. Two requests can hit an **exactly eight-row** specialization. The [tile selector](https://github.com/ROCm/ATOM/blob/9b009e926bfecf43809239d4d57cac5051c17670/atom/models/glm52/mono/kernels/layout.py#L310-L322) replaces 6+2 with one tile, reading the 16.1 MB `qkv_a` weights once. Change to ten rows, TP4, BF16 or an in-kernel indexer and the six-row tile remains. The [pre-allocation warmup guard](https://github.com/ROCm/ATOM/blob/9b009e926bfecf43809239d4d57cac5051c17670/atom/models/glm52/mono/contract.py#L98-L140) can also decline mono before graph capture.
+[ATOM #4396](https://github.com/ROCm/ATOM/pull/4396) (Dec 14 main) profiles GLM-5.3 Quark MXFP4 with block-FP8 attention, FP8 KV and FP4 index cache. On 8×MI355X, TP8, MTP depth 3, a request can contribute four rows. Two requests can hit an **exactly eight-row** specialization. The [tile selector](https://github.com/ROCm/ATOM/blob/9b009e926bfecf43809239d4d57cac5051c17670/atom/models/glm52/mono/kernels/layout.py#L310-L322) replaces 6+2 with one tile, reading the 16.1 MB `qkv_a` weights once. Change to ten rows, TP4, plain BF16 or an in-kernel indexer and the six-row tile remains. The [pre-allocation warmup guard](https://github.com/ROCm/ATOM/blob/9b009e926bfecf43809239d4d57cac5051c17670/atom/models/glm52/mono/contract.py#L98-L140) can also decline mono before graph capture.
 
 AgentX, 900 s per arm, **fixed** acceptance length 2.94: reported p90 interactivity rose 335.98 → 341.64 tokens/s/user at C1 and 250.38 → 262.12 at C2. The PR also [fuses query quantization during index refresh](https://github.com/ROCm/ATOM/blob/9b009e926bfecf43809239d4d57cac5051c17670/atom/models/glm52/mono/runner.py#L899-L951) and changes the sparse split. C2 is not a tile-only ablation; real acceptance was used in the separate accuracy run.
 

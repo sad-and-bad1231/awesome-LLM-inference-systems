@@ -1,8 +1,12 @@
 # Meituan / LongCat
 
-Meituan's [2025 annual report, PDF p. 172](https://www.hkexnews.hk/listedco/listconews/sehk/2026/0424/2026042400179.pdf#page=172) identifies LongCat as a foundation for internal AI applications. The public branches below document particular launch configurations. The filing does not identify which branch serves those applications. SGLang remains community-owned.
+[← Organizations](README.md) · [← Frontiers](../frontiers/README.md) · [部署条件](china-engineering.md#相似指标计时范围不同) · [专题对照](../topics/distributed-serving/industry.md)
 
-[← Organizations](README.md) · [← Frontiers](../frontiers/README.md)
+## 从全局页号算出本地页号
+
+在 LongCat-2.0 的 [NPU 分支](https://github.com/meituan-longcat/SGLang-FluentLLM/blob/55d719f3223f697cbeb4a5f31b7071e1892980d0/python/sglang/srt/mem_cache/memory_pool.py#L1413-L1437)中，令 KVP 为 8、最大批量为 4，普通页从 `1 + 4 = 5` 开始。全局页 5 和 13 的偏移分别为 0 和 8，都落在 rank 0，右移三位后再加回 5，本地页号分别为 5 和 6。页 6 则在 rank 1。定位丢页时，同时打印分组、保留区和两种页号。对照[跨层与跨专家复用](#which-state-moves-on-ascend)时要换回各自的模型版本。
+
+Meituan's [2025 annual report, PDF p. 172](https://www.hkexnews.hk/listedco/listconews/sehk/2026/0424/2026042400179.pdf#page=172) identifies LongCat as a foundation for internal AI applications. The public branches below document particular launch configurations. The filing does not identify which branch serves those applications. SGLang remains community-owned.
 
 ## First-party engineering evidence
 

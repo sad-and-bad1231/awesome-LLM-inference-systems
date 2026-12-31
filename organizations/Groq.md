@@ -1,8 +1,8 @@
 # Groq
 
-First-party **LPU-based, compiler-scheduled inference hardware** and its deployment stack; relevant as a distinct architectural path from GPU-centric vLLM/SGLang backends.
+用 [Groq Python SDK 的用量结构](https://github.com/groq/groq-python/blob/55066d94acca028c3cb74e050f2711b80ade6298/src/groq/types/completion_usage.py#L17-L52)区分三种记录。`prompt_tokens_details` 缺失时命中量未知，存在时再区分 `cached_tokens` 为零或正数。串行与突发请求分开统计，并保留未完成请求的状态码。只看成功样本的生成速度会漏掉容量拒绝。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [计时与回放](../topics/benchmarking-analysis/industry.md)
 
 ## Public hardware and execution concepts
 

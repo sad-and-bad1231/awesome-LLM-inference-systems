@@ -2,6 +2,14 @@
 
 Use this page to decide **what belongs, where it belongs, and what its evidence supports**. The [topic index](topics/README.md) owns the current inventory. [Review receipts](reviews/README.md) preserve dated decisions and unresolved cases.
 
+## 三层维护与旧链接
+
+- [工业实现](topics/kv-cache-memory/industry.md)沿一次执行写清入口、选择条件、状态变化、回退和可观测量。优先核对 vLLM 与 vLLM-Ascend 的具体版本，再比较 SGLang 和相关企业。通过 [AI Infra Atlas](https://infra.tokendancehub.com/) 发现团队后，逐项回查项目、源码或一手报告。只有报告时简述工作负载和披露范围，未公开的部署选择保持未知。
+- [组织与固定平台](topics/kv-cache-memory/platform.md)先查已有公开实现、负结果与触发条件，再写能区分两种解释的最小对照。固定版实验正文只引用约定的两仓提交，其他版本另起二级标题。记录设备、环境、正确性、分母和缺测项，保留失败和无收益条件。
+- [论文索引](topics/kv-cache-memory/papers/README.md)保留同题对照、问题速查、基础文献与综述。分册按文件名前缀依次读取。三级方向可以跨册，续册从完整四级阅读组开始。题名、五段记录、原始证据和待核问题只在所属分册维护。更新分册清单、方向和问题计数时一并核对同题对照指向的论文。
+- [中国推理工程索引](organizations/china-engineering.md)、[海外推理工程对照](organizations/global-engineering.md)、[全球实验室与开源团队](communities/research-labs.md)和[推理工程社区地图](communities/engineering-map.md)按执行问题链接一手材料。已有档案直接回链，精选条目与企业档案、上游仓库分别计数。PR 状态要注明目标分支，旧版实验保留版本、负结果和适用边界。
+- 旧专题页与 [Frontiers](frontiers/README.md)保存旧标题和别名。移动段落时把原锚点及其历史别名留在入口同一条引导链接上，实际页面也保留这些别名。新引用直接链接实际文件与标题。相对路径从当前文件计算。离线阅读器从入口读取相同映射。
+
 ## Choose one home
 
 | Material | Where to put it |
@@ -72,14 +80,15 @@ These checks validate Markdown links, known source-ID forms, inventory and probl
 
 ## 离线同题比较
 
-在仓库根目录运行以下命令。仅生成离线页面时需要 Mistune，原目录检查仍只用 Python 标准库。
+在仓库根目录运行以下命令。目录检查只用 Python 标准库。未安装 Mistune 时会跳过阅读器测试。CI 先检查目录，再在临时环境安装以下固定版本、运行全部测试并构建离线页面。
 
 ```sh
 python -m pip install mistune==3.1.4
+python -m unittest discover -s tests -p 'test_*.py'
 python scripts/build_reader.py inference.html
 ```
 
-浏览器直接打开生成的 HTML。按专题、方向、小问题、年份和全文状态筛选，勾选论文并排看证据，或在工程资料中查框架和企业。进入「实验平台」查看同版本对照和执行条件。进入「重点对照」可按本版观测、代理实验或额外条件筛选。页面包含现有分析与出处，访问外部论文和源代码仍需联网。生成文件不作为另一份书目入库。
+浏览器直接打开生成的 HTML。默认进入「工程资料」，可按工业、平台、前沿、专题、工程索引、上游、企业与研究导读筛选。按专题、方向、小问题、年份和全文状态筛选，勾选论文并排看证据，或在工程资料中查框架和企业。进入「实验平台」查看同版本对照和执行条件。进入「重点对照」可按本版观测、代理实验或额外条件筛选。页面包含现有分析与出处，访问外部论文和源代码仍需联网。生成文件不作为另一份书目入库。
 
 在原有四级阅读组内使用五级问句标题，紧接一段以 **同题辨析** 开头的判断和标准论文表。问句只标识首要机制，工作负载和厂商可跨组检索。保留原有引用、证据限定与旧标题。更改问句时同步更新问题速查和同题对照中的链接，新增来源仍遵守前述收录门槛。运行目录检查、单元测试及页面构建，核对统计、问题归属和待核标记。
 

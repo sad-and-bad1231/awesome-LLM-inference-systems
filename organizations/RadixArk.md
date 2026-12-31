@@ -1,8 +1,8 @@
 # RadixArk
 
-[← Organizations](README.md) · [← Open-source systems](../communities/README.md)
+[← Organizations](README.md) · [← Open-source systems](../communities/README.md) · [缓存与内存](../topics/kv-cache-memory/industry.md)
 
-RadixArk’s [managed platform](https://www.radixark.com/) brings together serving and post-training. [SGLang](https://github.com/sgl-project/sglang) and [SGLang-Omni](https://github.com/sgl-project/sglang-omni) are community projects, not exclusive company assets. **Miles is a post-training framework**, not a second online inference engine.
+[RadixArk 平台](https://www.radixark.com/)、[SGLang](https://github.com/sgl-project/sglang) 和 [SGLang-Omni](https://github.com/sgl-project/sglang-omni) 需区分产品与社区项目。这里查 Miles v0.2.1 的[前缀版本统计](https://github.com/radixark/miles/blob/v0.2.1/miles/ray/rollout/metrics.py#L224-L243)。设一次请求有 90 个旧版和 10 个当前版的预填充 token，解码用当前版。旧版比例为 90%，按片段数算成 50% 会误判。没有可比记录时函数返回空字典。
 
 | Public path | Executed mechanism | Check before transferring a result |
 |---|---|---|

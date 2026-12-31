@@ -1,8 +1,8 @@
 # Inferact
 
-[← Organizations](README.md) · [← Open-source systems](../communities/README.md)
+[← Organizations](README.md) · [← Open-source systems](../communities/README.md) · [缓存与内存](../topics/kv-cache-memory/industry.md)
 
-Inferact was founded by vLLM maintainers. Its [commercial platform](https://inferact.ai/) distinguishes customer-hosted compute from Inferact Cloud; neither product description specifies the open-source default scheduler or reproduces hosted-engine results.
+读 [Inferact 与 Google 的 TPU v7 报告](https://inferact.ai/news/scaling-kimi-k3-1-pro-agentic-serving-on-tpu)，将两组注意力的本地命中和远端调入分别记账。固定请求顺序，观察第一组写入远端 KV 后第二组下一轮还保留多少前缀。再对齐[配方中的合成接受长度](https://github.com/vllm-project/vllm-torchtpu/blob/1785d034de8b3cd4ce2499662597d3d40679bc26/recipes/README.md#L13-L23)。[托管平台](https://inferact.ai/)和社区 vLLM 各自确定部署参数。
 
 | Artifact | What to read | Attribution and limits |
 |---|---|---|

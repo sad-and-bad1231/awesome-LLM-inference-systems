@@ -1,8 +1,8 @@
 # Anyscale / Ray Serve
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [分布式服务](../topics/distributed-serving/industry.md)
 
-Anyscale operates a cloud platform and maintains [deployment recipes](https://github.com/anyscale/ai-infra-cookbook). [Ray Serve LLM](https://github.com/ray-project/ray/blob/c2fc392e13b39fa880e787f2a3dc968dab94c496/doc/source/serve/llm/index.md) is a community project. Its control-plane decision is **which engine replica gets the request**; vLLM or SGLang still owns token scheduling and kernel selection within that replica.
+对照 [Anyscale 的部署样例](https://github.com/anyscale/ai-infra-cookbook)和社区 [Ray Serve LLM](https://github.com/ray-project/ray/blob/c2fc392e13b39fa880e787f2a3dc968dab94c496/doc/source/serve/llm/index.md)。在 [P/D 路由入口](https://github.com/ray-project/ray/blob/b489f700c2375cf4977c1d82a682ec9270df0f7f/python/ray/llm/_internal/serve/serving_patterns/prefill_decode/pd_router.py#L98-L135)分别传入单条有效提示词、未得到 token ID 的请求和预填充报错的请求。第二种跳过 P，传给 D 的交接字段为空。第三种直接回传错误。按 HTTP 请求总量估算跨节点 KV 传输量会把这些路径混在一起。
 
 ## Follow one request
 
@@ -19,7 +19,7 @@ Ray [merged a separate router application on Dec 21](https://github.com/ray-proj
 1. [`LLMPDRouter`](https://github.com/ray-project/ray/blob/b489f700c2375cf4977c1d82a682ec9270df0f7f/python/ray/llm/_internal/serve/serving_patterns/prefill_decode/pd_router.py#L40-L55) tracks the two stages independently. Without an existing session binding, P is scored on queued prefill tokens plus uncached work. D is picked after prefill by decode load. Crediting D for blocks already resident there requires a separate setting.
 2. [HAProxy receives the D replica and transfer metadata](https://github.com/ray-project/ray/blob/b489f700c2375cf4977c1d82a682ec9270df0f7f/python/ray/llm/_internal/serve/serving_patterns/prefill_decode/pd_router.py#L98-L135). D pulls missing blocks via NIXL in the example. A batch of prompts bypasses the split and goes to D alone. A prefill error is returned to the client.
 
-**Less computation can still mean a longer wait.** The PR’s AgentX replay used DeepSeek V4.1 Flash FP4, 2P2D on 16 B200s, CPU offload on P and one measured hour after warmup. At concurrency 16 **per replica**, replacing session hashing with KV-aware routing reduced computed prefill tokens from 64.4M to 55.8M but raised p90 TTFT from 0.56 to 0.62 s. At 128 per replica p90 TTFT fell from 1.48 to 1.35 s with almost unchanged output throughput. The client maintained four times the stated concurrency in session trees. The measured build also included [#68875](https://github.com/ray-project/ray/pull/68875) and [#68877](https://github.com/ray-project/ray/pull/68877). The latter’s LoRA and data-parallel changes were still open at review.
+**Less computation can still mean a longer wait.** The PR’s AgentX replay used DeepSeek V4.1 Flash FP4, 2P2D on 16 B200s, CPU offload on P and one measured hour after warmup. At concurrency 16 **per replica**, replacing session hashing with KV-aware routing reduced computed prefill tokens from 64.4M to 55.8M but raised p90 TTFT from 0.56 to 0.62 s. At 128 per replica p90 TTFT fell from 1.48 to 1.35 s with almost unchanged output throughput. The client maintained four times the stated concurrency in session trees. The measured build also included [#68875](https://github.com/ray-project/ray/pull/68875) and [#68877](https://github.com/ray-project/ray/pull/68877). The former merged into `kv-aware-pd-router`. The latter’s LoRA and data-parallel changes were still open against `kv-aware-pd-router-metrics` on Jan 1 (Beijing time). Check the tested commit before attributing either change to a Ray release.
 
 ## When fewer cache hits finish the job sooner
 

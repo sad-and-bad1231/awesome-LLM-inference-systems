@@ -1,8 +1,15 @@
 # Google
 
-A source-scoped map of Google's **inference kernels, TPU-native serving stacks, and agent-assisted infrastructure optimization**, plus publicly documented model architecture. This is not an account of Google's undisclosed Gemini production serving code.
+[← Organizations](README.md) · [无扰动查询](global-engineering.md#观察缓存时怎样避免改变淘汰顺序) · [专题对照](../topics/kv-cache-memory/industry.md)
 
-[← Organizations](../README.md#organizations)
+## TPU 上一次命中要走哪条数据路径
+
+在 [TPU Sync v0.1.1](https://github.com/google/tpu-sync/releases/tag/v0.1.1) 的 [Torch 接口](https://github.com/google/tpu-sync/blob/v0.1.1/tpu_sync/api/torch/kv_cache_store.py#L249-L281) 中，前缀可以横跨三处。假设连续三块分别在本机内存、另一台主机和共享存储。打开全局查询且三处都可用时，按返回的状态分流。
+
+- `HOST` 或 `HOST_AND_HBM` 走 `load()`，成功后消耗查询时加的本地固定引用。
+- `REMOTE` 和 `SHARED_STORAGE` 走 `read_remote()`。按对端分组，同一次调用可带上存储命中。这两类命中没有本地引用需要释放。
+
+用[分层查找实现](https://github.com/google/tpu-sync/blob/v0.1.1/tpu_sync/kv_cache_offload/kv_cache_store.cc#L1047-L1061)核实查询顺序，再分别计本机拷贝、跨主机和存储读取的字节。下面的 Gemini 部署披露没有给出这条调用链。
 
 ## Public Gemini endpoints and downloadable Gemma models
 

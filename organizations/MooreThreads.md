@@ -1,8 +1,8 @@
 # Moore Threads
 
-MUSA accelerator software and hardware-backend engineering for LLM inference. It belongs to the industrial inference map as a **device/porting and kernel-stack vendor**, not a foundation-model owner.
+**先查编译时锁定的核心。** [MUSA 插件 v0.28.0](https://github.com/MooreThreads/vllm-musa/blob/v0.28.0/third_party/PINS#L6-L12)锁定 vLLM `2cf0a69`，[开发快照](https://github.com/MooreThreads/vllm-musa/blob/37623078395a84bb041b9630de020415bddfcb78/third_party/PINS#L6-L16)则锁定本仓固定版 `5df63a7`。后者把[自定义 AllReduce 和 TP 集合通信封装](https://github.com/MooreThreads/vllm-musa/blob/37623078395a84bb041b9630de020415bddfcb78/vllm_musa/platform.py#L870-L884)声明为两个方法。[CPU 检查](china-engineering.md#只用-cpu-做检查)只断言后一个方法的声明。复验下面的历史延迟结果时，保留当时的核心与 MATE 版本。
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [插件与核心版本](china-engineering.md#插件改了什么) · [专题对照](../topics/kernels-compilers/industry.md)
 
 ## Public software stack
 

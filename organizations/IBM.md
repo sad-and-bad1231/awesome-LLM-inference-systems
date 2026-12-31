@@ -1,8 +1,8 @@
 # IBM
 
-[← Organizations](README.md) · [Distributed serving](../topics/distributed-serving.md) · [Runtime scheduling](../topics/runtime-scheduling.md)
+[← Organizations](README.md) · [分布式服务](../topics/distributed-serving/industry.md) · [调度与准入](../topics/runtime-scheduling/industry.md)
 
-IBM’s Spyre backend decides whether the device can execute a batch. IBM also contributes to llm-d routing and uses BLIS to compare configurations in simulation. Each operates at a different scale.
+将 [SendNN 2.6.3 暂停与恢复测试](https://github.com/torch-spyre/sendnn-inference/blob/v2.6.3/tests/e2e/test_spyre_decode_pause_scheduler_steps.py#L291-L311)和社区 [llm-d 1.1.0 评分器](https://github.com/llm-d/llm-d-router/blob/v1.1.0/pkg/epp/framework/plugins/scheduling/scorer/kvcacheutilization/kvcache_utilization.go#L85-L96)分开读。若三个端点的 KV 利用率分别为 0.2、0.8 和未上报，评分表中只有 0.8 与 0.2 两项。未上报不会获得满分。即使端点入选，设备仍可暂停已准入请求。
 
 | Decision | Where to read | What it establishes |
 |---|---|---|

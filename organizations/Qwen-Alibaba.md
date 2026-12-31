@@ -1,30 +1,30 @@
 # Alibaba Group / Qwen
 
-**A compact map of Alibaba's public AI-system work:** Qwen models → inference/serving → agent harnesses → training/RL → edge runtimes and the chip/cloud substrate.
+[← Organizations](README.md) · [← Home](../README.md) · [Detailed source audit and evidence boundaries](../reviews/ALIBABA_PRIMARY_SOURCE_AUDIT_20261112.md) · [跨引擎读回](china-engineering.md#路由与状态交接) · [专题对照](../topics/kv-cache-memory/industry.md)
 
-[← Organizations](README.md) · [← Home](../README.md) · [Detailed source audit and evidence boundaries](../reviews/ALIBABA_PRIMARY_SOURCE_AUDIT_20261112.md)
+## 一次复用要查哪一层
+
+- **集群元数据。** [Tair KVCM 的分池测试](https://github.com/alibaba/tair-kvcache/blob/457e2906d4dd2de6a59652551369b5820c076031/src/master/service/test/meta_service_grpc_dispatch_test.cc#L623-L638)阻塞快速线程并填满队列。下一次查询的 gRPC 状态仍为成功，响应头却是 `SERVICE_BUSY`，普通池拒绝数为零。只采集 RPC 失败率会漏报。[反向用例](https://github.com/alibaba/tair-kvcache/blob/457e2906d4dd2de6a59652551369b5820c076031/src/master/service/test/meta_service_grpc_dispatch_test.cc#L578-L608)堵住普通池，快速查询可返回业务结果，结束写入却被拒绝。核查[合入分支和指标](#tair-kvcache--open-source-global-cache-management-and-simulation)后再套用。
+- **端侧多轮。** MNN [示例](https://github.com/alibaba/MNN/blob/87c05ce6f7c765d676e4f3c01582791f2a75b204/transformers/llm/engine/demo/prompt_cache_demo.cpp#L80-L105)每轮对完整模板重新分词，按 `总序列长度 − 本轮预填充 − 已前向的输出` 算出复用量，再逐个核对前缀 token。正常结束时最后一个停止 token 没有前向，达到长度上限时另算。此例取 `87c05ce`，在 [3.6.3](https://github.com/alibaba/MNN/releases/tag/3.6.3) 的同一路径未找到该文件。
+- **托管服务。** [FlashKV 的产品文档](#flashkv--pais-managed-cluster-wide-kv-cache-service)说明服务能力。[RTP-LLM 的历史源码](#rtp-llm--reports-and-historical-code)和 [Qwen4 社区适配](#qwen4-35b-a3b-which-rows-run-which-attention-path)分别看，无法据此确定云端配置。
 
 ## 1. The technology map
 
 | Layer | Main work | What to understand |
 |---|---|---|
-| **Models** | [Qwen3.5–3.8](https://github.com/QwenLM/Qwen3.8) · [Flash-Next](https://github.com/QwenLM/Qwen3.8-Flash-Next) · [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [Qwen4-Max (Nov 16)](https://qwen.ai/blog/qwen4-max) · [earlier Preview](https://www.alibabacloud.com/help/en/model-studio/qwen4-max-preview) | Hybrid GDN/attention, QSA, MoE, multimodal and long-context execution contracts. |
+| **Models** | [Qwen3.5–3.8](https://github.com/QwenLM/Qwen3.8) · [Flash-Next in Qwen4](https://github.com/QwenLM/Qwen4/blob/a2d8b7b6ebc9500b13725877f2cefacae5e72e25/README.md#L29-L45) · [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [Qwen4-Max (Nov 16)](https://qwen.ai/blog/qwen4-max) · [earlier Preview](https://www.alibabacloud.com/help/en/model-studio/qwen4-max-preview) | Hybrid GDN/attention, QSA, MoE, multimodal and long-context execution contracts. |
 | **Inference engines** | [RTP-LLM report](https://arxiv.org/abs/2611.00967) · [BladeLLM deployment](https://www.alibabacloud.com/help/en/pai/deploy-an-llm/) | Distinct engines. Original RTP-LLM repository unavailable at the Dec 30 check. |
 | **Serving / KV** | [InferX](https://www.alibabacloud.com/help/en/pai/inferx-overview) · [FlashKV](https://www.alibabacloud.com/help/en/pai/inferx-kv-cache) · [Tair KVCache](https://github.com/alibaba/tair-kvcache) | Routing, shared multi-tier KV, global metadata management and trace simulation. |
 | **Systems research** | [LMetric](https://www.usenix.org/conference/osdi26/presentation/zhang-dingyan) · [ServeGen](https://github.com/alibaba/ServeGen) · [EPIC](https://doi.org/10.1145/3789240.3829201) · [RollArt](https://www.usenix.org/conference/osdi26/presentation/gao) · [MCP Gateway](https://atc.sigops.org/2026/accepted.html) | Request routing, production workloads, MoE communication, agentic RL and tool-access infrastructure. |
-| **Agent stack** | [AgentScope 2.0](https://github.com/agentscope-ai/agentscope) · [Qwen-Agent](https://github.com/QwenLM/Qwen-Agent) · [Mobile-Agent / GUI-Owl](https://github.com/X-PLUG/MobileAgent) · [ToolCUA](https://github.com/X-PLUG/ToolCUA) · [AgentCore](https://www.alibabacloud.com/help/en/agentcore/agentcore-product-overview) | Agent harness, tool use/planning, GUI agents, enterprise lifecycle management. |
-| **Training / RL** | [PAI-Megatron-Patch](https://github.com/alibaba/Pai-Megatron-Patch) · [ChatLearn](https://github.com/alibaba/ChatLearn) · [ROLL](https://github.com/alibaba/ROLL) · [ROCK](https://github.com/alibaba/ROCK) · [ms-swift](https://github.com/modelscope/ms-swift) | Pretraining, post-training, distributed rollout, agent environments and fine-tuning. |
+
 | **Compiler / kernels** | [BladeDISC](https://github.com/alibaba/BladeDISC) · [EasyDist](https://github.com/alibaba/easydist) · [AAAI KV prefetch](https://github.com/alibaba/vllm_xformers_prefetch) | Dynamic-shape compilation, parallelization, memory/compute overlap; EPIC covers MoE communication. |
 | **Edge inference** | [MNN](https://github.com/alibaba/MNN) · [MNN-Pocket](https://arxiv.org/abs/2611.12311) · [Walle](https://www.usenix.org/conference/osdi22/presentation/lv) | Cross-platform on-device LLM inference and device-cloud execution. |
-| **Chip / cloud substrate** | [Zhenwu V900 and AI roadmap](https://www.alibabagroup.com/en-US/document-2041268239081668608) · [Agentic Cloud](https://www.alibabacloud.com/blog/603589) | AI accelerator, supernode/network/storage, AI-native and agent-native cloud services. |
-
-Trace Qwen4-35B-A3B from released weights to a specific backend below. Alibaba also describes two serving engines, manages FlashKV through PAI and publishes Tair KVCache separately.
 
 ## 2. Qwen: model architecture that changes execution
 
 - [Qwen official repositories](https://github.com/QwenLM) are the entry point for model implementations and open weights. Qwen3 includes dense and MoE variants, reasoning modes, coding and multimodal families.
 - [Qwen3-Next / Qwen3.5–3.8](https://github.com/QwenLM/Qwen3.8) develops a hybrid **Gated DeltaNet (GDN) recurrent state + attention** architecture. This creates two different state-management paths: recurrent state and conventional attention KV.
-- [Qwen3.8-Flash-Next](https://github.com/QwenLM/Qwen3.8-Flash-Next) previewed the Qwen4 design: **GDN + Qwen Sparse Attention (QSA)**, Gated Residual, N-gram Embedding and asynchronous host-memory prefetch. It is explicitly a preview of the architecture direction for Qwen4, **not the Qwen4 release itself**.
+- The [old Qwen3.8-Flash-Next address](https://github.com/QwenLM/Qwen3.8-Flash-Next) now opens Qwen4. The [dated architecture preview](https://github.com/QwenLM/Qwen4/blob/a2d8b7b6ebc9500b13725877f2cefacae5e72e25/README.md#L29-L51) pairs Gated DeltaNet with Qwen Sparse Attention and describes gated residuals, N-gram embeddings and asynchronous prefetch. Match the actual checkpoint before applying a Qwen4 serving recipe.
 - [Qwen3.8-Max and Qwen3.8-Omni](https://github.com/QwenLM/Qwen3.8) extend the current flagship and multimodal families; the [Model Studio catalog](https://www.alibabacloud.com/help/en/model-studio/models) is the current API-family inventory.
 - **[Qwen-AgentWorld-35B-A3B](https://github.com/QwenLM/Qwen-AgentWorld)** (June 2026) is a language world model for simulating agent environments across MCP, Search, Terminal, SWE, Android, Web and OS; [AgentWorldBench](https://huggingface.co/datasets/Qwen/AgentWorldBench) provides paired real-environment observations. This is agent training/evaluation infrastructure, not a serving engine.
 - **[Qwen4-Max (official release, Nov 16, 2026)](https://qwen.ai/blog/qwen4-max):** The Qwen Team reports a **2.4T-parameter backbone, 71B activated/token plus 328B N-gram embedding parameters**, 1M context and native visual support. This is an API/model architecture milestone, not a public Qwen4-Max open-weight or published RTP-LLM/BladeLLM kernel benchmark. The company reports task-level token-efficiency and API cost improvements, which must **not** be equated with isolated serving-engine throughput. Qwen4-Max-Preview is a preceding November 11 API stage, not a separate paper.
@@ -83,12 +83,14 @@ Two components are especially useful:
 
 A positive match identifies where to read. The engine still transfers payloads. [Main's lookup timer](https://github.com/alibaba/tair-kvcache/blob/36f1a3b12abf7ba920dcf7adfac20de4c47b3bbb/src/master/manager/meta_searcher.cc#L870-L909) measures overlapping host projection callbacks by wall-clock union, so summing worker durations overstates that phase.
 
-**Where does a slow write delay a read?** Two proposals were open against `release/kvcm_v10` on Dec 30. Both leave sharing enabled by default.
+**慢写会在哪一层拖住读请求？** 截至 2026-12-31，服务端 [#640](https://github.com/alibaba/tair-kvcache/pull/640) 已合入 `main`。[调度逻辑](https://github.com/alibaba/tair-kvcache/blob/457e2906d4dd2de6a59652551369b5820c076031/docs/design/service_request_dispatch.md#L1-L32)允许两条队列共享空闲线程，各自限容。可与[其他系统的状态交接](china-engineering.md#路由与状态交接)对读。
 
-| Queue | Proposed isolation | What to verify |
+下表对应 `release/kvcm_v10`。#617 后来改为回移 #640，最终关闭未合入。表中保留的是旧版固定双池方案及作者当时报告的结果，不能据此推断新版效果。#620 已合入，客户端默认仍共享连接。
+
+| 队列与状态 | 隔离方式 | 作者结果与复核条件 |
 |---|---|---|
-| [Server #617](https://github.com/alibaba/tair-kvcache/pull/617) | A [dedicated worker pool](https://github.com/alibaba/tair-kvcache/blob/1f486b9a48f4a9c7596399f48758b566c468579f/kv_cache_manager/service/service_request_pools.h#L23-L33) for location, length and metadata queries over HTTP and gRPC. | Under write saturation the authors saw 4,800 shared-pool requests rejected and 9,600 isolated matches succeed across two runs. The same PR also changes logging. A blocked synchronous console can still stall reads. |
-| [C++ client #620](https://github.com/alibaba/tair-kvcache/pull/620) | Optional [gRPC connections and timeout](https://github.com/alibaba/tair-kvcache/blob/aee5e760b29fd09f3e32952c61bd98aed01ae214/kv_cache_manager/client/src/internal/config/meta_channel_config.h#L62-L74). The [method set](https://github.com/alibaba/tair-kvcache/blob/aee5e760b29fd09f3e32952c61bd98aed01ae214/kv_cache_manager/client/src/internal/stub/grpc_stub.cc#L151-L160) adds backend and host queries but omits `GetCacheMeta`. | In a lossless write-burst simulation, a separate connection reduced Match p99 from 397.8 to 44.1 ms. In the intermittent-read test, large-read p99 rose from 14.87 to 21.90 ms. |
+| [Server #617](https://github.com/alibaba/tair-kvcache/pull/617) 关闭未合入 | A [dedicated worker pool](https://github.com/alibaba/tair-kvcache/blob/1f486b9a48f4a9c7596399f48758b566c468579f/kv_cache_manager/service/service_request_pools.h#L23-L33) for location, length and metadata queries over HTTP and gRPC. | Under write saturation the authors saw 4,800 shared-pool requests rejected and 9,600 isolated matches succeed across two runs. The same PR also [changes logging](https://github.com/alibaba/tair-kvcache/commit/1f486b9a48f4a9c7596399f48758b566c468579f). A blocked synchronous console can still stall reads. |
+| [C++ client #620](https://github.com/alibaba/tair-kvcache/pull/620) 已合入 | Optional [gRPC connections and timeout](https://github.com/alibaba/tair-kvcache/blob/aee5e760b29fd09f3e32952c61bd98aed01ae214/kv_cache_manager/client/src/internal/config/meta_channel_config.h#L62-L74). The [method set](https://github.com/alibaba/tair-kvcache/blob/aee5e760b29fd09f3e32952c61bd98aed01ae214/kv_cache_manager/client/src/internal/stub/grpc_stub.cc#L151-L160) adds backend and host queries but omits `GetCacheMeta`. | In a lossless write-burst simulation, a separate connection reduced Match p99 from 397.8 to 44.1 ms. In the intermittent-read test, large-read p99 rose from 14.87 to 21.90 ms. |
 
 Trace both queues for the same RPC. A client can fall back to a ready shared connection, and a server worker pool cannot remove client contention. Both proposals measure metadata calls. Neither times KV delivery or TTFT.
 
@@ -96,7 +98,7 @@ Trace both queues for the same RPC. A client can fall back to a ready shared con
 
 [Official documentation](https://www.alibabacloud.com/help/en/pai/inferx-kv-cache)
 
-FlashKV shares prefix KV across service replicas and uses memory, disk and remote-storage tiers. It is a cache service used alongside an inference engine, **not an inference engine itself**.
+FlashKV shares prefix KV across replicas. Its monitoring guide separates `Query Hit Rate` from `Get Latency P99` and breaks reads down into key lookup and transfer. If query hits hold steady while first-token time grows, compare those stages per instance, then check disk reloads and evictions.
 
 **Do not conflate them:** Tair KVCache is a public codebase with KVCM and HiSim; FlashKV is documented as a PAI managed service. The sources reviewed here do not establish that both expose the same implementation.
 
@@ -118,53 +120,45 @@ These works reveal how Alibaba studies real serving systems beyond model archite
 | **Asynchronous KV Cache Prefetching** | AAAI 2026 | Overlap attention compute with Hopper L2 prefetch to hide KV memory latency. | [Paper](https://doi.org/10.1609/aaai.v40i25.39224) · [code](https://github.com/alibaba/vllm_xformers_prefetch) |
 | **Scaling LLM Agent Tool Access: The MCP Gateway** | ATC 2026 | Manage and scale tool access for LLM agents; adjacent to serving infrastructure rather than a model execution engine. | [Accepted paper and authors](https://atc.sigops.org/2026/accepted.html) |
 
-**How to read the list:** LMetric is request routing; ServeGen/ACDC/xMaaS are workload and production evidence; EPIC is MoE communication; Chorus is CPU–GPU decode cooperation; CacheFS is weight distribution; Axon is distributed KV-aware scheduling; StriaTrace is observability. They solve different layers and should not be collapsed into one “Alibaba inference engine”.
-
 The AAAI prefetch paper is already in our canonical [KV Cache & Context Memory](../topics/kv-cache-memory.md) list. LMetric, ServeGen, ACDC, xMaaS and StriaTrace are also already indexed. **EPIC, Chorus, CacheFS and Axon are conference-accepted papers but still require our strict source/method/artifact review before canonical admission.**
 
 [Heterogeneity at Hyperscale (OSDI 2026)](https://www.usenix.org/conference/osdi26/presentation/li-suyi) is another useful adjacent work on heterogeneous GPU-cluster resource management; it is cluster scheduling, not an LLM request scheduler.
 
 ## 6. Agent frameworks, GUI agents and enterprise harness
 
-- **[AgentScope 2.0](https://github.com/agentscope-ai/agentscope)** — Tongyi Lab's open-source agent framework, repositioned as a general-purpose **Agent Harness** in the Nov 11, 2026 [first-party article](https://www.alibabacloud.com/blog/from-agent-framework-to-agent-harness-a-new-positioning-for-the-open-source-agentscope-project_603759). Focus: long-horizon task orchestration, tool execution, service-side coordination and isolated sandbox execution.
-- **[AgentScope Java 2.0](https://github.com/agentscope-ai/agentscope-java)** — Java counterpart for distributed enterprise agents, with event streaming, permissions, workspace/sandbox, multi-agent orchestration and production deployment. The Python and Java repositories are distinct implementations under the AgentScope ecosystem.
-- **[Spring AI Alibaba](https://github.com/alibaba/spring-ai-alibaba)** — Alibaba's Java agent framework and graph runtime, with workflow orchestration, context engineering, HITL, MCP/A2A and an Admin platform for visual development/observability. Treat it as an enterprise application framework, not an LLM inference engine.
-- **[Qwen-Agent](https://github.com/QwenLM/Qwen-Agent)** — Qwen's tool-use, planning and RAG application framework; includes the [DeepPlanning benchmark](https://qwenlm.github.io/Qwen-Agent/en/benchmarks/deepplanning/). It is an application/agent framework, not the RTP-LLM engine.
-- **[Mobile-Agent / GUI-Owl 1.5](https://github.com/X-PLUG/MobileAgent)** — Tongyi Lab's cross-platform GUI agent line for desktop, mobile and browser interaction; [GUI-Owl 1.5 report](https://arxiv.org/abs/2602.16855). **[ToolCUA](https://github.com/X-PLUG/ToolCUA)** (May 2026) adds GUI/tool path selection with trajectory synthesis and online Agentic RL; [paper](https://arxiv.org/abs/2605.12481). [UI-S1](https://arxiv.org/abs/2509.11543) was accepted to ACL 2026 main.
-- **[AgentCore](https://www.alibabacloud.com/help/en/agentcore/agentcore-product-overview)** — Alibaba Cloud's managed agent build/run/governance platform; [Agent Security Center](https://www.alibabacloud.com/help/en/asc/product-overview/what-is-the-agent-security-center) covers lifecycle security and compliance. These are product services, not public agent-runtime source.
-- **[Agent Context / Context Engine](https://www.alibabagroup.com/en-US/document-2041268239081668608)** — enterprise context and long-term memory service in Alibaba Cloud's 2026 full-stack roadmap.
+直接影响多轮输入的接口见 [Agent Context / Context Engine](https://www.alibabagroup.com/en-US/document-2041268239081668608)。核对应用实际提交的上下文，再计算预填充量。
+
+<details>
+<summary>应用框架与评测资料</summary>
+
+[AgentScope 2.0](https://github.com/agentscope-ai/agentscope) · [first-party article](https://www.alibabacloud.com/blog/from-agent-framework-to-agent-harness-a-new-positioning-for-the-open-source-agentscope-project_603759) · [AgentScope Java 2.0](https://github.com/agentscope-ai/agentscope-java) · [Spring AI Alibaba](https://github.com/alibaba/spring-ai-alibaba) · [Qwen-Agent](https://github.com/QwenLM/Qwen-Agent)
+
+[DeepPlanning benchmark](https://qwenlm.github.io/Qwen-Agent/en/benchmarks/deepplanning/) · [Mobile-Agent / GUI-Owl 1.5](https://github.com/X-PLUG/MobileAgent) · [GUI-Owl 1.5 report](https://arxiv.org/abs/2602.16855) · [ToolCUA](https://github.com/X-PLUG/ToolCUA) · [paper](https://arxiv.org/abs/2605.12481) · [UI-S1](https://arxiv.org/abs/2509.11543)
+
+[AgentCore](https://www.alibabacloud.com/help/en/agentcore/agentcore-product-overview) · [Agent Security Center](https://www.alibabacloud.com/help/en/asc/product-overview/what-is-the-agent-security-center)
+
+</details>
 
 ## 7. Edge, training, RL and developer ecosystem
 
 - **[MNN](https://github.com/alibaba/MNN) / [MNN-LLM](https://github.com/alibaba/MNN/tree/master/transformers):** cross-platform inference runtime for mobile, PC and IoT. [Walle (OSDI 2022)](https://www.usenix.org/conference/osdi22/presentation/lv) is the earlier device-cloud collaborative ML system built around MNN.
 - **[MNN-Pocket-0.3B](https://arxiv.org/abs/2611.12311):** Nov 2026 mobile-native model/runtime co-design; 32K context and INT4 package. Keep its phone throughput separate from cloud-serving measurements.
-- **[PAI-Megatron-Patch](https://github.com/alibaba/Pai-Megatron-Patch):** Alibaba Cloud's Megatron-based LLM/VLM pretraining, SFT, RL and checkpoint-conversion toolkit.
-- **[ChatLearn](https://github.com/alibaba/ChatLearn):** distributed alignment/RL orchestration, integrating Megatron/FSDP training with vLLM/SGLang rollout.
-- **[ROLL](https://github.com/alibaba/ROLL) + [ROCK](https://github.com/alibaba/ROCK):** ROLL is a multi-role distributed RL training library; ROCK manages isolated, scalable environments for agentic RL.
-- **[Let It Flow: Agentic Crafting on Rock and Roll](https://arxiv.org/abs/2512.24873)** (technical report) presents the Agentic Learning Ecosystem (ALE): ROLL for post-training, ROCK for environment management, iFlow CLI for agent execution, and the ROME agentic model trained on interaction trajectories. Keep it as an ecosystem report, distinct from the OSDI RollArt systems paper.
-- **RollArt (OSDI 2026):** disaggregates multi-task agentic RL across compute-optimized GPUs, bandwidth-optimized GPUs, CPU environments and serverless reward evaluation. The authors report 1.31–2.05× training-time reduction and a 3,000+ GPU Alibaba deployment. [Paper](https://www.usenix.org/conference/osdi26/presentation/gao). This is **RL training infrastructure**, not online inference serving.
-- **[ms-swift](https://github.com/modelscope/ms-swift):** ModelScope community's broad training/fine-tuning, RL, inference, evaluation, quantization and deployment toolkit. It is an ecosystem project, not an Alibaba-only inference engine.
-- **[EasyDist](https://github.com/alibaba/easydist) + [BladeDISC](https://github.com/alibaba/BladeDISC):** supporting parallelization and compiler lines; useful infrastructure context, but not current standalone LLM serving engines.
+
+- **[EasyDist](https://github.com/alibaba/easydist) + [BladeDISC](https://github.com/alibaba/BladeDISC):** supporting parallelization and compiler lines.
+
+<details>
+<summary>训练工具索引，不计入推理性能对照</summary>
+
+[PAI-Megatron-Patch](https://github.com/alibaba/Pai-Megatron-Patch) · [ChatLearn](https://github.com/alibaba/ChatLearn) · [ROLL](https://github.com/alibaba/ROLL) · [ROCK](https://github.com/alibaba/ROCK) · [Let It Flow: Agentic Crafting on Rock and Roll](https://arxiv.org/abs/2512.24873) · [RollArt](https://www.usenix.org/conference/osdi26/presentation/gao) · [ms-swift](https://github.com/modelscope/ms-swift)
+
+</details>
 
 ## 8. Full-stack AI infrastructure roadmap
 
-Alibaba's September 2026 Apsara roadmap connects four layers:
-
-- **Compute.** T-Head announced [Zhenwu V900](https://www.alibabagroup.com/en-US/document-2041268239081668608) with FP8/FP4 support alongside the Yitian CPU roadmap. Alibaba's [November filing](https://www.hkexnews.hk/listedco/listconews/sehk/2026/1119/2026111900873.pdf#page=5) schedules commercial release for Q1 2027. The M890 and 810E recipes above cannot validate the V900.
-- **AI Native Cloud:** PAI for model training/inference, plus CPFS and high-performance networking as data and cluster substrate.
-- **Agent Native Cloud:** [AgentCore](https://www.alibabacloud.com/help/en/agentcore/agentcore-product-overview) and Agent Security Center for agent build/run/governance/security.
-- **Context Engine:** Agent Context and OpenLake for enterprise context, memory and multimodal data access.
-
-The same announcement reports Qwen3.8-Max iterative optimization experiments (33 automated cycles). This is a useful **RSI-on-model-development** signal, but it is not evidence of recursive self-improvement inside an inference engine. [Full-stack announcement](https://www.alibabagroup.com/en-US/document-2041268239081668608).
-
+The September roadmap covers [Zhenwu V900 and AI roadmap](https://www.alibabagroup.com/en-US/document-2041268239081668608) and [Agentic Cloud](https://www.alibabacloud.com/blog/603589). Alibaba's [November filing](https://www.hkexnews.hk/listedco/listconews/sehk/2026/1119/2026111900873.pdf#page=5) scheduled V900 commercial release for Q1 2027. Earlier M890 and 810E recipes cannot validate that hardware.
 
 ## 9. Suggested overview order
 
-1. **Model and architecture:** [Qwen3.8-Flash-Next](https://github.com/QwenLM/Qwen3.8-Flash-Next) and the [Qwen4-35B-A3B execution path](#qwen4-35b-a3b-which-rows-run-which-attention-path).
-2. **Inference and serving:** RTP-LLM, BladeLLM, InferX, FlashKV and Tair KVCache.
-3. **Production systems research:** LMetric, ServeGen, ACDC, xMaaS, EPIC and StriaTrace.
-4. **Agent stack:** AgentScope 2.0, Qwen-Agent, GUI-Owl/ToolCUA and AgentCore.
-5. **Training and RL:** PAI-Megatron-Patch, ChatLearn, ROLL/RollArt and ROCK.
-6. **Adjacent infrastructure:** MNN, BladeDISC/EasyDist and the T-Head/Agentic Cloud roadmap.
+[Qwen4 执行](#qwen4-35b-a3b-which-rows-run-which-attention-path) → [引擎与服务](#3-inference-engines-and-the-pai-platform) → [缓存](#4-kv-infrastructure-tair-kvcache-and-flashkv) → [生产负载](#5-production-llm-systems-research)。
 
 **Evidence boundary:** first-party code, co-authored papers, product documentation and author-reported benchmarks are labeled separately in the [detailed audit](../reviews/ALIBABA_PRIMARY_SOURCE_AUDIT_20261112.md). A product description is not source-code evidence; an accepted paper is not automatically a canonical admission; author-reported performance is not independent reproduction.

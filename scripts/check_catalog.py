@@ -22,10 +22,29 @@ SCOPES = ("本版观测", "代理实验", "额外条件")
 EXPERIMENT = re.compile(r"<br>\*\*(" + "|".join(SCOPES) + r")\*\* · ([^|\n]+)$")
 
 
+EXPLICIT = re.compile(r'<a (?:name|id)="([^"]+)"></a>')
+CARD = re.compile(r"\*\*\[(problem|gap|approach|evidence|takeaway)\]\*\*")
+
+
+def prose_lines(markdown):
+    """Ignore fenced examples, where a shell comment can look like a heading."""
+    fence = None
+    for line in markdown.splitlines():
+        if fence:
+            if fence.fullmatch(line):
+                fence = None
+        elif match := re.match(r"^ {0,3}(```+|~~~+)", line):
+            marker = match[1]
+            fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
+        else:
+            yield line
+
+
 def anchors(markdown):
     seen = Counter()
-    result = set(re.findall(r'^<a name="([^"]+)"></a>$', markdown, re.M))
-    for line in markdown.splitlines():
+    result = set()
+    for line in prose_lines(markdown):
+        result.update(EXPLICIT.findall(line))
         match = HEADING.match(line)
         if not match:
             continue
@@ -82,41 +101,89 @@ def is_existing_non_markdown_target(path):
 PENDING = re.compile(r"全文待重?核|full-text pending", re.I)
 
 
-def question_issues(content):
-    """Check question membership, local navigation and pending evidence notes."""
+def paper_chapters(docs, name):
+    """Chapters are numbered in reading order. A direction may span several files."""
+    prefix = f"topics/{name}/papers/"
+    return {path[len(prefix):]: docs[path] for path in sorted(docs)
+            if path.startswith(prefix) and path != prefix + "README.md"}
+
+
+def question_issues(content, chapters=None):
+    """Check question membership, the actual chapter destination and evidence notes."""
     problems = []
     if "### 问题速查" not in content or "## Papers (" not in content:
         return ["missing question menu or paper section"]
     menu = section(content, "### 问题速查", "## Papers (")
-    body = section(content, "## Papers (")
-    current = None
-    counts = Counter()
-    notes = Counter()
-    for line in body.splitlines():
-        if line.startswith(("### ", "#### ")):
-            current = None
-        elif line.startswith("##### "):
-            current = next(iter(anchors(line)))
-            if current in counts:
-                problems.append(f"duplicate question {current}")
-            counts[current] = 0
-        elif line.startswith("**同题辨析** · "):
-            notes[current] += 1
-        elif ROW.match(line):
-            if not current:
-                problems.append("paper outside question group")
-            else:
-                counts[current] += 1
-            if bool(PENDING.search(line)) != ("**待核问题** " in line):
-                problems.append(f"pending marker and follow-up disagree: {line[:70]}")
+    if chapters is None:
+        chapters = {"": section(content, "## Papers (")}
+    counts, notes, files = Counter(), Counter(), {}
+    for filename, body in chapters.items():
+        current = None
+        for line in body.splitlines():
+            if line.startswith(("### ", "#### ")):
+                current = None
+            elif line.startswith("##### "):
+                current = next(iter(anchors(line)))
+                if current in counts:
+                    problems.append(f"duplicate question {current}")
+                counts[current] = 0
+                files[current] = filename
+            elif line.startswith("**同题辨析** · "):
+                notes[current] += 1
+            elif ROW.match(line):
+                if not current:
+                    problems.append("paper outside question group")
+                else:
+                    counts[current] += 1
+                if bool(PENDING.search(line)) != ("**待核问题** " in line):
+                    problems.append(f"pending marker and follow-up disagree: {line[:70]}")
+                labels = CARD.findall(line)
+                if labels and labels != ["problem", "gap", "approach", "evidence", "takeaway"]:
+                    problems.append(f"incomplete or misordered paper card: {line[:70]}")
     for slug, n in counts.items():
         if not n or notes[slug] != 1:
             problems.append(f"empty question or missing/duplicate analysis: {slug}")
-        if menu.count(f"](#{slug})（{n}）") != 1:
+        if menu.count(f"]({files[slug]}#{slug})（{n}）") != 1:
             problems.append(f"question menu count mismatch: {slug}")
-    if len(re.findall(r"\]\(#[^)]+\)（\d+）", menu)) != len(counts):
+    if len(re.findall(r"\]\([^)\n]*#[^)]+\)（\d+）", menu)) != len(counts):
         problems.append("question menu has missing or extra entries")
     return problems
+
+
+def layer_issues(docs, root, landing):
+    """Compatibility links must point to the same section, including old aliases."""
+    problems = []
+    text = docs.get(landing, "")
+    if not text:
+        return [f"missing {landing}"]
+    prefix = "" if root == "frontiers" else root.split("/")[-1] + "/"
+    for file in ("industry.md", "platform.md", "papers/README.md"):
+        if not docs.get(f"{root}/{file}") or f"]({prefix}{file})" not in text:
+            problems.append(f"{landing}: missing reading layer {file}")
+    seen = set()
+    targets = {}
+    for line in text.splitlines():
+        keys = EXPLICIT.findall(line)
+        if not keys:
+            continue
+        link = LINK.search(line)
+        path, _, slug = link[1].partition("#") if link else ("", "", "")
+        target = f"{root}/{path.removeprefix(prefix)}"
+        if target not in targets:
+            targets[target] = anchors(docs.get(target, ""))
+        if (not path.startswith(prefix) or not slug or slug not in keys
+                or not set(keys) <= targets[target]):
+            problems.append(f"{landing}: incorrect compatibility link for {keys[-1]}")
+        if seen.intersection(keys) or len(set(keys)) != len(keys):
+            problems.append(f"{landing}: duplicate compatibility anchor {keys[-1]}")
+        seen.update(keys)
+    if not seen:
+        problems.append(f"{landing}: missing compatibility index")
+    return problems
+
+
+def fixed_experiment(text):
+    return text.partition("### 固定平台实验\n")[2].partition("\n## ")[0]
 
 
 def release_pins(index):
@@ -141,15 +208,15 @@ def platform_issues(docs):
         if pair not in docs.get(path, ""):
             problems.append(f"{path}: release pair differs from topic index")
     for name in TOPICS:
-        path = f"topics/{name}.md"
-        text = docs.get(path, "")
-        lab, end, _ = text.partition("### 固定平台实验\n")[2].partition("### 上游与跨平台资料\n")
-        if not end or pair not in lab or f"({name}.md#固定平台实验)" not in index:
+        path = f"topics/{name}/platform.md"
+        lab = fixed_experiment(docs.get(path, ""))
+        if pair not in lab or f"({name}/platform.md#固定平台实验)" not in index:
             problems.append(f"{path}: missing experiment or inconsistent release pair")
         sources = re.findall(r"github\.com/vllm-project/(vllm(?:-ascend)?)/blob/([^/]+)/", lab)
         if not sources or any(refs[repo] != ref for repo, ref in sources):
             problems.append(f"{path}: missing or mismatched pinned source")
-        cases = text.partition("## 同题对照\n")[2].partition("### 问题速查")[0]
+        path = f"topics/{name}/papers/README.md"
+        cases = docs.get(path, "").partition("## 同题对照\n")[2].partition("### 问题速查")[0]
         for line in cases.splitlines():
             if line.startswith("| **"):
                 matches = EXPERIMENT.findall(line.removesuffix(" |"))
@@ -176,24 +243,34 @@ def check(root):
     issues.extend(platform_issues(docs))
     topic_index = docs["topics/README.md"]
     aliases = defaultdict(list)
-    total = 0
+    issues.extend(layer_issues(docs, "frontiers", "frontiers/README.md"))
+    total = questions = 0
     n_groups = 0
     cases = pending = cards = 0
     n_found = 0
     n_topic_surveys = 0
     for name in TOPICS:
-        path = f"topics/{name}.md"
-        if path not in docs:
-            issues.append(f"missing {path}")
-            continue
-        content = docs[path]
-        rows = [line for line in content.splitlines() if ROW.match(line)]
+        root_path = f"topics/{name}"
+        issues.extend(layer_issues(docs, root_path, f"{root_path}.md"))
+        path = f"{root_path}/papers/README.md"
+        for page in (root_path + ".md", root_path + "/industry.md", root_path + "/platform.md", path):
+            if any(ROW.match(line) for line in docs.get(page, "").splitlines()):
+                issues.append(f"{page}: dated paper outside the question chapters")
+        content = docs.get(path, "")
+        chapters = paper_chapters(docs, name)
+        listed = re.findall(r"^- \[.+?\]\(([^)]+\.md)\)（(\d+) 篇）$", content, re.M)
+        actual = [(filename, str(sum(bool(ROW.match(line)) for line in chapter.splitlines())))
+                  for filename, chapter in chapters.items()]
+        if not chapters or actual != listed:
+            issues.append(f"{path}: chapter list, order or count mismatch")
+        body = "\n".join(chapters.values())
+        questions += len(re.findall(r"^##### ", body, re.M))
+        rows = [line for line in body.splitlines() if ROW.match(line)]
         total += len(rows)
-        issues.extend(f"{path}: {item}" for item in question_issues(content))
+        issues.extend(f"{path}: {item}" for item in question_issues(content, chapters))
         if "## Papers (" not in content or "## 同题对照" not in content:
             issues.append(f"{path}: missing papers or comparison section")
             continue
-        body = section(content, "## Papers (")
         cases += section(content, "## 同题对照", "### 问题速查").count("？**<br>")
         pending += sum(bool(PENDING.search(row)) for row in rows)
         cards += sum("**[problem]**" in row for row in rows)
@@ -224,10 +301,17 @@ def check(root):
             n_topic_surveys += len(survey_rows)
         else:
             survey_rows = []
-        for row in rows + foundation_rows + survey_rows:
-            uid = first_source_id(row)
-            if uid:
+        for filename, chapter in chapters.items():
+            for row in chapter.splitlines():
+                if ROW.match(row) and (uid := first_source_id(row)):
+                    aliases[uid].append(f"{root_path}/papers/{filename}")
+        for row in foundation_rows + survey_rows:
+            if uid := first_source_id(row):
                 aliases[uid].append(path)
+    inventory = (f"{total} source-curated papers across {n_groups} engineering directions "
+                 f"and {questions} questions")
+    if inventory not in topic_index:
+        issues.append("topic index paper, direction or question count mismatch")
     index_total = re.search(
         r"^\| \*\*Total\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\*", topic_index, re.M
     )
@@ -241,7 +325,7 @@ def check(root):
                   f"{pending} 篇全文待核", f"{cards} 篇有五段记录", f"{total-cards} 篇为简述"):
         if label not in topic_index:
             issues.append(f"topic index missing current count: {label}")
-    global_surveys = [line for line in section(home, "## Surveys — start here", "## Technical Topics").splitlines() if re.match(r"^\| [^|]+\| \[", line)]
+    global_surveys = [line for line in section(home, "## Surveys — 综述选读", "\n## ").splitlines() if re.match(r"^\| [^|]+\| \[", line)]
     for row in global_surveys:
         uid = first_source_id(row)
         if uid:
@@ -282,7 +366,7 @@ def check(root):
 
     lookup = {p: anchors(s) for p, s in docs.items()}
     for origin, content in docs.items():
-        for match in LINK.finditer(content):
+        for match in LINK.finditer("\n".join(prose_lines(content))):
             raw = match.group(1).strip().split(' "')[0].strip("<>")
             if not raw or raw.startswith(("https://", "http://", "mailto:", "data:")):
                 continue
@@ -303,7 +387,7 @@ def check(root):
             elif url.fragment and unquote(url.fragment).lower() not in lookup[target]:
                 issues.append(f"{origin}: invalid internal heading anchor: {raw}")
     print(f"Checked {len(docs)} Markdown files, {total} papers, {n_groups} directions, "
-          f"{n_found} foundations, {cn+us} organizations, {sum(observed)} OSS repos")
+          f"{questions} questions, {n_found} foundations, {cn+us} organizations, {sum(observed)} OSS repos")
     return issues
 
 

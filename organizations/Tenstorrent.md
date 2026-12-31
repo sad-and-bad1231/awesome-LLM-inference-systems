@@ -1,8 +1,8 @@
 # Tenstorrent
 
-[← Organizations](README.md)
+[← Organizations](README.md) · [算子与编译](../topics/kernels-compilers/industry.md)
 
-An accelerator vendor with a substantial open **programming model, kernel/runtime stack and multi-chip LLM execution documentation**; useful as a non-CUDA architectural comparison.
+[推理服务器 v0.29.0 的 Qwen3.8 清单](https://github.com/tenstorrent/tt-inference-server/blob/v0.29.0/docs/model_support/llm/Qwen3.8-27B_p300x2.md#L37-L48)仍列 `0.25.0-978f93b-a723030` 镜像。按清单进入 [TT-Metal 状态打包](https://github.com/tenstorrent/tt-metal/blob/978f93b56e36b68318d11ecf7b101085a81d718e/models/demos/qwen38_27b_qb2/tt/model.py#L394-L421)，记录实际槽位和捕获行数。若已启用分桶，且整个批次按原顺序占满，代码可提前返回。槽位顺序变化时，即使行数不变也要检查重排。
 
 | Source | Implementation scope | Critical limitation |
 |---|---|---|

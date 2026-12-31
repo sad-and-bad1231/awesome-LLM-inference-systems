@@ -1,8 +1,15 @@
 # Zhipu AI / Z.ai / GLM
 
-**Tsinghua GLM research lineage → open foundation models → multimodal creation and computer-use agents → RL/rollout systems → domestically optimized inference and developer products.** Zhipu should be understood as a model-and-systems company with strong research roots, rather than only the current GLM-5.x API list.
+[← Organizations](README.md) · [← Home](../README.md) · [2026-11-13 source audit](../reviews/KIMI_ZHIPU_PRIMARY_SOURCE_AUDIT_20261113.md) · [模型与验证](china-engineering.md#模型与推测解码) · [专题对照](../topics/kv-cache-memory/industry.md)
 
-[← Organizations](README.md) · [← Home](../README.md) · [2026-11-13 source audit](../reviews/KIMI_ZHIPU_PRIMARY_SOURCE_AUDIT_20261113.md)
+## 共享地址能否保住第一轮的状态
+
+先读 [GLM-5.4 的循环结构](#glm-54-can-a-cache-key-be-just-the-token-position)，再对照社区 vLLM-Ascend 主线同一文件中的两条测试。
+
+- [允许共享](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/tests/ut/models/test_glm54_cache_config.py#L443-L471)。模拟两种布局和两种解码上下文并行度时，主缓存与循环窗口的起始地址相同。分别写块 2 与块 4，再读两处，检验各自的值仍在。
+- [必须隔离](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/tests/ut/models/test_glm54_cache_config.py#L420-L440)。草稿第 4 层和同号目标窗口的地址必须不同。验证时把层角色、轮次、块号和读写顺序放在一起，单查指针是否相等会误判。
+
+这里验证的是缓存布局。线上 EPD 报告对应另一模型 GLM-5.3-Flash。
 
 ## 1. The technology map
 
@@ -17,8 +24,6 @@
 | **Attention & KV execution** | [IndexCache](https://github.com/THUDM/IndexCache) · [IndexShare](https://z.ai/blog/glm-5.2) · [GLM-5.3-Flash IndexPool](https://z.ai/blog/glm-5.3-flash) | Cross-layer sparse index reuse and hybrid recurrent/sparse-state handling. These are **distinct** mechanisms, not renamed identical algorithms. |
 | **Native inference infrastructure** | [GLM-5.3-Flash Chinese accelerator serving](https://z.ai/blog/glm-built-its-inference-infrastructure) · [SGLang](https://github.com/sgl-project/sglang) · [GLM Infra Agent](https://z.ai/blog/glm-5.3-flash) | Vendor-reported custom SGLang-based serving, multimodal E/P/D disaggregation, mixed-precision caches and agent-assisted kernel/system optimization. |
 | **Developer and enterprise platform** | [Z.ai](https://z.ai/) · [BigModel](https://bigmodel.cn/) · [ZCode](https://zcode.z.ai/) · [AutoClaw](https://autoclaw.z.ai/) | Model/API access, coding workflows, agent platforms and application distribution; products do not prove unpublished engine implementation. |
-
-**Fast orientation:** GLM is not limited to the 5.x leaderboard. The public research arc connects **THUDM/GLM → ChatGLM → Cog-series multimodality → agentic GLM-5.x → slime/IndexCache → dedicated native inference**. The low-level inference work is **particularly relevant on Chinese accelerators**, but public articles and source code have different evidential weight.
 
 ## 2. Foundation models — architecture and chronology
 
@@ -54,8 +59,6 @@ The [checkpoint](https://huggingface.co/zai-org/GLM-5.4/blob/e123c583d8cea643b7f
 | **AutoGLM / Open-AutoGLM** | Phone/computer-use agent using visual perception and tool/ADB actions; published repository gives an inspectable agent implementation. | [Official code](https://github.com/zai-org/Open-AutoGLM) |
 | **ZCode / CodeGeeX** | Coding agents and IDE/CLI tools; [ZCode](https://github.com/zai-org/ZCode) publicly contains desktop/web/CLI runtime, while CodeGeeX is a longer-running coding-model ecosystem. | [ZCode](https://github.com/zai-org/ZCode) · [CodeGeeX](https://github.com/zai-org/CodeGeeX) |
 
-**Scope:** these establish a *model, research and application* ecosystem. They are not evidence that CogVideo uses the same inference scheduler as GLM-5.3, or that every paid API tier has a separate architecture.
-
 ## 4. Training/rollout and native inference infrastructure
 
 | Source | Contribution | Attribution / limits |
@@ -73,7 +76,7 @@ The [checkpoint](https://huggingface.co/zai-org/GLM-5.4/blob/e123c583d8cea643b7f
 - **[Z.ai](https://z.ai/) / [BigModel](https://bigmodel.cn/)**: model access, API services and developer subscriptions; API aliases and service costs should be read from the current official catalog.
 - **[ZCode](https://github.com/zai-org/ZCode) / [GLM Coding Plan](https://docs.z.ai/devpack/overview)**: coding-agent workspace, CLI/desktop/web and third-party editor access. Agent workflow optimizations belong to the product/harness layer.
 - **[AutoGLM](https://github.com/zai-org/Open-AutoGLM) / [AutoClaw](https://autoclaw.z.ai/)**: phone/computer-use and agent automation surfaces. They connect GLM visual understanding with GUI interaction and tool execution.
-- **Research lineage:** Tsinghua THUDM is a major antecedent and collaborative research ecosystem; **THUDM open-source ownership should not automatically be rewritten as sole Zhipu corporate ownership**. Professor **Tang Jie (唐杰)** later co-founded Zhipu and previously mentored Kimi founder Yang Zhilin as an undergraduate researcher. [Tsinghua event](https://www.tsinghua.edu.cn/info/1181/51205.htm) · [contemporary transcript](https://tech.ifeng.com/c/8v1ZLaTFGkU).
+- **Research lineage** · [THUDM](https://github.com/THUDM/GLM) and [Z.ai](https://github.com/zai-org) publish related projects. Preserve the named maintainers on each implementation.
 
 ## 6. Suggested reading order and source discipline
 

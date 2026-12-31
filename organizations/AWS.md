@@ -1,8 +1,12 @@
 # AWS
 
-Selected **cloud inference services and AWS-owned deployment/accelerator software**, rather than every supported model.
+[← Organizations](README.md) · [分段选桶实验](global-engineering.md#多命中一页哪一维反而变大) · [专题对照](../topics/runtime-scheduling/industry.md)
 
-[← Organizations](../README.md#organizations)
+## Trainium 上什么时候退回完整预填充
+
+查 [vLLM Neuron 配套表](https://github.com/vllm-project/vllm-neuron/blob/v0.32.0.1.4.0/README.md#L136-L142)，这里用 Trn2/Trn3、插件 `0.32.0.1.4.0` 和 Neuron SDK 2.34.1。**先看执行器，再看命中率。** 在 [V1 执行器](https://github.com/vllm-project/vllm-neuron/blob/v0.32.0.1.4.0/vllm_neuron/vllm/worker/neuron_model_runner.py#L5574-L5591) 中，配置了 KV 分段桶也可能得到 `kv_segment_size=0`。
+
+用 [`segmented_prefill_supports_q_len`](https://github.com/vllm-project/vllm-neuron/blob/v0.32.0.1.4.0/vllm_neuron/utils/bucket_utils.py#L489-L527) 试两个显式查询桶。64 返回假，128 返回真。前者走完整预填充，后者才会按已有 KV 长度选段。这里传入本步调度的查询长度，勿把单条请求的原始后缀直接当作填充后的执行形状。
 
 <a name="official-amazon-owned-model-family-coverage-2026-10-24"></a>
 
