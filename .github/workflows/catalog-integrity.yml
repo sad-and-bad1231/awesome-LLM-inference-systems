@@ -4,8 +4,7 @@ on:
   pull_request:
     paths:
       - "**/*.md"
-      - "scripts/check_catalog.py"
-      - "scripts/build_reader.py"
+      - "scripts/*.py"
       - "scripts/reader.html"
       - "tests/**/*.py"
       - ".github/workflows/catalog-integrity.yml"
@@ -13,8 +12,7 @@ on:
     branches: [main]
     paths:
       - "**/*.md"
-      - "scripts/check_catalog.py"
-      - "scripts/build_reader.py"
+      - "scripts/*.py"
       - "scripts/reader.html"
       - "tests/**/*.py"
       - ".github/workflows/catalog-integrity.yml"
