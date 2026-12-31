@@ -33,6 +33,7 @@ class ReaderLinksTests(unittest.TestCase):
                         '![alt](https://example.org/image) <script>bad</script>')
         self.reader.InlineLinks('topics/test.md').add_to(row, 'plan')
         self.assertEqual(row['plan_html'], '&lt;em&gt;X&lt;/em&gt; Y Z F P alt &lt;script&gt;bad&lt;/script&gt;')
+        self.assertEqual(self.reader.render(row['plan'], 'topics/test.md'), f"<p>{row['plan_html']}</p>\n")
 
     def test_question_aliases_and_comparison_links(self):
         data = self.data
