@@ -67,3 +67,12 @@ class ReaderLinksTests(unittest.TestCase):
                                       'topics/x/papers/README.md')
         self.assertIn(f'href="{self.reader.BASE}topics/a.md#b"', rendered)
         self.assertIn('<td>L<br>R</td>', rendered)
+
+    def test_history_disclosure_keeps_markup_escaped(self):
+        body = '<details>\n<summary>旧版 <script></summary>\n\n[对照](platform.md)\n\n</details>'
+        html = self.reader.render(body, 'topics/x/industry.md')
+        self.assertIn('<details><summary>旧版 &lt;script&gt;</summary>', html)
+        self.assertIn('topics/x/platform.md', html)
+        self.assertNotIn('<script>', html)
+        unsafe = self.reader.render(body.replace('<details>', '<details open>'), 'topics/x/industry.md')
+        self.assertNotIn('<details', unsafe)

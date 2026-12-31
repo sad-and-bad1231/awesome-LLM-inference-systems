@@ -20,6 +20,11 @@ FIELDS = ['problem', 'gap', 'approach', 'evidence', 'takeaway']
 
 def render(value, path):
     html = MD(EXPLICIT.sub('', value)).replace('&lt;br&gt;', '<br>')
+    # Historical evidence stays available without repeating it in the main reading path.
+    # Only restore a plain, attribute-free disclosure. Summary text is already escaped.
+    html = re.sub(r'<p>&lt;details&gt;\n&lt;summary&gt;([^<\n]+)&lt;/summary&gt;</p>'
+                  r'(.*?)<p>&lt;/details&gt;</p>',
+                  r'<details><summary>\1</summary>\2</details>', html, flags=re.S)
     # The downloaded file has no local Markdown siblings.
     def href(m):
         url = urljoin(BASE + path, m[1])
