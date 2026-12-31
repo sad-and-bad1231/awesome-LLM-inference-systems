@@ -1,6 +1,6 @@
 # 研究前沿 · 实时交互
 
-[← 前沿问题](README.md) · [工业实现](../industry.md#实时交互的取消和交付) · [实验与复核](../platform.md#对照重排与实时反馈) · [上一册](shared-evidence.md)
+[← 前沿问题](README.md) · [工业实现](../industry.md#实时交互的取消和交付) · [实验与复核](../platform.md#一边说话一边等工具结果) · [上一册](shared-evidence.md)
 
 **回放到哪一帧，才算反馈真的交付？**
 

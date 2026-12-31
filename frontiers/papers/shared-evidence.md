@@ -1,6 +1,6 @@
 # 研究前沿 · 共享证据
 
-[← 前沿问题](README.md) · [工业实现](../industry.md#共享文档中的独立判定) · [实验与复核](../platform.md#对照重排与实时反馈) · [上一册](diffusion.md) · [下一册](interactive.md)
+[← 前沿问题](README.md) · [工业实现](../industry.md#共享文档中的独立判定) · [实验与复核](../platform.md#一份文档中的多个判断能否重排) · [上一册](diffusion.md) · [下一册](interactive.md)
 
 **同一份文档上的多个判定还能保持独立吗？**
 

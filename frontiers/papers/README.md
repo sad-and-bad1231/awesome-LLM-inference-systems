@@ -9,8 +9,8 @@
 | [Agent 会话](agent.md) · 分支恢复时，哪个副本能及时提供有效前缀？ | [工业实现](../industry.md#agent-会话能回到哪个副本) | [实验与复核](../platform.md#agent-回放与前缀恢复) |
 | [引擎演化](evolution.md) · 重新启动搜索后，收益来自已有补丁还是过往经验？ | [工业实现](../industry.md#引擎演化的上线条件) | [实验与复核](../platform.md#区分搜索继承与跨任务迁移) |
 | [扩散推理](diffusion.md) · 提议、验证、去噪和最终提交各算哪一步？ | [工业实现](../industry.md#扩散模型的提议与提交) | [实验与复核](../platform.md#在固定版本追踪-canvas) |
-| [共享证据](shared-evidence.md) · 同一份文档上的多个判定还能保持独立吗？ | [工业实现](../industry.md#共享文档中的独立判定) | [实验与复核](../platform.md#对照重排与实时反馈) |
-| [实时交互](interactive.md) · 回放到哪一帧，才算反馈真的交付？ | [工业实现](../industry.md#实时交互的取消和交付) | [实验与复核](../platform.md#对照重排与实时反馈) |
+| [共享证据](shared-evidence.md) · 同一份文档上的多个判定还能保持独立吗？ | [工业实现](../industry.md#共享文档中的独立判定) | [实验与复核](../platform.md#一份文档中的多个判断能否重排) |
+| [实时交互](interactive.md) · 回放到哪一帧，才算反馈真的交付？ | [工业实现](../industry.md#实时交互的取消和交付) | [实验与复核](../platform.md#一边说话一边等工具结果) |
 
 ## Watching, not yet promoting
 

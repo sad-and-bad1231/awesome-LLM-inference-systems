@@ -6,25 +6,28 @@
 
 [固定平台实验](platform.md#固定平台实验) · [组织项目与负结果](platform.md#组织资源--公开-mod) · [同题对照](papers/README.md#同题对照) · [问题速查](papers/README.md#问题速查)
 
-**一条 attention 调用如何选中具体后端，编译和图回放又省了哪部分工作？**
+**7 个请求各解码一个 token，为什么投影算了 8 行，注意力还可能换核？** 先跟 [Qwen2.5 的一层](#从模型找出实际投影)到昇腾，再看 Qwen3.5 的两类注意力和路由专家。
 
 ## Overview & principles
 
 ### 从一层解码器看计算与搬运
 
-模型规定要算什么，引擎把请求排成批并选择实现，算子库或编译器再把计算划给设备。先挑一个慢步，固定 **rank、层名、阶段和并行切分**。沿 QKV 投影 → 写入 KV → 注意力 → 输出投影 → FFN 或 MoE，给每次调用标出有效行、物理行、读写布局和下一位消费者。再问三个问题。
+选一个耗时偏高的解码步，锁定 **rank、层号、阶段和并行切分**。先在构造时记实现类，捕图时记实际输入与算子，回放时核对设备时间线。
 
-| 要解释的现象 | 沿什么路径查 | 最小反例 |
-|---|---|---|
-| 请求量不变，算子变了 | [注意力与图](#上游与跨平台资料) | 7 个 decode token 补齐到 8 行，页表相同，PA 和 FIA 都可能读它。 |
-| 层名不变，访存变了 | [线性层](#线性层的两次选择) → [专家路由](#从路由结果到两次分组矩阵乘) | 保持总路由数，改变同一专家接到的行数。分组、补齐、权重复用会一起变。 |
-| 单核变快，整步没变 | [编译与回放](#图改写与设备回放) → [采集与归因](#怎样读一次性能剖析) | 少一次设备写回，主机还在重建 metadata。或者上游省下的转换转移到了输出投影。 |
+1. **谁选了 PA 或 FIA？** 核对[版本](#上游与跨平台资料) → [模型与投影](#从模型找出实际投影) → [KV 写入与读取](#从一层注意力追到实际调用) → [图分派](#图改写与设备回放)。在 [910B2 上分两次启动](platform.md#用一组短请求定位-attention)，看 8 行图换核，16 行图做负对照。
+2. **同名投影，为什么搬运量不同？** 从[线性层](#线性层的两次选择)到 [QKV 与 GDN](#同一模型的两种注意力)，先比[一行和两行](platform.md#gdn-单行和多行如何选核)。接着沿[专家路由](#从路由结果到两次分组矩阵乘)查[单行分发与两次 GMM](platform.md#moe-单行分发变慢为何还要测两次-gmm)。
+3. **核更快，服务为什么更慢？** 先看[编译与回放](#图改写与设备回放)、[采集与归因](#怎样读一次性能剖析)。再查两个反例，[双门合并多了两次复制](platform.md#双门合并遇到非连续输出)，[GDN 组件 40 对全胜，整机两轮都降速](platform.md#不用设备复算两组服务记录)。
+
+<details>
+<summary>算力和带宽的下界，分块、融合与图回放各能省什么</summary>
 
 **把资源限制说具体。** GEMM 主要占用矩阵单元，归一化、softmax、激活和路由还依赖向量计算与数据搬运。理想情况下，耗时下界可粗估为 `max(运算量 / 对应精度峰值算力, 搬运字节 / 对应层级带宽)`，另有启动、依赖与同步。分块让数据留在片上，流水让下一块的搬运覆盖当前块计算。GPU 的共享内存和寄存器、昇腾的 L1/L0/UB 有各自的容量和同步规则。DSL 表达这些分工，库提供具体核，编译器把分工映射到设备。
 
 **把算法变化和实现变化分开。** FlashAttention 分块处理 Q/K/V，用在线 softmax 统计量避免将完整分数矩阵写回显存。MQA/GQA/MLA 改变 KV 共享方式或表示，稀疏注意力改变可见集合，GDN/KDA 更新递归状态。融合可以免掉中间张量往返，独立内核也能通过重叠缩短关键路径。图回放主要省主机提交，未必减少访存。参见[注意力与融合路径](../attention-fusion-map.md)和 [跨平台实现索引](../attention-fusion-map.md#2-first-party-implementation-paths)。
 
-已有具体算子时，可直接查[产业对照](#industry-practice--engineering-developments)、[准备与融合](#少做一次准备还是换了一个算子)、[分块与 JIT](#tile-level-compilation-and-native-kernel-jit)或[自动优化验收](#kernel-agents-goal-only-vs-kda-vs-compiler-agent-co-design)。下文的性能数字来自对应上游报告，算例只推演源码分支。
+</details>
+
+按机制查[产业对照](#industry-practice--engineering-developments)、[准备与融合](#少做一次准备还是换了一个算子)、[分块与 JIT](#tile-level-compilation-and-native-kernel-jit)、[自动优化验收](#kernel-agents-goal-only-vs-kda-vs-compiler-agent-co-design)。下文的性能数字来自对应上游报告，算例只推演源码分支。
 
 <details>
 <summary>计算与访存、分块、融合和编译的英文对照</summary>
@@ -55,6 +58,27 @@ Start with the actual prefill/decode/verify shape and state layout, then profile
 | 发行版与候选版 | vLLM [v0.36.0](https://github.com/vllm-project/vllm/releases/tag/v0.36.0) 与 [Ascend v0.35.0rc2](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc2) 分开读。后者配 **vLLM v0.35.0**，CANN 9.3.0 基础镜像构建号 `20261222201300`，ops-transformer 用 12 月 17 日构建，Triton Ascend 仍是 `3.6.0+dev20261215`。 |
 | 2026-12-31 主线快照 | [vLLM `051b29b`](https://github.com/vllm-project/vllm/commit/051b29b9ed79ed25ddad64805c4afecc90df9502) 和 [Ascend `51133d9`](https://github.com/vllm-project/vllm-ascend/commit/51133d998eea2dbfb16d14cadbcc75c7df652dd5) 各自追踪变化，未验证这两个提交能配套部署。旧 PR 对应的测量仍按原提交解读。 |
 
+### 从模型找出实际投影
+
+**固定版，从 Qwen2.5-7B-Instruct 的一层开始。** 取[模型配置](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/a09a35458c702b33eeacc393d103063234e8bc28/config.json#L2-L23)，BF16、未量化、TP1。用 [注册表](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/registry.py#L191-L196) 找 `Qwen2ForCausalLM`，从 [decoder 的两次归一化](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen2.py#L297-L311) 分别追注意力和 MLP。在 worker 中检查下面三个调用点。
+
+1. [构造投影](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen2.py#L139-L172)。28 个 Q 头、4 个 KV 头，头维 128。沿 [`PluggableLayer.__new__`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/custom_op.py#L46-L64) 查按类名替换的 [Ascend 表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/utils.py#L872-L877)和[注册循环](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/utils.py#L944-L949)。命中 `AscendQKVParallelLinear` 后[按本地头数分片](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/linear.py#L206-L232)，TP 大于 KV 头数时另有复制条件。
+2. [调用投影](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/linear.py#L245-L252)。核对[列并行替换条件](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/linear_op.py#L389-L394)和[分派结果](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/linear_op.py#L425-L442)。这里的 `qkv_proj` 不含 `wo_a` 或 `gate_up_proj`，`custom_op` 为空。沿 [列并行层](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/linear.py#L604-L617) → [未量化方法](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/linear.py#L169-L174) → [`unquantized_gemm`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/linear.py#L137-L143) → [`F.linear`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/linear.py#L49-L54)。记录 `[M,3584] × [4608,3584]ᵀ`、一维 bias 和权重[加载后的格式](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/linear.py#L122-L127)。
+3. [拆 Q/K/V](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen2.py#L213-L235)。若投影输出是连续的 `[8,4608]`，切片宽 3584、512、512，三者行步幅仍为 4608 个元素。跟到 RoPE、`self.attn` 和输出投影，查哪一步重新排布。随后 [MLP](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen2.py#L111-L115) 的 gate/up → SiLU 乘法 → down 又有一个[可省的中间量](platform.md#linear-与-swiglu)。
+
+**同一个 `F.linear`，为什么会换设备核？** 在 [A2](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware_profile.py#L297-L305) 上核对解析后的 [`weight_nz_mode`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ascend_config.py#L613-L624)。若值为 1，加载这块 BF16 权重时[保留原格式](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/utils.py#L367-L384)。改为 2 才在这里[转 FRACTAL_NZ](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/utils.py#L392-L404)。有[单列或单行](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/utils.py#L350-L365)的权重提前返回，不能用共享专家的标量门验证这次转换。
+
+<details>
+<summary>跟到 addmm · 让两种权重格式成为可验证的对照</summary>
+
+沿固定版 [PyTorch 2.10 的原生 linear](https://github.com/pytorch/pytorch/blob/449b1768410104d3ed79d3bcfe4ba1d65c7f22c0/aten/src/ATen/native/Linear.cpp#L85-L109)，二维输入有 bias 时调用 `addmm(bias, input, weight.t())`。沿[固定 wheel 的源码组合](platform.md#910b2--从-cann-调用到-ascend-c-分块)，若命中 op-plugin 的 [`op_api::addmm`](https://github.com/Ascend/op-plugin/blob/79a42714ebf7662b5a3f7361f2b86ebb3dc4a1e3/op_plugin/ops/opapi/AddmmKernelNpuOpApi.cpp#L149-L165) 且[兼容性检查](https://github.com/Ascend/op-plugin/blob/79a42714ebf7662b5a3f7361f2b86ebb3dc4a1e3/op_plugin/ops/opapi/AddmmKernelNpuOpApi.cpp#L29-L52)通过，三者为基础格式时用 `aclnnAddmm`。若 bias 为普通向量、输入与转置后权重是[二维 ND × NZ](https://github.com/Ascend/op-plugin/blob/79a42714ebf7662b5a3f7361f2b86ebb3dc4a1e3/op_plugin/utils/OpUtils.cpp#L121-L135) 且设备支持，则用 `aclnnAddmmWeightNz`。另有独立的 [`npu_linear`](https://github.com/Ascend/op-plugin/blob/79a42714ebf7662b5a3f7361f2b86ebb3dc4a1e3/op_plugin/ops/opapi/LinearKernelNpuOpApi.cpp#L24-L39)，不能按文件名代入。
+
+用同一份权重、bias 和输入，在独立进程中分别加载两种格式。复用[平台命令](platform.md#用一组短请求定位-attention)时，两轮固定相同的 `pa_shape_list`，在同一份 `--additional-config` 中仅改 `weight_nz_mode`。核对加载后的存储描述、算子符号和输出，M=1、8、32 各自比较冷加载、预热后单次和同档图回放。若在层内反复格式转换，计入该层。若编译改写或兼容性回退绕开 `addmm`，跟实际任务继续追。全模型改 `weight_nz_mode` 会波及其他层，整机差值要另报。
+
+</details>
+
+**升级时重新找入口。** Core 主线把 [`Qwen2ForCausalLM`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/registry.py#L876-L880) 映到 Transformers 后端。先看[递归替换](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/transformers/base.py#L799-L807)。`QKVFuser` 要找到[同一输入的唯一三投影组](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/transformers/fusers/qkv.py#L56-L84)，再查[输入宽度、bias 一致性、K/V 等宽和头维整除](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/transformers/fusers/qkv.py#L159-L174)。例如只给 Q 加 bias 会被这条规则拒绝。能合并还要看 [`disable_tp`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/transformers/fusers/qkv.py#L185-L200)，列并行层现经 [`apply_flattened`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/linear.py#L627-L641)。另查 [attention 接口匹配](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/transformers/fusers/attention.py#L149-L154)，某层缺少对应 fuser 时[建层会报错](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/transformers/base.py#L848-L861)。不要沿用旧文件名或假定有三次 GEMM。
+
 <details>
 <summary>上游快照、项目边界与算子源码入口</summary>
 
@@ -82,29 +106,53 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 
 **第一步，确定是谁选了实现。** 固定版 [`Attention.__init__`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/attention/attention.py#L346-L362) 允许模型直接传入后端类。走通用路径时，[`get_attn_backend`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/selector.py#L155-L200) 用头维、dtype、KV 格式、滑窗等构造 `AttentionSelectorConfig`，`backend_per_kind` 的命中项优先于全局设置。[缓存查询](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/selector.py#L203-L225)调用平台选择器，层再从 [`get_impl_cls`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/attention/attention.py#L418-L434) 实例化 `impl`。查日志要保留后端类和实现类两个名字。
 
-- **CUDA**　[固定版](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/platforms/cuda.py#L427-L453)和[主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/platforms/cuda.py#L469-L497)指定的后端若导入失败或 `validate_configuration` 返回拒绝原因，直接报错。自动模式才会[按平台次序过滤候选](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/platforms/cuda.py#L417-L457)，找不到候选也会[报错](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/platforms/cuda.py#L511-L525)。用 [注意力后端约束表](https://docs.vllm.ai/en/latest/design/attention_backends/) 确认约束，追主线时再查[分组覆盖与平台调用](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/selector.py#L193-L232)。
 - **Ascend**　[固定版选择表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/platform.py#L306-L329)先试专门实现，再按 `(use_mla, use_sparse, use_compress)` 区分普通层、MLA、SFA 和 DSA。固定版普通后端开 DCP 会[换实现和 builder](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L90-L105)。主线将[查表](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/backend_selector.py#L421-L443)和[平台校验](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/platform.py#L374-L423)分开。后者只对自行声明支持集合的类校验 KV dtype。主线普通后端还可能因 [QFA INT8](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/attention_v1.py#L145-L157) 换成 `AscendQFA3Int8Impl`。再区分 [构造时的类替换](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/vllm_ascend/utils.py#L1240-L1257) 与 [Triton 覆盖注册](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/vllm_ascend/platform.py#L176-L198)，310P 注册自己的采样覆盖后提前返回。参阅 [插件架构说明](https://vllm.ai/blog/2026-12-28-vllm-ascend-hardware-plugin)、[注意力源码](https://github.com/vllm-project/vllm-ascend/tree/main/vllm_ascend/attention) 与 [Ascend 开发指南](https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/)。
 
 **第二步，读本步数据。** 固定版 GPU [`FlashAttentionMetadata`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/backends/flash_attn.py#L946-L969) 与 NPU [`AscendAttentionMetadataBuilder.build`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L331-L360) 都要把批内 Q 行映射到请求和历史 KV。例如 `query_start_loc=[0,1,2,6]` 表示三段 Q 长度 1、1、4。`seq_lens` 给出可见 KV 的长度信息，`block_table` 将逻辑页映到缓存块，`slot_mapping` 给出本步 KV 写入位置。累计偏移、页号和写槽不能互换。图回放还要求稳定的缓冲区地址，GPU 这段代码对逐请求 causal 张量要求 `int32`，拒绝当场转换。
 
 **第三步，确认写缓存与读缓存的顺序。** 固定版 [`Attention.forward`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/attention/attention.py#L538-L580) 在后端不包办 KV 更新且需写入时单独调用 `unified_kv_cache_update`，把返回值作为依赖交给 [`unified_attention_with_output`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/attention/attention.py#L767-L788)。主线[同一调用点](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/attention/attention.py#L620-L655)的 [`kv_cache_dummy_dep`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/attention/attention.py#L901-L926) 也用来保持编译后的顺序。按层名从 forward context 取回 metadata、层对象和 KV，才到 `impl.forward`。
 
-- **CUDA 普通 FlashAttention 分支**　固定版[按 `num_actual_tokens` 截取 Q 和输出](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/backends/flash_attn.py#L1399-L1422)，同时传入页表、累计 Q 长度、KV 长度、`num_splits` 和 FA 版本。名为 `_FA4_DENSE_ATTENTION_KERNEL` 的[包装](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/backends/flash_attn.py#L111-L118)会调用 `flash_attn_varlen_func`。主线 [FA2 混批条件](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/backends/flash_attn.py#L941-L947)也会进入[同名包装](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/backends/flash_attn.py#L1649-L1675)。只有核名字符串时，还无法确定 FA 版本。
-- **NPU 普通分支**　固定版 [`_build_attn_state`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v1/model_runner.py#L1826-L1836) 先查是否整批已计算量均为零，满足则判 `PrefillNoCache`。普通生成、无投机、已有历史时，每个请求调度一个 token 才沿此处进入 `DecodeOnly`。[`forward_impl`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1295-L1306) 对 decode 且无滑窗的层按 `query.shape[0]` 判断 PA，其他情况进入 FIA，后者也能[用块表读 KV](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L897-L910)。主线[普通层的外层判断](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/attention_v1.py#L1417-L1428)仍然存在。
+**固定版 A2 的普通层在哪写？** [`AscendAttentionBackend`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L77-L97) 沿用 [`forward_includes_kv_cache_update=True`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/backend.py#L69-L70)。单卡、非共享、非交叉注意力，有 K/V 时在 [`impl.forward`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1356-L1378) 内先走 [`reshape_and_cache`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1218-L1241)，再走 `forward_impl`。V1 运行步把[补齐前后两个数分开传](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v1/model_runner.py#L2613-L2619)，公共元数据的 [`num_actual_tokens`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v1/model_runner.py#L3962-L3983) 取前者。写侧按它截 K/V 和槽号，选读核时看 Q 的物理行。捕图与回放还要比写入槽内容，不能用一次 Python 切片推断每次回放写了几行。
+
+**写侧也可能多一次复制。** A2 的 [standard 适配器](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/device_op.py#L2096-L2105)按 [KV 布局](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L596-L600)分流。查[写入调用](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/device_op.py#L144-L173)，`LBHNC/HND` 走 `_C_ascend.npu_scatter_pa_kv_cache` 的 `NHSD` 分支，其他走 `torch_npu.npu_scatter_pa_kv_cache`。两路都会对 K、V 和槽号调用 `contiguous()`。记录 RoPE 后实际 stride。若仍是上述行内连续、行间有空隙的视图，一行可复用，多行才复制。
+
+- **NPU 普通分支**　固定版 [`_build_attn_state`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v1/model_runner.py#L1826-L1836) 先查是否整批已计算量均为零，满足则判 `PrefillNoCache`。普通生成、无投机、已有历史时，每个请求调度一个 token 才沿此处进入 `DecodeOnly`。[`forward_impl`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1295-L1306) 对 decode 且无滑窗的层按 `query.shape[0]` 判断是否用 PagedAttention（PA），其他情况进入 FusedInferAttentionScore（FIA），后者也能[用块表读 KV](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L897-L910)。主线[普通层的外层判断](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/attention_v1.py#L1417-L1428)仍然存在。
 
 **沿固定平台跟到算子。** [PA 执行](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L1140-L1159)在捕获时进入 `full_graph_pa`，普通执行调用 `torch_npu._npu_paged_attention` 并传入块表及序列长度。FIA 侧的底层调用应从实际 wheel 与 trace 核实。独立的上游资料包括 [TorchNPU V2 bridge](https://github.com/Ascend/op-plugin/blob/c5853e35fec78b5046d59a80f85da900be7d676c/op_plugin/ops/opapi/FusedInferAttentionScoreV2KernelNpuOpApi.cpp#L458-L470) and [CANN 9.1 V4](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnFusedInferAttentionScoreV4.md) / [V5](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/aolapi/context/ops-transformer/aclnnFusedInferAttentionScoreV5.md)，这些接口资料只说明各自版本的 ABI，不能据此认定实验平台调用了某个 CANN 入口。
 
+**固定 wheel 的补充证据。** [无 sinks 的捕图](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L925-L933)登记 [`npu_fused_infer_attention_score.out`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L725-L747)。PyPI 的固定版 aarch64 样本里，PA 走 ATB，普通 FIA 在 A2 且 CANN 9.2.1 版本检查通过时走 V3。用[构建提交、桥接实现与 workspace 分支](platform.md#910b2--从-cann-调用到-ascend-c-分块)核对实际 wheel 与 trace。
+
 **同层迁移时先查头维。** 固定版 [`using_paged_attention`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/utils.py#L288-L306) 和 [rc2](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc2/vllm_ascend/attention/utils.py#L335-L353) 先排除投机和不支持 PA 的设备，512 维头随后可越过图模式与形状检查，外层约束仍生效。合入 [Ascend #28519](https://github.com/vllm-project/vllm-ascend/pull/28519) 后，主线[移除该特例](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/utils.py#L431-L459)。A2/A3 的 [Gemma 4 全注意力](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/backend_selector.py#L292-L343)在相应选择路径要求 512 维、decoder、无滑窗、因果、支持的 FP16/BF16 KV 和并行设置，缺 `flash_attn_npu_3` 会报错。作者借此让全注意力和滑窗层共用统一 KV 池，256 维滑窗层仍用 FIA。先核对 KV 池布局，再比较算子耗时，不能沿用旧 PA 命中率。
+
+<details>
+<summary>CUDA 对照 · 显式指定失败和自动回退，FA2 为什么可能调用 FA4 名称的包装</summary>
+
+- **CUDA**　[固定版](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/platforms/cuda.py#L427-L453)和[主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/platforms/cuda.py#L469-L497)指定的后端若导入失败或 `validate_configuration` 返回拒绝原因，直接报错。自动模式才会[按平台次序过滤候选](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/platforms/cuda.py#L417-L457)，找不到候选也会[报错](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/platforms/cuda.py#L511-L525)。用 [注意力后端约束表](https://docs.vllm.ai/en/latest/design/attention_backends/) 确认约束，追主线时再查[分组覆盖与平台调用](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/selector.py#L193-L232)。
+- **CUDA 普通 FlashAttention 分支**　固定版[按 `num_actual_tokens` 截取 Q 和输出](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/backends/flash_attn.py#L1399-L1422)，同时传入页表、累计 Q 长度、KV 长度、`num_splits` 和 FA 版本。名为 `_FA4_DENSE_ATTENTION_KERNEL` 的[包装](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/attention/backends/flash_attn.py#L111-L118)会调用 `flash_attn_varlen_func`。主线 [FA2 混批条件](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/backends/flash_attn.py#L941-L947)也会进入[同名包装](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/attention/backends/flash_attn.py#L1649-L1675)。只有核名字符串时，还无法确定 FA 版本。
+
+</details>
+
+<details>
+<summary>SGLang 对照 · target verify 随哪个阶段选后端</summary>
 
 **SGLang 对照**　[后端指南](https://github.com/sgl-project/sglang/blob/72c9f47614978e7e5d031636bef734d46f10c249/docs/docs/advanced_features/attention_backend.mdx) 允许分阶段选后端。[`HybridAttnBackend._select_backend`](https://github.com/sgl-project/sglang/blob/cec9693794527e8c6bf25337371ab43f87bf8802/python/sglang/srt/layers/attention/hybrid_attn_backend.py#L95-L120) 把 decode 和 idle 给 decode 后端，target verify 只有在 `speculative_attention_mode="decode"` 时才跟随它，其他情况走 prefill。比较投机时分别统计草稿、验证和普通 decode。另查 [SGL Kernel NPU](https://github.com/sgl-project/sgl-kernel-npu) 的可用核与 [低延迟模式](https://www.lmsys.org/blog/2026-10-18-sglang-low-latency-mode/) 的专用执行路径。
 
+</details>
+
 ### 线性层的两次选择
 
-先把全模型尺寸换成 **本 rank 实际调用的 `[M,K] × [N,K]ᵀ`**。`M` 是进入乘法的行数，可能已经补齐或重新分片。BF16 权重每读一遍至少涉及 `2NK` 字节的权重数据，稠密乘加约 `2MNK` FLOP。只按权重读一遍估算，算术强度为 `M` FLOP/字节。再计输入输出、缩放、重复读与缓存命中，才能与设备计数器比较。小 `M` 时优先查权重读、布局转换和 launch，大 `M` 时再核实分块、尾块与矩阵单元利用率。
+**同一块权重，M 从 1 变成 8，耗时也会乘 8 吗？** 先换成 **本 rank 的 `[M,K] × [N,K]ᵀ`**。`M` 取进入乘法的行数，可能已补齐或重新分片。上面的 BF16 QKV 有 `K=3584, N=4608`。按稠密乘加 `2MNK` FLOP，权重只读一遍时的 `2NK` 字节约 31.5 MiB，只计这项强度就是 `M` FLOP/B。
+
+加上输入读、输出写各一次，暂忽略 bias、尺度、格式填充与缓存，逻辑字节 `B=2(NK+MK+MN)`。M=1、8、32 得到约 31.516、31.625、32 MiB，算术强度约 1.00、7.97、31.50 FLOP/B。7 补 8 多算 1/7 的乘加，权重大小不变。这里算的是工作量，不能当 HBM 实测值。
+
+**在 trace 上验证 roofline。** 对同一 dtype 和内存层级，比 `2MNK / 峰值算力` 与 `实测搬运量 / 带宽`，取较大者作理想下界。小 M 优先核对权重重复读、缓存命中和转换。若读带宽也低，放大 M 看参与的核数和尾块，再看发射间隙与流依赖。大 M 查矩阵单元利用率及[双缓冲的等待位置](platform.md#910b2--从-cann-调用到-ascend-c-分块)。用同形状的独立重复和图回放分开测启动成本。
 
 1. **构造时选包装。** 固定版 [`ColumnParallelLinear.forward`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/linear.py#L603-L615) 把乘法交给 `quant_method.apply`，可选的 AllGather 在其后。以 FP8 为例，建权重时 [`Fp8LinearMethod`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/quantization/fp8.py#L347-L358) 已按权重形状、输入输出 dtype 和量化键调 [`init_fp8_linear_kernel`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/kernels/linear/__init__.py#L736-L758)，分组激活走 [block 候选表](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/kernels/linear/__init__.py#L477-L494)。主线另查[按量化方式覆盖后端](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/kernels/linear/__init__.py#L312-L325)与[逐项筛选及错误原因](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/kernels/linear/__init__.py#L679-L701)。
 2. **调用时选核。** 固定版若选中 [`FlashInferFp8DeepGEMMDynamicBlockScaledKernel`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/kernels/linear/scaled_mm/flashinfer.py#L149-L195)，两路共用处理后的权重布局。对 BF16 输入，[`torch.cond`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/kernels/linear/scaled_mm/flashinfer.py#L298-L313) 在 `M < 32` 走 FlashInfer swapAB，另一臂先[按 token 分组量化并按列放置尺度](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/kernels/linear/scaled_mm/flashinfer.py#L262-L285)再进 DeepGEMM。开启 `VLLM_BATCH_INVARIANT` 直接进后者。`M=31` 和 32 只适合查分派，测算法收益要在同一形状上比包含量化的两条链。
 3. **NPU 把量化算在哪一层？** 固定版 [`AscendLinearMethod.apply`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/method_adapters.py#L209-L224) 将层和 TP rank 交给量化实现。[W8A8 动态线性层](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L104-L139) 收到 `PreparedLinearInput` 可直接取已量化值、每 token 尺度和输出 dtype，否则在本地调 `npu_dynamic_quant`。两者都调 `npu_quant_matmul`。trace 少一次量化时，沿生产者回查尺度在哪里生成、被几个消费者复用，并核实加载后权重的转置与格式。
+
+<details>
+<summary>B300 小 M 逐次选核 · CuTe、FlashInfer 和 CUTLASS 的阈值与 TPOT</summary>
 
 **B300 上能用一个配置观察三个核吗？** [vLLM block-FP8 逐次回退](https://github.com/vllm-project/vllm/blob/5e3e86e77e1172227be9625e1a5b33a81b155a95/vllm/model_executor/kernels/linear/fp8/flashinfer.py#L349-L407) 和 [B200/B300 测量 #69949](https://github.com/vllm-project/vllm/pull/69949) 给出较早的两路实现。`--linear-backend flashinfer_trtllm` 下，SM100/103、BF16 输出、128×128 权重块等条件满足后，仍受 `M > 0`、`M·N ≤ 2¹⁸`、`K % 256 == 0` 和尺度 stride 限制。SM100 上较慢的 `K ≥ 7168 且 6144 ≤ N ≤ 8192` 被排除，其余不合格形状也走 CUTLASS。作者的 B200 测试 450 个形状中 242 个选 TRT-LLM（1.03–1.54×）。变基后的 Qwen3.6-35B-A3B-FP8、TP1 服务中，C1、C8 的 TPOT 中位数分别降 12.4%、7.7%。
 
@@ -120,13 +168,45 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 
 [已合入的 #70205](https://github.com/vllm-project/vllm/pull/70205) 报告 B300 上该模型 512 入/512 出、两个 GPU 放置方案共八轮，TP1 相对主线的 TPOT 中位数在 C2 降 8.5%，C8 仅降 0.2%，A/A 波动约 ±0.8%。服务测量早于最后一次删除 TP2 某个 `M=16` 计划的提交，该点未重测。比较正确性也要区分容差和逐位一致。
 
+</details>
+
+<details>
+<summary>换引擎或设备 · SGLang 的 GEMV 资格与 Apple MLX 的量化向量分派</summary>
+
 **相同矩阵换到另一个引擎。** [SGLang #61344（已合入）](https://github.com/sgl-project/sglang/pull/61344) 的[预量化 W8A8 路径](https://github.com/sgl-project/sglang/blob/57a989829686eed647390bf60bb53d23f3b6cfb6/python/sglang/srt/layers/quantization/fp8_utils.py#L2270-L2296)在自动模式、关闭确定性和批不变性时于 SM103 尝试 GEMV。[主线资格检查](https://github.com/sgl-project/sglang/blob/cec9693794527e8c6bf25337371ab43f87bf8802/python/sglang/srt/layers/quantization/fp8_utils.py#L2022-L2040)和 [原版资格检查](https://github.com/sgl-project/sglang/blob/57a989829686eed647390bf60bb53d23f3b6cfb6/python/sglang/srt/layers/quantization/fp8_utils.py#L2004-L2020)、[尺寸阈值](https://github.com/sgl-project/sglang/blob/57a989829686eed647390bf60bb53d23f3b6cfb6/python/sglang/kernels/ops/gemm/blackwell_fp8_block_gemv.py#L28-L80) 要一起看。要求连续 E4M3 权重、128×128 块、int32 打包的 UE8M0 尺度、`K % 128 == 0` 和 `N % 16 == 0`。权重 `N×K` 在 `M=1…8` 时上限 42 MiB，`M=9…16` 时是 13,500,000 字节。4096² 字节在第 9 行越界。同一可用 DeepGEMM 的分支在 SM100 保留 DeepGEMM。B300 冷 L2 图回放中，强制 GEMV 在排除的 22 点中有 18 点慢于 DeepGEMM，仅计矩阵乘。
 
 **[Apple MLX](https://github.com/ml-explore/mlx/blob/dc57a4699930bb992b7add01b652207a27971dea/README.md#L9-L10) 的对照。** 从 [`quantized_matmul`](https://ml-explore.github.io/mlx/build/html/python/_autosummary/mlx.core.quantized_matmul.html) 看 Metal 后端。[`dispatch_qmm_t`](https://github.com/ml-explore/mlx/blob/dc57a4699930bb992b7add01b652207a27971dea/mlx/backend/metal/quantized.cpp#L2485-L2536) 对转置量化权重先查非批处理的 MMA、整数和 NAX 等路径，另有[按行数划分的矩阵乘](https://github.com/ml-explore/mlx/blob/dc57a4699930bb992b7add01b652207a27971dea/mlx/backend/metal/quantized.cpp#L2554-L2576)。[落到向量分支](https://github.com/ml-explore/mlx/blob/dc57a4699930bb992b7add01b652207a27971dea/mlx/backend/metal/quantized.cpp#L2593-L2605)后看[下一轮选择](https://github.com/ml-explore/mlx/blob/dc57a4699930bb992b7add01b652207a27971dea/mlx/backend/metal/quantized.cpp#L2442-L2471)时，符合短 K 约束者先走 `qmv_quad`，其余 `M ≥ 2` 才可能用 `qmv_wide` 跨向量重用权重组。对 affine，[该判定还要求架构代数至少 15](https://github.com/ml-explore/mlx/blob/dc57a4699930bb992b7add01b652207a27971dea/mlx/backend/metal/quantized.cpp#L544-L549)。这里比较的是权重能否跨行复用，CUDA 的具体尺寸阈值仅适用于相应实现。
 
+</details>
+
+### 同一模型的两种注意力
+
+用 [Qwen3.5-35B-A3B 的文本配置](https://huggingface.co/Qwen/Qwen3.5-35B-A3B/blob/2508b2437e382c605eb0fc52b83f5545960f6b4a/config.json#L7-L88)，TP2、PCP1、BF16、无序列并行、无投机。40 层中每 4 层的前 3 层用 GDN，第 4 层用全注意力。[固定版建层](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen3_5.py#L149-L178)和[主线建层](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/qwen3_5.py#L144-L171)均按 `layer_type` 分流，`model_type` 另选稠密 MLP 或 MoE。用零起算的 2、3 号层做对照。以下是每个 rank、每个物理 token 的列数。
+
+| 本地输入均宽 2048 | 投影到底有多宽 | 在哪里看后续工作 |
+|---|---|---|
+| 第 2 层 GDN，K/V 头数 8/16，头维 128 | [非交错 QKVZ](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py#L659-L674) 为 `1024+1024+2048+2048=6144`，另有 [BA](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py#L684-L699) 宽 `16+16=32` | 固定版 [worker 补丁](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/patch/worker/__init__.py#L50-L53)给 [Qwen GDN 替换 forward 和 core](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/patch/worker/patch_qwen3_5.py#L205-L226)。沿 [`split → qwen_gdn_attention_core → norm(out,z) → out_proj`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L430-L487) 跟踪卷积缓存和递归状态。 |
+| 第 3 层全注意力，Q/KV 头数 8/1，头维 256 | [输出门控开启](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen3_next.py#L307-L325)，`8×256×2+2×256=4608`。其中 2048 列是 gate，进入注意力的 Q 只有 2048 列 | [固定版补丁](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/patch/worker/patch_qwen3_5.py#L48-L74)在 MRoPE 路径拆分、归一化并旋转 Q/K。再进 [`self.attn → sigmoid(gate) 乘输出 → o_proj`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/patch/worker/patch_qwen3_5.py#L75-L100)。与上面 Qwen2.5 投影输出同宽，切法完全不同。 |
+
+**全注意力升级后，同名核的参数含义变了。** 固定版先按位置取 cos/sin、给 Q/K 权重加 1。主线 [worker 补丁](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/patch/worker/patch_qwen3_5.py#L349-L360)的 [`gather_in_kernel`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/patch/worker/patch_qwen3_5.py#L129-L160) 要求层名不含独立的 `mtp` 段、QKV 连续、QKV 与旋转表同为 BF16，且与位置同设备。通过时传整表、位置和原始权重，否则仍预取并加 1。进入直取路径后，[位置轴数、长度或类型不符](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/triton/linearnorm/split_qkv_rmsnorm_mrope.py#L56-L72)、[打包宽度错误](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/triton/linearnorm/split_qkv_rmsnorm_mrope.py#L512-L532)会报错。对比时用相同的非零位置、非零权重，逐个查 Q、K、V 和 gate，防止加两次偏移。这个模型补丁与 [FX 改写](#图改写与设备回放)分开统计。
+
+**GDN 升级后，先确认命中了哪种准备。** 主线 [补丁重新绑定](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/patch/worker/patch_qwen3_5.py#L387-L398)到 `attention/gdn.py`。先排除[专用 packed 路径和独立 QKV 投影](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/gdn.py#L714-L722)，再看[非交错分支](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/gdn.py#L750-L783)。单行可直接切片，物理行数大于 1 且 dtype 和布局合格才调 `fla_fused_gdn_prepare`。一次 launch 复制 QKV、B、A，清零 core 输出，Z 仍为视图。真正的状态更新和归一化在[下游调用](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/gdn.py#L825-L842)。[用 CPU 测 1、2、15、16、17 行](platform.md#gdn-单行和多行如何选核)，确认自己跨过的是分派条件还是分块条件。
+
+<details>
+<summary>固定版 GDN 的下一跳 · 纯 decode、预填充三路选择与状态池步幅</summary>
+
+按层名取 [`GDNAttentionMetadata`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L517-L536)，`kv_cache[0]` 存卷积状态，`[1]` 存递归状态。核心内按 `num_actual_tokens` 裁 QKV/B/A。纯 decode 依次看 [`causal_conv1d_update`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L672-L688)、[门控](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L708-L721)、[Q/K 归一化与 `recurrent_gated_delta_rule`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L930-L947)。核对[导入源](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L23-L27)和实际槽号，不要拿普通 attention 的页表解释递归更新。
+
+预填充先查 [BF16、PCP1、设备能力和 FLA 导入](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L822-L865)。未取得 [FLA 入口](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L61-L67)时，符合条件的非 CPU 输入还要过[缓存的试调用](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L271-L305)。通过才用 [`torch_npu.npu_chunk_gated_delta_rule`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L356-L379)，初始状态转 BF16，累计 Q 偏移取差得到各序列长度。再不满足才看 [Triton 路径](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/gdn.py#L893-L919)。其状态池若 `stride(0) != ssm_state[0].numel()`，按槽 gather，避免高级索引先复制整个带填充的池。固定槽集合放大池容量，看复制量是否跟着涨。再用[跨块换序回读](platform.md#gdn-的常量递归状态与回退)核实未选槽和下一块状态。
+
+</details>
+
 ### 从路由结果到两次分组矩阵乘
 
 用同一批 `topk_ids` 与 `topk_weights` 追两件事。第一，token 在本地如何按专家排成矩阵。第二，跨 rank 分发后哪个设备真正读这些权重。全局 `T×top_k` 是路由条数，每个本地专家得到的 `m_e` 才是它的 GEMM 行数。
+
+<details>
+<summary>CUDA 对照 · Triton 直接分配与按专家分组，4 行和 5 行为何不同</summary>
 
 **vLLM 的 Triton 路径。** 固定版 [`Fp8MoEMethod`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/quantization/fp8.py#L508-L523) 先选专家实现。对照主线[模块化 MoE 设计](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/design/fused_moe_modular_kernel.md#L1-L30)和 [FP8 选择器](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/oracle/fp8.py#L470-L505)，显式 `triton` 遇到 batched 激活格式可以映射到 `BATCHED_TRITON`，下文只跟标准的 `TritonExperts`。
 
@@ -138,13 +218,34 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 
 [#64163](https://github.com/vllm-project/vllm/pull/64163) 的 DGX Spark GB10、Qwen3-30B-A3B BF16、TP1、`--moe-backend triton`、贪心 128 token，在 `FULL_AND_PIECEWISE` 下改用分组后，四条异提示为 73.7→67.2 ms/步，同提示为 65.8→29.7 ms/步，单条仍是 31.1 ms/步。对照 A100 PCIe 40GB 上 `E=128, top_k=8, M=2` 的全碰撞微测，直接分配 345.4 µs，分组 426.1 µs。前一组没给出逐层碰撞率，复查时要保存真实的路由直方图。
 
+</details>
+
+**从 Qwen3.5 的调用处接上专家。** 固定版 [`self.experts`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen3_next.py#L253-L269) 和 [Core 主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/qwen3_next.py#L282-L293) 都可传 `router_logits=hidden_states`。这时参数名并不能证明门控已算完。固定版 [注册表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/utils.py#L890-L894)指向 [`AscendMoERunner`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/fused_moe.py#L493-L528)，分有无共享专家处理门控。进入 [`AscendRoutedExperts`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L718-L756)，先取本层通信方法并 `prepare`，再选 Top-K、调 `quant_method.apply`。保留门控输出和选中 ID，确认实际送入路由的行数。
+
+**先跟 BF16 非 EP。** 选普通 [ALLGATHER 实现](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_comm_method.py#L211-L236)。未量化方法把 [`QuantType.NONE`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L147-L178) 交给分发。这里 [`group_list_type=1`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/token_dispatcher.py#L429-L461) 表示逐专家计数，`expanded_row_idx` 留给带权反排。该方法[不融合激活](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L103-L104)，所以 [MLP](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_mlp.py#L70-L79) 经 [GMM1](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L227-L242)、激活、[GMM2](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L283-L305)，两次 `npu_grouped_matmul` 都拿同一分组表。若 T=1 且 8 个专家互异，256 项中只有 8 项非零。对照[组内单行 MOD](platform.md#moe-单行分发变慢为何还要测两次-gmm)改成稀疏表后，先验证反排再比较整段。
+
+<details>
+<summary>两个 GMM 怎样选到底层接口 · Tensor 分组表、NZ 和可用的 CANN 符号</summary>
+
+普通 BF16、关闭 fused MC2 时，W13、W2 在[加载后](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L106-L145)分别转置并连续化，再按格式策略处理。两次乘法都传 `split_item=2`、`group_type=0` 和 INT64 Tensor 分组表。查[固定版 op-plugin](platform.md#910b2--从-cann-调用到-ascend-c-分块)的 Tensor 重载。若[缺少 V4](https://github.com/Ascend/op-plugin/blob/79a42714ebf7662b5a3f7361f2b86ebb3dc4a1e3/op_plugin/ops/opapi/GroupedMatmulKernelNpuOpApi.cpp#L129-L141)，这里会拒绝传入的 Tensor 表。
+
+通过前置检查后，[先查首个权重的实际存储格式](https://github.com/Ascend/op-plugin/blob/79a42714ebf7662b5a3f7361f2b86ebb3dc4a1e3/op_plugin/ops/opapi/GroupedMatmulKernelNpuOpApi.cpp#L318-L338)。NZ 路需要 `aclnnGroupedMatmulWeightNz`，缺符号报错。普通路径看 [V4/V5 选择](https://github.com/Ascend/op-plugin/blob/79a42714ebf7662b5a3f7361f2b86ebb3dc4a1e3/op_plugin/ops/opapi/GroupedMatmulKernelNpuOpApi.cpp#L339-L352)。新进程首次走到这里时，若输入与权重为 BF16、没有显式指定 `x_dtype/weight_dtype`，有 V5 就用 V5，否则用 V4。注意 `dtypeValid` 是函数内的 `static const`，首次执行这段的输入会影响后续调用。混合精度复测先隔离进程，再交换预热顺序，核对两次 GMM 的实际入口。
+
+</details>
+
 **vLLM-Ascend 先确定通信，再读 GMM。**
 
 - 固定版 [forward context](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ascend_forward_context.py#L161-L180) 若拿到跨 DP 行数，取最大值传给 [`select_moe_comm_method`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ascend_forward_context.py#L419-L446)。未启用 EP 或 EP 组大小为 1 时取 ALLGATHER，多 rank EP 加 LoRA 取 ALLTOALL。普通 [A2](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware_profile.py#L297-L306) 进入[容量和专家密度策略](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ascend_forward_context.py#L312-L330)，按 `world_size_across_dp // pipeline_parallel_size` 算 EP 规模，至少 16、专家总数除以 EP 规模向下取整不超过 24 且未越 MC2 容量才选 MC2，否则 ALLGATHER。逐 rank 查 `MoE comm method selected` 日志。
 - 固定版以 [W8A8 动态路由专家](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L203-L235) 为例。[`MoECommMethod.fused_experts`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_comm_method.py#L136-L187) 调 `token_dispatch`，把分组、激活和尺度传给 [`apply_moe_mlp`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_mlp.py#L49-L79)，再按 `combine_metadata` 做 `token_combine`。进入 [`apply_gmm1_act_quant`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L415-L461) 仍可能执行多核。命中融合可用 NZ 权重的 `grouped_matmul_swiglu_quant_weight_nz` 或权重列表版。落到 MC2 分支时先产出 INT32 中间值，再[反量化、激活和量化](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L462-L509)。其他分支还可能用 Triton `swiglu_quant` 或 `npu_swiglu` 加动态量化。最后 [GMM2](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L539-L552) 消费激活尺度。检查 `group_list_type` 及累计量转换，切勿把每组计数直接当终点偏移。
+
+<details>
+<summary>迁移到 Ascend 主线或 rc2 · LoRA、MegaMoE 与有效行掩码丢失</summary>
+
 - 主线 [`select_moe_comm_method`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L532-L564) 已把图模式纳入 LoRA + EP 选择。无逐路由后处理时，FULL 或认定正在录制 FULL 时选 ALLGATHER，其他情况选 ALLTOALL。A2 的普通策略之前还会[查融合路径](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L419-L437)。例如满足 [CANN MegaMoE 要求](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L136-L157)、无 KV 传输配置、未融合共享专家的 A2，[本批行数](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L160-L176)必须落在 `(0, max_num_seqs × (1 + 草稿数)]` 才走这里的 MegaMoE。追 [常规 dispatch/MLP/combine](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L182-L207) 前先排除重写了 `fused_experts` 的实现，主线的[量化 LoRA](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_mlp.py#L82-L97)还有空输入与不融合分支。
 
 **删掉同步会让哪些行参与计算？** [rc2 回移 #28061](https://github.com/vllm-project/vllm-ascend/pull/28061) 修复 A2/A3 CANN MegaMoE 的 DP 同步。看[跳过规约的保护条件](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc2/vllm_ascend/utils.py#L1716-L1729)和[掩码构造](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc2/vllm_ascend/ops/fused_moe/moe_comm_method.py#L605-L622)。跳过同步可能令 `global_bs` 变成容量上限，`global_bs == 0` 才能传入的 `x_active_mask` 就会丢失。作者报告 A3 DeepSeek-V4.1 分离部署 decode 回归时出现空文本，平均 TPOT 从约 19 增至 44.9 ms。此为缺陷描述，未给出同条件修复后的成对复测。A5 这里要求空掩码。
+
+</details>
 
 ### 图改写与设备回放
 
@@ -159,6 +260,9 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 1. [NPU runner](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/worker/v1/model_runner.py#L3655-L3720) 检查历史状态、每请求调度量与总数，调用 `CudagraphDispatcher` [补齐](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/cudagraph_dispatcher.py#L130-L153)并[匹配已捕获的键](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/cudagraph_dispatcher.py#L300-L322)。DP 同步可能再次分派。若 7 个已有历史的请求各生成一行，最终补至 8，第一组用 FIA，第二组用 PA。若补至 16，两组都用 PA。保留实际运行模式，另计 eager。
 2. 捕获时 [PA](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L823-L859) 与 [FIA](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L725-L753) 登记不同任务。[动态参数](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/attention/attention_v1.py#L519-L562)中 PA 取 `context_lens`，普通 FIA 取累计 Q 长和 KV 长度列表。两者都可有块表。[`ACLGraphWrapper` 回放](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/compilation/acl_graph.py#L297-L319)时先看是否为可更新整图，核对更新流和回放流的事件依赖。让同一档连续遇到不同页号、不同可见长度，检查对应输出与缓存写回。Python 只在捕获时命中一次的分支可以在设备上执行很多次。
 
+<details>
+<summary>换版本或换卡 · Runner V2、950 的能力边界与 FlashInfer Ascend 镜像回退</summary>
+
 **升级后谁选图，谁选算子？** vLLM [v0.36.0](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/v1/worker/gpu/cudagraph_utils.py#L557-L601) 和 [main 快照](https://github.com/vllm-project/vllm/blob/a072c124bf6ad490609466d358139f2653c2b32b/vllm/v1/worker/gpu/cudagraph_utils.py#L583-L627)的 `CudaGraphManager.dispatch` 对等长 decode 先试对应 query 长度的图，再试按 token 数选出的兼容图，否则回 eager。[Ascend main 的 V2 管理器](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/vllm_ascend/worker/v2/aclgraph_utils.py#L70-L96)继承这套接口，普通注意力仍有独立的 [PA 判断](https://github.com/vllm-project/vllm-ascend/blob/3f890258a62f558a234ab4d8b8c9bd4c1223eb41/vllm_ascend/attention/utils.py#L380-L398)。[Ascend v0.35.0rc1 配套表](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/docs/source/community/versioning_policy.md#L20-L28)对应 vLLM v0.35.0。这份表不能作为 v0.36.0 与该插件兼容的证据。
 
 主线 Runner V2 可从 [`GPUModelRunner.execute_model`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu/model_runner.py#L2038-L2054) 跟到 [`CudaGraphManager.dispatch`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu/cudagraph_utils.py#L583-L627)。[`BatchExecutionDescriptor`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu/cudagraph_utils.py#L77-L91) 除 token 与请求数，还区分每请求 token 数、最长 query、LoRA 数和微批数。[FULL 走 `run_fullgraph`，分段与 eager 调模型](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu/model_runner.py#L2310-L2324)。Ascend [替换管理器](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/worker/v2/model_runner.py#L1940-L1969)后，若 [图含可更新任务](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/worker/v2/aclgraph_utils.py#L178-L197)，解析本步 metadata 并在更新流调用 `graph.update`，否则直接走父类回放。不能用 V1 的 Python 调用计数推断 V2 的回放命中。
@@ -166,6 +270,8 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 **哪些路径能在 910B2 与 950 之间迁移？** 固定版 [950（A5）](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware.py#L53-L60)的[能力表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/hardware_profile.py#L355-L407)没有上述普通 PA 和带 V 归一化的图融合；仅 Q/K 的改写另有 [SIMT 实现](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/device/device_op.py#L1963-L1991)。反过来，[Ascend v0.35.0rc1 的 TileLang 预热](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/docs/source/developer_guide/Design_Documents/tilelang_jit_warmup.md#L1-L24)面向 950。[GDN RecoverSSM](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/vllm_ascend/ops/tilelang/gdn_recoverssm_adapter.py#L33-L50)要求[指定的 Qwen4 架构](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/vllm_ascend/models/qwen4_exp/recoverssm_config.py#L12-L24)、ReplaySSM、1–3 个草稿 token、已安装 TileLang 和 [`SUPPORT_TILELANG`](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/vllm_ascend/device/hardware_profile.py#L536-L611)。[A2](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/vllm_ascend/device/hardware_profile.py#L405-L477) 没有该能力，这条恢复路径在 910B2 上走 [Triton](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/vllm_ascend/ops/tilelang/README.md#L26-L39)。在 950 上，[MTP1/2 的 FP32 checkpoint](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/vllm_ascend/ops/tilelang/gdn_recoverssm_adapter.py#L107-L114)也会使 [Verify](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/vllm_ascend/ops/tilelang/gdn_recoverssm_adapter.py#L222-L233)选回 Triton。已选 TileLang 而捕图时缺少预热特化则[直接报错](https://github.com/vllm-project/vllm-ascend/blob/4ec488863837a0b4562a6217c302c3fa96652d9f/vllm_ascend/ops/tilelang/ascend_jit_warmup.py#L29-L45)。分别记录 Verify 和 Commit 后端、缺失的编译键及每次调用耗时。
 
 **镜像里是哪一版？** vLLM-Ascend 主线在 [#29067](https://github.com/vllm-project/vllm-ascend/pull/29067) 更新 FlashInfer Ascend，次日又[回退了 Docker 和 CI 依赖](https://github.com/vllm-project/vllm-ascend/commit/48f88a12f3f568831872bef1621a10724148e515)。回退提交默认给 A2/A3 装 `0.1.0b4`、A5 装 `0.1.0.dev20261223`，算子实现未变。核对镜像构建参数和实际 wheel 后再解释可用性。
+
+</details>
 
 ### 怎样读一次性能剖析
 
@@ -178,14 +284,25 @@ Shared libraries and programming systems: [FlashAttention](https://github.com/Da
 | 算子与子链 | 在分派阈值两侧各自固定同一 shape，控制 dtype、尺度、stride、冷暖状态和容差。统计每层每次 µs、实际命中数/目标调用数，包含前后转换、workspace、同步与下一消费者。 | 若临时张量减少而读带宽饱和程度不变，核对缓存命中、重复加载、隐藏在并行流里的工作。张量容量并不等于 HBM 实测字节。 |
 | 服务 | 固定到达过程、模型、拓扑、图档和质量条件，另做不开 profiler 的 A/B 和 A/A。报 ms/步、TTFT、TPOT、ITL 分位数和输出 token/s。 | 调用次数乘单次节省只给出工作量估计。对照关键路径覆盖、换批、排空和尾部延迟后再判断。 |
 
+**先判断少的是哪段时间。** [组内单行路由](platform.md#moe-单行分发变慢为何还要测两次-gmm)在合成图中把分发中位数从 21.845 增到 25.243 µs，完整本地链却从 101.048 降到 74.187 µs。[双门合并](platform.md#双门合并遇到非连续输出)方向相反，省了一次 GEMM，却要把输出切成两个连续张量。分别量分发、两次 GMM 与反排，再量整段回放。分段中位数不能直接相加。
+
+**再看服务。** [R11 的 9B GDN 负例](platform.md#不用设备复算两组服务记录)中，80 和 96 行组件每卡都赢了 40/40，C24 等输出解码却两轮都输掉 5 批。按图宽、满载与排空拆开，先查哪些形状真的回放了候选，再量候选之外的等待和观测开销。仅有局部胜率与整机吞吐，无法指定降速原因。
+
+<details>
+<summary>GPU 计数器与基准覆盖 · Nsight Compute 的三种限制，FastInfer 实际只测哪些行</summary>
+
 **稀疏矩阵基准到底扫了哪些形状？** [FastInfer · SC26](https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap357.html) 的[运行说明](https://github.com/ParCIS/FastInfer/tree/7f5fc45ac466586e9e37f19c746e0ed9a08d5516)与[启动脚本](https://github.com/ParCIS/FastInfer/blob/7f5fc45ac466586e9e37f19c746e0ed9a08d5516/kernel_benchmark/test/launch.py)要一起读。该提交从 `splitk.csv` 读入尺寸、稀疏率和 SplitK，跳过所有 `N != 8` 的行。引用输出 CSV 前要检查实际覆盖和历史追加记录。
 
 从 GPU 时间线定位到热核后，可用 [Nsight Compute 的 Memory Workload Analysis](https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html)区分访存单元忙、带宽饱和和发射内存指令受限。保持同一组输入再改 tile，连同占用率、寄存器和 spill 一起读。
 
+</details>
+
 <details>
-<summary>按算子分派和形状排查的历史用例与对照条件</summary>
+<summary>按算子分派和形状排查的历史用例与对照条件 · 英文源码速查</summary>
 
 Start from the actual layer, method and batch shape; then follow **selector → backend → operator → device work**. The source cases below are pinned examples, not the latest support matrix. In a profile, keep host metadata time, device kernel time and end-to-end latency separate.
+
+Find the full test conditions under [linear dispatch](#线性层的两次选择), [tiling and reduction](#哪些变化会让分块和归并反而变慢), [preparation and fusion](#少做一次准备还是换了一个算子) or [native compilation](#分块原生算子与即时编译).
 
 | Engineering question | Read the implementation | What to verify before generalizing |
 |---|---|---|
@@ -214,11 +331,19 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 
 ## Industry practice & engineering developments
 
+<details>
+<summary>厂商、引擎和组织资料索引 · MsaIndexScore、DeepInfer、Mega 与 Mono</summary>
+
 按瓶颈读[已合入的改动与提案](../attention-fusion-map.md#4-recent-prs-as-mechanism-probes-nov-1824)。例如 Ascend 的 MsaIndexScore + TopK 从厂商算子追到插件，DeepInfer 的融合准备从模型追到库，SGLang 的 NVIDIA Mega / AMD Mono 从模型追到专用单步执行器。通用层可对照 [FlashAttention](https://github.com/Dao-AILab/flash-attention) 和 [FlashInfer](https://github.com/flashinfer-ai/flashinfer)，递归状态另看 [FLA](https://github.com/fla-org/flash-linear-attention) 与 [FlashKDA](https://github.com/MoonshotAI/FlashKDA)。版本与负责范围见 [DeepSeek](../../organizations/DeepSeek.md#ascend-full-stack-refresh-2026-11-26--28)、[Huawei](../../organizations/Huawei.md)、[Moonshot](../../organizations/Moonshot-Kimi.md)、[Baidu](../../organizations/Baidu.md)、[NVIDIA](../../organizations/NVIDIA.md) 和 [AMD](../../organizations/AMD.md)。
+
+</details>
 
 ### 哪些变化会让分块和归并反而变慢？
 
 **拆开 Q 还是切分 KV？** 两者都能多发工作块，额外代价不同。例中 `query_start_loc=[0,1,2,6]` 分离前两条 decode 后，尾部应减去 2，变成 `[0,4]`。拆 Q 必须同时切请求的 KV 长度和页表，拆 KV 则需要按各片的 softmax 统计量合并输出。
+
+<details>
+<summary>拆 Q 与切 KV · FA2 混批、AITER、FA4、DCP 负槽、FlashMLA 空行与 CAKE</summary>
 
 | 问题与源码 | 条件、代价与作者证据 |
 |---|---|
@@ -230,6 +355,11 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 
 **同名后端，哪些调用真的换了核？** vLLM v0.36.0 将 [`--attention-backend CAKE`](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/config/attention.py#L263-L265) 解析成 `FLASHINFER`，只把原来走 trtllm-gen 的分页 prefill/decode 交给 Cake FMHA。[初始化](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/attention/backends/flashinfer.py#L2524-L2537)会拒绝非 SM100 家族设备。即使在 SM100/103 上，[未优化的形状](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/design/attention_backends.md#L208-L213)仍可能走 Cake 参考核。记录每种形状的命中次数，再解读吞吐。这里的 CAKE 是执行后端，文末的 CAKE 研究编译器与 agent 协作。
 
+</details>
+
+<details>
+<summary>改变布局和分片时点 · Quark、昇腾单组投影、XPU 片上容量、TPU DMA</summary>
+
 **形状相同还要比较存储位置和分片时点。**
 
 | 控制变量与源码 | 真正改变的工作 |
@@ -239,9 +369,14 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 | 片上容量<br>[vLLM #78545（已合入）](https://github.com/vllm-project/vllm/pull/78545) · [设备上限](https://github.com/vllm-project/vllm/blob/80d108615ac22b9d12c4d9b6ef932ca818ab703c/vllm/utils/mem_utils.py#L36-L44) · [分块](https://github.com/vllm-project/vllm/blob/80d108615ac22b9d12c4d9b6ef932ca818ab703c/vllm/v1/attention/ops/triton_prefill_attention.py#L310-L345) | Intel XPU B60 上 EmbeddingGemma 2 的 FP32 encoder attention，D512、32 行时 Q/K/P 估算 `4 × 32 × (2 × 512 + 32) = 135168` 字节，超过报告的 131072，tile 减半至 16 行。四个 D512 用例转为通过，仍有 27 个原有测试失败，未测速度。 |
 | 调度表填充率<br>[vLLM-TorchTPU #4762（已合入）](https://github.com/vllm-project/vllm-torchtpu/pull/4762) · [DMA 长度](https://github.com/vllm-project/vllm-torchtpu/blob/f5cb14bd6e878afda755e146187337e6d555538f/src/vllm_torchtpu/kernels/experimental/batched_rpa/schedule.py#L498-L529) · [消费者](https://github.com/vllm-project/vllm-torchtpu/blob/f5cb14bd6e878afda755e146187337e6d555538f/src/vllm_torchtpu/kernels/experimental/batched_rpa/kernel.py#L1067-L1076) | TPU 实验性 batched ragged paged attention 只将已填步骤从 SMEM 搬到 HBM，保留完整 stride，消费者只读 `actual_steps`。单 TPU v7x 核、8Q/1KV、D128、FP8 KV、页长 256，40 次交替测试，`generate_rpa_metadata` 中位数在 B1、KV 4K（1/128 步）为 11.46→7.00 µs，B64、KV 64K（128/128 步）为 220.69→220.54 µs。9 组有效表前缀与标量逐位一致，只计 metadata。 |
 
+</details>
+
 ### 少做一次准备，还是换了一个算子？
 
 **先分主机和设备。** [vLLM-Ascend #25183 的 GDN 元数据复用](https://github.com/vllm-project/vllm-ascend/commit/cf81dfd2835aa865df7797474e7e7b6b799cf8f7) 复用兼容请求的元数据，保留组内各自的物理索引和 step hook 顺序。[vLLM #72126 的 FlashInfer MLA 主机分派](https://github.com/vllm-project/vllm/commit/783549bd09f26690bb7aedc2968b3b303e12d965) 减少符合条件的 eager 混批分派开销，设备数学不变。相反，[Hopper FA4 H512 改动](https://github.com/vllm-project/flash-attention/commit/cb32b88131573a3d10784b851e583f3d8d47d406) 改的是设备工作，作者的 eager decode/verify 约 1.03–1.04×，图模式 decode 最高约 1.48×。
+
+<details>
+<summary>融合与清零 · AddRmsNormDynamicQuant、A5 写覆盖、MiniMax 与 DeepSeek 预填充</summary>
 
 **再看服务分母。** [vLLM-Ascend #22567 显式调用 AddRmsNormDynamicQuant](https://github.com/vllm-project/vllm-ascend/commit/627b54932f30473b911c69d4fc86e5c4c1834e81) 在 A3、关闭编译时从 0 次变为 664 次融合，ITL 中位数仍为 49.6 ms。[SGLang mHC post 的分架构路径](https://github.com/sgl-project/sglang/blob/dc392032c2813fa5141842e34a98eb73f4836165/python/sglang/srt/models/deepseek_v4_mhc.py#L657-L673) 将 V4.1 在 A2 上的混合、缩放和加法替换为 `mhc_post_dpskv4`，arch35 用另一 CANN 算子。[A2 服务对照 #55393](https://github.com/sgl-project/sglang/pull/55393) 中，64 个请求、32K 入/256 出、并发上限 16，输出吞吐 288.48→300.36 token/s，TTFT 中位数 **5.07→5.50 s**，p99 却是 **14.36→10.98 s**。同一负载不同分位数方向相反，无法单独给核计功。
 
@@ -253,6 +388,11 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 
 复查 `IMAGE_WIDTH` 时，有视觉层的预热覆盖 0 和 `vision_max_n_token` 两档，后者是视觉 token 上限。把两档分别记录，才能分清图像宽度和地址对齐引起的编译。
 
+</details>
+
+<details>
+<summary>元数据与动态长度 · QSA 编译键、共享稀疏层索引准备和 GBSA 尾部</summary>
+
 **请求数该进编译键吗？** [Ascend #28881](https://github.com/vllm-project/vllm-ascend/pull/28881) 在主线的 [QSA 打包与压缩](https://github.com/vllm-project/vllm-ascend/blob/0f149637568a30fd521097809a4455abcad12ded/vllm_ascend/ops/triton/qwen4_exp/qsa.py#L147-L155)及[分段写入](https://github.com/vllm-project/vllm-ascend/blob/0f149637568a30fd521097809a4455abcad12ded/vllm_ascend/ops/triton/qwen4_exp/qsa_compressed_cache.py#L55-L67)等五个 Triton 核中取消 `num_requests` 特化，行数等其他参数仍可触发编译。Qwen4-35B-A3B 开启 C8，单请求预热时，旧版把请求数 1 变成常量，首次成批改用动态 `i32`，分段写入分别为 FP8 和 BF16 新编译一次。作者用两张 950 做 1P1D（各 TP1，含本地 Union GBSA 与索引复用改动），回放 16 个 128K 入、1 出请求（0.1075 请求/秒，并发上限 16）时，旧版首轮、同服务重放、修改版分别新增 2、0、0 个二进制。修改版先跑过 16K，不能把首轮 TTFT 差额全归给这五处改动。
 
 **同一 forward，稀疏层选择不同 token，哪些工作还能共享？** [Ascend #25398](https://github.com/vllm-project/vllm-ascend/pull/25398) 的 [`sparse_mla`](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/attention/sfa_v1.py#L186-L259) 仍逐层排序和传入各自的索引，只缓存分核计划、有效长度与 query 边界。前提是各层 query 布局、序列长度和每行有效选中数相同。签名只核对 HIF8 标志、query 形状和索引宽度，不比较索引内容。移植到自适应 TopK 时，先构造宽度不变、有效数变化的两层，对照逐层构建的长度和输出。
@@ -260,14 +400,24 @@ Start from the actual layer, method and batch shape; then follow **selector → 
 - 作者 A5 950DT TP4、GLM-5.3-Flash W4A4C8、HIF8 KV、MTP3、并发 8 的 rank 0 百步 trace：每步 11 个验证层加 3 次单层草稿，metadata 调用从 14 次减至 **4 次而非 1 次**。三个草稿 forward 各建一次，验证共享一次。AI_CPU 时间 1,495→601 µs，包含排队；Sort 与 attention 调用数不变。
 - [Qwen3.8-Flash-Next 的 GBSA #24538](https://github.com/vllm-project/vllm-ascend/pull/24538) 则改变了索引顺序。[准备核](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/triton/qwen4_exp/gbsa_input_preparation.py#L57-L110) 先用保存的尾 token 决定有效可见长度，完整组计数不含算子隐式处理的残尾。举例：压缩比 4，当前可见 11 个 token，保存尾为 `[8,-1,-1]` 时有效长度是 9，尾全无效时是 8；都只有两个完整组，比较组数会漏掉残尾差异。[A3 子链对照](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/triton/docs/qwen4_exp_qsa_dispatch.md#L77-L85) 固定 128K 上下文和 512 个乱序组，排序使 1 行慢 4.20%，16 行快 20.06%。计时含准备、metadata、GBSA 和输出复制，不是单独 sort 或服务吞吐。
 
+</details>
+
 ### 注意力的上下游能否一起省？
 
 **DeepSeek 的输出契约。** [DeepInfer](https://github.com/deepseek-ai/DeepInfer)、[FlashMLA](https://github.com/deepseek-ai/FlashMLA) 和 [DeepGEMM](https://github.com/deepseek-ai/DeepGEMM) 跨越引擎、注意力核与矩阵库。先读 [DeepInfer 输出投影](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/deepinfer/model_executor/models/v4_modules/attn.py#L201-L219)。未融合的普通 context 需要逆 RoPE 和逐 token 转换，融合结果则可直接携带 FP8 值与尺度。[公开运行时](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/README.md#L35-L65) 提供 SM100 或 Ascend 950/aarch64 上的离线执行，不能当成 A2 部署配方，也未公开完整在线系统。
+
+<details>
+<summary>DeepInfer V4.1 · 形状、核心预算和 DeepGEMM 输出投影的逐次检查</summary>
 
 沿 DeepInfer `cdd32f0` 再追一步。[注意力配置](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/attn.py#L90-L99)约束融合和头数，[prefill 或 decode 的输出](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/attn.py#L956-L979)都进入 [`_wv_and_o_proj`](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/attn.py#L201-L240)。即使已经收到粒度 32 的 FP8 元组，也不保证能把两段投影合在一起。
 
 - [V4.1-Flash 初始化](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/v41f_projections.py#L23-L50)检查 `(n_wv_group,wv_group_dim,o_head_dim,out_proj.output_size)=(8,4096,1024,5120)`、两份 E4M3 权重、无输出 bias、开启融合及 FP8 einsum 输出、未开批不变性、实验接口存在等。GPU 检查主版本 10 和偶数 SM，NPU 路径要求 32 个 AI Core。
 - [逐次检查](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/v41f_projections.py#L89-L104)还要求非 prompt、非空、DeepGEMM 当前核心预算与初始化一致。满足才进 `deep_gemm.experimental.v41f_wv_o_proj`，否则走 `fp8_einsum("bhr,hdr->bhd")` 和 `out_proj`。分开记 attention 末端、尺度布局转换、投影和输出类型，检查优化是否只是把转换挪给消费者。
+
+</details>
+
+<details>
+<summary>昇腾 FlashMLA · V4.1 与 Kimi 的 PCP8 边界、三份 CPU 单测及实机配置</summary>
 
 **vLLM-Ascend 上的 FlashMLA 能与 PCP8 叠加吗？** [v0.35.0rc1 发布候选版](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc1)的 [DeepSeek-V4.1-Flash 配方](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L945-L953)要求 P、D 两端都选 `FLASHMLA_MEGA_ATTN_DSV41`，备齐 Ascend FlashMLA、DeepGEMM 等外部依赖和投影缓存，并使用八组 MXFP8 输出投影。[模型分派](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/vllm_ascend/models/deepseek_v41/model.py#L1017-L1030)选中后会[校验](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/vllm_ascend/attention/dsa_v41_flashmla.py#L162-L175) 950 的 packed KV、块长 128、TP/PP/PCP/DCP 均为 1、关闭序列并行等条件。选了这个后端再开 PCP8 会报错，无法自动退回常规路径。
 
@@ -291,10 +441,20 @@ python3 -B -m pytest -q -p no:cacheprovider --confcutdir=tests/ut/attention \
 
 作者以 Kimi-K2.6-W4A8、8×950DT、TP1/PCP8/DCP1/EP8、BF16 KV、`FULL_DECODE_ONLY`、vLLM `99330f377` 和相同本地修补做比较。32,768 入/5 出的独立 trace 中，每 rank 20 次 metadata 对 1220 次 FlashMLA，61 层共享。另测 32,768 入/1024 出，每侧只有一个请求，FIA 对 FlashMLA 的 TTFT 为 6.917→5.231 s，输出 8.1535→8.3570 token/s，并发 16 的性能基线中断。四样例贪心 GSM8K 各 1319 题，正确数 **1250→1246**，不能声称质量持平。
 
+</details>
+
+<details>
+<summary>TensorRT-LLM · FP8、缓存布局与双 CTA 的同步</summary>
+
 **TensorRT-LLM 换一种 FP8 写法，算子会变吗？** [v1.4.0rc8 发布候选版](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc8)里，DeepSeek-V4.1 的 CSA2 [先定滑窗缓存布局，再选计算后端](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/tensorrt_llm/_torch/attention/backends/sparse/csa2/backend.py#L275-L300)。在 SM100/103/107 上，[`fp8` 和 `fp8_ds_mla`](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/tensorrt_llm/_torch/attention/backends/sparse/csa2/README.md#L38-L59)分别保存 512 字节 E4M3 行（默认单位尺度）和 528 字节带尺度行。[自动分派](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/tensorrt_llm/_torch/attention/backends/sparse/csa2/params.py#L248-L303)默认前者走 PrimTS、后者走原生核。开启独立 packed attention 或显式设置 `use_fp8_staging`（即使为 `False`）都会排除自动 PrimTS。应选 PrimTS 却缺工具链时，初始化会报错。共享 `fp8` 缓存的 P/D 两端还要用[同一存储尺度](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/tensorrt_llm/_torch/attention/backends/sparse/csa2/formats.py#L60-L69)。
 
 - [#22659 的 AgentX 对照](https://github.com/NVIDIA/TensorRT-LLM/pull/22659)同时换了缓存布局和后端。GB300 NVL72 上用 46 卡、V4.1-Flash NVFP4 + DSpark、`14391f2621`、`c7600`，同节点先测 PrimTS 再测原生，各 45 分钟。PrimTS 的 P90 交互速率更高（353.36 对 342.47 tok/s/用户），每卡输出吞吐却略低（5,494 对 5,530 tok/s）。
 - 12 月 29 日合入的 [#24514](https://github.com/NVIDIA/TensorRT-LLM/pull/24514)另改了 PrimTS 的 [双 CTA 阻塞等待](https://github.com/NVIDIA/TensorRT-LLM/blob/b79add1cd21498c95966ddf083cde191d8986a6a/tensorrt_llm/_torch/attention/backends/prims_ts/variants/mla_decode/kernel/throughput_2cta/resources/common.py#L66-L93)，先在 cluster 范围轮询，完成后才对共享内存做 acquire，另用 TCGen05 栅栏约束 TMEM。其 B300、BF16、B4、128 头、Q4、KV 8,192、页长 32、四分片图重放中，旧版先编译时每次调用中位数为 36.350→36.222 µs（含归并）。这组微测无法解释上面的 FP8 服务差异。
+
+</details>
+
+<details>
+<summary>跨卡搬运 · EIC 的 KV 传输与 FlashComm 的专家输入量化</summary>
 
 **传输的究竟是 KV 还是专家输入？** [火山引擎存储团队的 EIC 报告](https://developer.volcengine.com/articles/7496785164035751945)描述 KV Transfer 共享和 GPU Direct RDMA 访问，算子下推与稀疏注意力列在展望中。[产品文档](https://docs.volcengine.com/docs/elastic-instant-cache?lang=zh)也说明了 GDR 零拷贝。复盘前缀命中的 TTFT 时，分开记录等待 KV 的时间与减少的 prefill 计算量。报告不足以判断火山方舟内部使用哪种注意力核。
 
@@ -302,7 +462,17 @@ python3 -B -m pytest -q -p no:cacheprovider --confcutdir=tests/ut/attention \
 
 [作者节点内对照](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/docs/flashcomm/index.rst#L132-L160)用 4 卡 NVLink、每 rank 4096 行、隐藏宽 7168、256 专家、Top8，BF16 每行 14,336 字节，MXFP8 打包后 7424 字节。分离量化再分发与融合分发，SM90 为 0.681→0.598 ms，SM100 为 0.504→0.462 ms。两臂传输格式相同，不能把这段差额全归于字节压缩。还需计[接收侧解包与重排](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/FlashComm/python/flash_comm/ep/ep_kernels.py#L489-L534)、专家计算和 combine。项目与云服务的归属见[字节跳动](../../organizations/ByteDance.md)。
 
+</details>
+
+<details>
+<summary>910B Quest · 页打分、候选页和真实 attention 的计时边界</summary>
+
 **910B Quest：候选页与真实 attention 分开量。** CANN [实验算子](https://gitcode.com/cann/ops-transformer/blob/40cc5d86d39bc2ad8ebbc990ce55ee539aa14d73/experimental/select_attention_operators/README.md) 先为 KV 页生成 min/max，decode 聚合 GQA query 后选逻辑页号，不负责实际读 KV 或产生 attention 输出。[AscendC 尾窗](https://gitcode.com/cann/ops-transformer/blob/40cc5d86d39bc2ad8ebbc990ce55ee539aa14d73/experimental/select_attention_operators/kernels/select_attn_ops/quest_block_select_paged.cpp#L250-L284)先抬高首块得分，再以尚未覆盖的近端块改写输出末槽。例：同为距上次更新 128 token，序列长 16,000 时强制尾页 124；16,001 时为 124、125。[Torch 包装](https://gitcode.com/cann/ops-transformer/blob/40cc5d86d39bc2ad8ebbc990ce55ee539aa14d73/experimental/select_attention_operators/kernels/select_attn_ops/torch_interface.cpp#L381-L415)要求页长、头维均为 128、候选数为 8 的倍数；它实际拒绝文档称可关闭 sink/window 的 `-1`。在 [910B4 microbench](https://gitcode.com/cann/ops-transformer/blob/40cc5d86d39bc2ad8ebbc990ce55ee539aa14d73/experimental/select_attention_operators/experiments/4_quest_block_select_paged_w/README.md) 上，BF16、B20、16K、k16 的 selector 为 37.72 µs，不含实际 attention；README 验证的是 CANN 8.x，固定版 vLLM-Ascend 未找到调用这两个 Quest 入口。
+
+</details>
+
+<details>
+<summary>稀疏选择器 · QSA 全空行、LIGER 的 batch、MiniMax M4 的逻辑块与计算块</summary>
 
 **QSA 每行有 2,051 个索引槽，选完以后还能省哪次访存？** 沿用 [SAGE 对中间张量的分析](https://workbench.sage.org.ai/#/topics/operator-optimization?view=analysis&problem=fusion-intermediate-traffic)，固定被选位置，分别量索引准备、KV 读写与归并。临时张量的字节数不能直接当作 HBM 流量。以下各组的阶段、头数与基线不同。
 
@@ -317,6 +487,8 @@ python3 -B -m pytest -q -p no:cacheprovider --confcutdir=tests/ut/attention \
 **[LIGER](papers/01-attention-1.md#能否少做打分或复用旧选择) 的 batch 16 曲线能否直接用于服务？** [图 16](https://arxiv.org/pdf/2612.17562v1#page=12) 测的是选择器，batch 1→16 时相对原生加速从 3.92× 缩至 1.72×。作者发布的 [SGLang 插件](https://github.com/sjyouuuuug/Liger-DSA/blob/fb54a045bfa895d692dfcf4ee4276a4664e7fe76/indexer_method/sglang_plugin.py#L15-L50) 却要求 DeepSeek-V3.2、单活跃请求、页长 64、无投机；不满足会在初始化报错。另一种情况是启动成功后，[decode 钩子](https://github.com/sjyouuuuug/Liger-DSA/blob/fb54a045bfa895d692dfcf4ee4276a4664e7fe76/indexer_method/decode_runtime.py#L74-L110) 遇到非 PAGED 输出或不支持的 query 布局，会计数后[调用原生选择器](https://github.com/sjyouuuuug/Liger-DSA/blob/fb54a045bfa895d692dfcf4ee4276a4664e7fe76/indexer_method/decode_runtime.py#L162-L182)。复测要分开报告启动失败、回退次数和新核的实际耗时。
 
 **MiniMax M4 的逻辑稀疏块和计算 tile。** 2026 年 12 月[技术报告](https://github.com/MiniMax-AI/MiniMax-M4/blob/d9eb072eccf724f68ad96c53d0a57cd887d4843c/docs/MiniMax_M4_Technical_Report.pdf)第 3.1、3.3.1、3.3.5 节与 [系统综述](../../organizations/MiniMax.md#minimax-m4--modelsystemhardware-co-design-2026-12-04) 分别描述 MSA2 独立选择逻辑块和计算分块、按索引分数降序访问并在假设失效时回到完整在线 softmax、国产超节点上的 TP 投影融合。QK 投影合入 RMSNorm、RoPE、FP8 量化和写 KV，跨 rank 分列的头仍要等待数据齐备。O 投影合入 reduce-scatter。图 6 的 FP8 decode 相对 MSA 达 8×，按有效 attention FLOP/s 计，各用原生头配置，**不含索引器与 TopK**。小批 Fast MegaEngine 在注意力与 MoE 常驻核内分配生产者、消费者和集体通信，通过提前启动后继核重叠层间工作。报告未给出可直接移植的完整生产实现。
+
+</details>
 
 <details>
 <summary>MiniMax、DeepInfer 与算子上下游的历史材料</summary>
@@ -333,11 +505,16 @@ At [DeepInfer’s output projection](https://github.com/deepseek-ai/DeepInfer/bl
 
 **MAGI-2 的跨模态块什么时候仍要密算？** 12 月 29 日两份报告都讨论了如何保护非视频 token。先核对稀疏路径和计时终点。
 
+<details>
+<summary>MAGI-2 与 FastH3 · CUDA 和 950 的近似范围、步号及 padding</summary>
+
 - [vLLM-Omni 的 Sol-Attn](https://vllm.ai/blog/2026-12-29-magi2-day0) 用 K 的均值和 V 的和近似低分视频块，并在归一化时计入块长。[CUDA 包装](https://github.com/vllm-project/vllm-omni/blob/7a23451f537f92b8f3f7005377de4c081d9f4c86/vllm_omni/diffusion/models/magi2/layers/cuda/approx_attention.py#L76-L109)从包含首个非视频 token 的 64-token 块起全部保护。RTX PRO 6000 上 93,795 行随机 BF16、8Q/1KV、D128 的单次调用（含准备）从 FA2 的 98.55 ms 降至 27.78 ms。八卡同型号、NVFP4 专家、开发权重、4 秒 720p 文生视频、16 步、每侧只跑一次，计到保存 MP4 为 128.97→79.32 s，帧 SSIM 0.677。在八卡 B200、BF16 专家的混合参考请求中反而变慢，耗时 54.48→79.76 s。还要另测音画同步。
 - [SGLang 的 CUDA 方案](https://www.lmsys.org/blog/2026-12-29-magi-2-day0-support/)已合入主线，B300 快速配方先密算 3 步。[适配器默认值](https://github.com/sgl-project/sglang/blob/4775d5672993396156efed5e87f1d007e8715b3a/python/sglang/multimodal_gen/runtime/layers/attention/backends/magi2_sol_attn.py#L96-L107)是 2 步，有效长度不足 65,536 或带视频参考时也[退回 dense](https://github.com/sgl-project/sglang/blob/4775d5672993396156efed5e87f1d007e8715b3a/python/sglang/multimodal_gen/runtime/layers/attention/backends/magi2_sol_attn.py#L249-L277)。固定专家精度和 Cache-DiT 跳步表，逐请求重置并读 [`sol_attn_stats`](https://github.com/sgl-project/sglang/blob/4775d5672993396156efed5e87f1d007e8715b3a/docs/docs/sglang-diffusion/magi2-optimization.mdx#L61-L65)。报告的 10 秒视频计到解码完成，未含封装。
 - [Ascend 950 配方](https://github.com/vllm-project/vllm-omni/blob/7a23451f537f92b8f3f7005377de4c081d9f4c86/recipes/SandAI/MAGI-2/MAGI-2-NPU.md#L240-L253)的 RainFusion 在第 0、1、14、15 步使用全部块。混合精度 GQA [选择 `rf_v3` 和 `inner_precise=6`](https://github.com/vllm-project/vllm-omni/blob/7a23451f537f92b8f3f7005377de4c081d9f4c86/vllm_omni/diffusion/attention/backends/rainfusion_attn.py#L151-L168)，仍从 [8:1、D128 算子](https://github.com/vllm-project/vllm-omni/blob/7a23451f537f92b8f3f7005377de4c081d9f4c86/vllm_omni/diffusion/models/magi2/layers/npu/attention_ops.py#L92-L137)取自然对数 LSE，再乘 [`sigmoid(LSE − sink)`](https://github.com/vllm-project/vllm-omni/blob/7a23451f537f92b8f3f7005377de4c081d9f4c86/vllm_omni/diffusion/models/magi2/modeling.py#L457-L479)。全零 Q/K、128 个可见键应返回 `ln(128)`，能在加载模型前查出 LSE 接口不符。
 
 **FastH3 的稀疏回退也要保住 padding 语义。** [vLLM-Omni #6909](https://github.com/vllm-project/vllm-omni/pull/6909) 的 CUDA [backend](https://github.com/vllm-project/vllm-omni/blob/c59b48b47e8359827b27f54cbdb18ba0da2836b4/vllm_omni/diffusion/attention/backends/fastvideo_vsa.py#L328-L339) 允许省掉 packed padding mask；若进入[回退](https://github.com/vllm-project/vllm-omni/blob/c59b48b47e8359827b27f54cbdb18ba0da2836b4/vllm_omni/diffusion/attention/backends/fastvideo_vsa.py#L419-L451)，且有 packed 元数据、无显式 mask，才切出 Q/K/V 有效范围，调用 dense SDPA 并补零输出，避免尾部 pad 参与归一化。[NPU 入口](https://github.com/vllm-project/vllm-omni/blob/c59b48b47e8359827b27f54cbdb18ba0da2836b4/vllm_omni/diffusion/attention/backends/fastvideo_vsa.py#L729-L736) 则直接调用 NPU SDPA，不是这条 VSA 核。复查可改动 pad 值而保持有效行不变，比较有效输出是否变化；仅按稀疏开关解释性能会漏掉真实回退。
+
+</details>
 
 <a name="分块原生算子与即时编译"></a>
 
@@ -345,8 +522,15 @@ At [DeepInfer’s output projection](https://github.com/deepseek-ai/DeepInfer/bl
 
 **从 Ascend C 启动走到片上流水。** 读 [Ascend C 编程指南](https://asc.gitcode.com/guide/)、[ops-transformer](https://gitcode.com/cann/ops-transformer) 和 [graph-autofusion](https://gitcode.com/cann/graph-autofusion) 时，区分 [CANN 主机侧分块](https://asc.gitcode.com/guide/programming_guide/advanced_programming/aclnn_operator_development/design_and_implementation/host_tiling_implementation.html)、[简化键运行流程](https://asc.gitcode.com/guide/programming_guide/advanced_programming/aclnn_operator_development/invocation/simplified_key_runtime_flow.html) 和 [SuperKernel 原理](https://asc.gitcode.com/guide/programming_guide/advanced_programming/super_kernel/principles.html)。简化键用于找二进制，host tiling 确定分块数据、启动规模和 workspace。SuperKernel 的二进制融合影响设备执行，ACLGraph 回放主要改变提交。以下两种失败需要分开排查。
 
+<details>
+<summary>启动失败案例 · fused MC2 缺依赖与 QSFA 的静态分块数据</summary>
+
 - **依赖缺失。** [vLLM-Ascend fused MC2 mode 3, #24640](https://github.com/vllm-project/vllm-ascend/commit/4320bd804996c9ddcebc9df36e02dde8ae6c2cc1) 面向 A2 的路由专家 W4A8 和共享专家 W8A8，需要 [CANN ops-transformer](https://gitcode.com/cann/ops-transformer) 中匹配的补丁。作者只在 910B3 生成一个 token，说明那套栈能走通，未验证 910B2 或稳态性能。
 - **普通核能用，静态核启动失败。** [QSFA 分块数据读取](https://github.com/vllm-project/vllm-ascend/blob/4d8e5a5ea58ada245fa67b989930bdc56cfaa74d/csrc/attention/kv_quant_sparse_flash_attention_vllm/op_kernel/kv_quant_sparse_flash_attention_vllm.cpp#L121-L135) 与 [arch22/35 静态与普通对照 #20660](https://github.com/vllm-project/vllm-ascend/pull/20660) 中，910B3/CANN 9.2 的三个静态稀疏注意力配置能编译却在启动时报 507015。改用 CANN 宏加载 tiling，替代直接解引用传入地址后，与普通核输出逐位一致。先核实加载的是生成的二进制，结论限于 ABI 修复。
+
+</details>
+
+先用 [A2 的 4 个输出块](platform.md#910b2--从-cann-调用到-ascend-c-分块)检查 GM → L1 → L0A/B 的双缓冲。再看下面的分组乘，找出不同执行单元之间必须落地的中间量。
 
 **[CATLASS](https://gitcode.com/cann/catlass) 的 GMM 为什么仍有中间写回？** 取 [A2 按 M 分组、逐 token 反量化示例](https://gitcode.com/cann/catlass/blob/8be1211c848e59f1d0c6c308052472b09684ea85/examples/10_grouped_matmul_slice_m_per_token_dequant/10_grouped_matmul_slice_m_per_token_dequant_en.md#L1-L19)，把本地专家的 INT8 输入和权重映射到 Cube，把逐通道与逐 token 尺度映射到 Vector。这里阅读一个独立模板，不能据此认定 `torch_npu.npu_grouped_matmul` 采用该实现。
 
@@ -354,9 +538,17 @@ At [DeepInfer’s output projection](https://github.com/deepseek-ai/DeepInfer/bl
 2. [Cube 端](https://gitcode.com/cann/catlass/blob/8be1211c848e59f1d0c6c308052472b09684ea85/include/catlass/gemm/kernel/grouped_matmul_slice_m_per_token_dequant_multistage_workspace.hpp#L179-L194)从累计 `groupList` 相邻差得到 `currentM`。例如 `[128,257]` 表示两组分别 128、129 行。前者每个 N 块沿 M 只用一块，给 B 设置 `CACHE_MODE_DISABLE` 提示。后者多出 1 行的尾块，不进该分支。只多一行就同时改变任务数和缓存提示。
 3. [workspace 公式](https://gitcode.com/cann/catlass/blob/8be1211c848e59f1d0c6c308052472b09684ea85/include/catlass/gemm/kernel/grouped_matmul_slice_m_per_token_dequant_multistage_workspace.hpp#L115-L120)为 `128 × 256 × AI Core 数 × 2 × 4` 字节，即每个参与的 AI Core 256 KiB。看[写入与等待回收](https://gitcode.com/cann/catlass/blob/8be1211c848e59f1d0c6c308052472b09684ea85/include/catlass/gemm/kernel/grouped_matmul_slice_m_per_token_dequant_multistage_workspace.hpp#L207-L250)和 [Vector 端](https://gitcode.com/cann/catlass/blob/8be1211c848e59f1d0c6c308052472b09684ea85/include/catlass/gemm/kernel/grouped_matmul_slice_m_per_token_dequant_multistage_workspace.hpp#L306-L321)如何用跨核标志轮转槽位。比较两组时要观察实际中间读写和等待，分配容量本身不代表总搬运量。
 
+<details>
+<summary>DeepGEMM-Ascend · 换 tile 的成本和原位累加的指针条件</summary>
+
 **DeepGEMM-Ascend 为什么换 tile？** 从 [成本模型](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/csrc/jit_kernels/heuristics.hpp)、[块调度器](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/scheduler.hpp) 读到 [DeepGEMM BF16](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/bf16_gemm.hpp)。模型同时考虑首轮填充、波次数、尾波和操作数复用。[估算 GM 与 L2 时间](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/csrc/jit_kernels/heuristics.hpp#L348-L359)时用 `块数 × 批数 / (波数 × 核数)` 修正有效带宽。假设 32 核、单批，32 个块与 33 个块按该项分别乘 1 和 33/64。模型估计不能替代实测。[核内 K 循环](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/bf16_gemm.hpp#L105-L125)结合驻留与复用条件决定何时重搬 A/B，随后[从 L1 进入 L0](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/bf16_gemm.hpp#L137-L161)。
 
 还要看 [主机侧 epilogue 分派](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/csrc/apis/gemm.hpp#L99-L123)。普通 GEMM 中，对真实非空张量，完整 C 与 D 的形状和起始数据指针都相同才能原位累加。另一个地址的连续 `[1,N]` 作 bias，在输出转换前加入。`M=1` 时从同一分配切出两行也可触发 bias。只有 meta 或空 D 才仅以存储别名判断。对比计时要固定 epilogue。[DeepGEMM-Ascend 版本说明](https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/README.md) 分别列出 950/CANN 9.3.0 的构建要求与 950DT/CANN 9.20 的冷 L2 测量，均不能证明 910B2 适用。TileKernels 另查自己的构建依赖。
+
+</details>
+
+<details>
+<summary>CUDA · Together 的发射空隙与 CUTLASS 4.9.1 的数据就绪条件</summary>
 
 **CUDA 两个核之间该等到哪一刻？**
 
@@ -364,13 +556,23 @@ At [DeepInfer’s output projection](https://github.com/deepseek-ai/DeepInfer/bl
 
 **传输完成，下一次 GEMM 就能读了吗？** [CUTLASS 4.9.1](https://github.com/NVIDIA/cutlass/releases/tag/v4.9.1) 修复了 SM107 数据驱动同步算子的序列化。Rubin 的 [CuTe DSL 示例](https://github.com/NVIDIA/cutlass/blob/v4.9.1/examples/python/CuTeDSL/cute/rubin/kernel/dense_gemm/README_tma_report_valid.md#L93-L111)先把中间缓冲填成 `−0.0`，生产者写回时用 `.pzo` 把真实负零改为正零。消费者可提前加载 B，若 TMA 完成但 `report_valid` 仍报未就绪，[专用 warp 重发加载](https://github.com/NVIDIA/cutlass/blob/v4.9.1/operators/cutlass/kernels/rubin/gemm/dense_gemm_persistent_tma_report_valid.py#L961-L1057)。若由生产者初始化缓冲，[接口会拒绝](https://github.com/NVIDIA/cutlass/blob/v4.9.1/operators/cutlass/operators/providers/cutedsl/gemm/sm107_dense_gemm_data_driven_sync.py#L176-L184)在 block 启动时就触发事件的组合，以免提前放行。示例的 [FP16 双 GEMM](https://github.com/NVIDIA/cutlass/blob/v4.9.1/examples/python/CuTeDSL/cute/rubin/kernel/dense_gemm/README_tma_report_valid.md#L194-L212) 固定 `N=1792,K=7168`、两次 `M=2048`，相对 PDL 基线，1 CTA 和 2 CTA 分别为 1.24×、1.15×。这是整条 GEMM 链的加速比，不能与上面的纳秒数直接换算。
 
+</details>
+
 **用 DSL 定位分块和状态。** [Triton](https://github.com/triton-lang/triton) 的例子可回到[UB 预算](#图改写与设备回放)和[专家行对齐](#从路由结果到两次分组矩阵乘)。[TileLang](https://github.com/tile-ai/tilelang) 的 [TileLang Ascend](https://github.com/tile-ai/tilelang/blob/main/tilelang/ascend/README.md) 是基于 TVM 的独立后端，见 [9 月 30 日的 950 支持记录](https://github.com/tile-ai/tilelang/blob/436e81cb04b50dd971c5b40c33b9fae385f96a1a/README.md#L26)、[SIMD 与 SIMT](https://github.com/tile-ai/tilelang/blob/436e81cb04b50dd971c5b40c33b9fae385f96a1a/tilelang/ascend/README.md#L214-L227) 和 [论文](https://arxiv.org/abs/2504.17577)。编译器安排 Cube/Vector 任务并插入同步，`T.SimdVF()` 中的向量操作和掩码仍显式编写，`T.SimtVF` 里的 `T.Parallel` 将工作分给线程。
+
+<details>
+<summary>TileLang 实例 · TileKernels、DeepInfer 采样、GDN 验证与提交</summary>
 
 - **一个能手算的 TileLang 例子。** [TileKernels](https://github.com/deepseek-ai/TileKernels) 涵盖路由、量化和 mHC 等原生核。另看 [DeepInfer 元数据核](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/layers/tilelang_ops/asc/prepare_cp_prefill_metadata.py) 的[当前实现](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/layers/tilelang_ops/asc/prepare_cp_prefill_metadata.py#L15-L68)，`T.Persistent` 让向量核持续领取 256 行的块。线程对 `cu_q` 二分查请求，按 `K 长 − Q 长 + 请求内行号` 得到位置。设本次 Q 长 5、K 长 12、`swa_block_size=4`、`state_id=2`，位置为 7…11，写槽依次为 `[-1,8,9,10,11]`。首行仍生成位置与可见区间 `pivots`，只省了环形缓存写入。比较 DCP 的 −1 槽，跳写的原因不同。
 - **从一个开关追到消费者。** DeepInfer 采样的 `force_topk=0` 省去 [未排序的 logits 候选](https://github.com/deepseek-ai/DeepInfer/blob/5393484725695547dbe5e84f28688ea5b11ea762/deepinfer/model_executor/layers/sampler_utils.py#L164-L168)，但 `max_top_logprobs>0` 仍要 [有序结果](https://github.com/deepseek-ai/DeepInfer/blob/5393484725695547dbe5e84f28688ea5b11ea762/deepinfer/model_executor/layers/sampler_utils.py#L33-L46)。[DeepSelect Ascend FP32 kernel](https://github.com/deepseek-ai/DeepSelect/blob/e90f113014a2b8ad49082ecc4829c4511b1e9c13/csrc/ascend_kernels/fp32/kernel_body.h#L943-L999) 开启按值排序时，即使 `K=整行长度>1` 也会排序。
 - **验证与提交分开追。** 主线 Ascend [短窗约束](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/tilelang/gdn_recoverssm_adapter.py#L109-L116)仍看 checkpoint dtype。[Verify](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/tilelang/gdn_recoverssm_adapter.py#L225-L251) 还要 `sigmoid_norm is None` 并通过 `can_use_chunked_verify`，否则走 Triton 递归路径。[Commit 准备](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/tilelang/gdn_recoverssm_adapter.py#L254-L268) 单独解析状态缓存与计划。预热命中并不保证 Verify 每次都选 TileLang。
 
+</details>
+
 **什么能复用，什么必须重新编译？** 核级 JIT、模型图编译和[运行时图回放](../runtime-scheduling/industry.md#execution-graphs-and-hostdevice-coordination) 分别复用不同对象。[DeepJIT](https://github.com/deepseek-ai/DeepJIT) 通过 C++20 提供编译、加载、发射、原子发布缓存和汇编诊断。CUDA 的 [缓存键](https://github.com/deepseek-ai/DeepJIT/blob/d5b50f5e517bd06b9f09e0ec0da4a7197fe563b6/README.md#L294-L304) 与 [CUDA 编译器标识](https://github.com/deepseek-ai/DeepJIT/blob/d5b50f5e517bd06b9f09e0ec0da4a7197fe563b6/include/deep_jit/backend/cuda/backend.hpp#L33-L45) 去掉 `nvcc --version` 中的 `Built on …` 行，保留其余版本信息、生效选项、源码和跟踪到的 include。
+
+<details>
+<summary>编译缓存键 · DeepJIT、Helion、TileLang 和 NVCC 构建差异</summary>
 
 截至 [DeepJIT `da3996b`](https://github.com/deepseek-ai/DeepJIT/blob/da3996ba528cfb51d435229ba020d3d74aac65e9/README.md#L294-L304)，[`extra_meta` 与 `extra_signature`](https://github.com/deepseek-ai/DeepJIT/blob/da3996ba528cfb51d435229ba020d3d74aac65e9/README.md#L321-L327)作用不同。前者只记入元数据，后者进入编译键。CUDA 不会自动发现所有环境注入的 NVCC 选项或传递头文件变化。仅打开 dump 也不会重编命中的二进制。Ascend 用 [Bisheng、ld.lld 和 ACL](https://github.com/deepseek-ai/DeepJIT/blob/da3996ba528cfb51d435229ba020d3d74aac65e9/README.md#L25-L28)，[汇编转储](https://github.com/deepseek-ai/DeepJIT/blob/da3996ba528cfb51d435229ba020d3d74aac65e9/README.md#L422-L430)同样要等实际编译。
 
@@ -380,6 +582,11 @@ At [DeepInfer’s output projection](https://github.com/deepseek-ai/DeepInfer/bl
 
 反过来，NVCC 版本不变也能编出不同结果。12 月 29 日合入的 [TileLang #5443](https://github.com/tile-ai/tilelang/pull/5443) 将 `NVCC_PREPEND_FLAGS` 和 `NVCC_APPEND_FLAGS` 写入[编译键](https://github.com/tile-ai/tilelang/blob/436e81cb04b50dd971c5b40c33b9fae385f96a1a/tilelang/contrib/nvcc.py#L714-L716)，进程并行编译时[子进程发现不匹配即在写缓存前报错](https://github.com/tile-ai/tilelang/blob/436e81cb04b50dd971c5b40c33b9fae385f96a1a/tilelang/jit/__init__.py#L196-L211)。可用同一加法核先后编入 `-DSHIFT=23` 和 `-DSHIFT=45`，恢复原选项后在新进程验证输出。已返回的可调用对象仍执行原二进制。
 
+</details>
+
+<details>
+<summary>同机多卡与重启 · 启动器、分离部署选核、Triton Ascend 与动态 MLA</summary>
+
 **磁盘上的编译结果能复用，同一进程里的两张卡也能共用启动器吗？** 以下两项均于北京时间 12 月 30 日合入主线。[FlashInfer #11185](https://github.com/flashinfer-ai/flashinfer/pull/11185) 把 CuTe DSL 的[编译环境和目标架构](https://github.com/flashinfer-ai/flashinfer/blob/170bfda0ce67d06b3d419203ca8b4bdd5fd655ce/docs/design_docs/cute_dsl_kernel_cache.md#L93-L98)一起写入[缓存目录名](https://github.com/flashinfer-ai/flashinfer/blob/170bfda0ce67d06b3d419203ca8b4bdd5fd655ce/flashinfer/jit/cute_dsl_core.py#L361-L377)。禁用 JIT、依赖 AOT 包的部署需重新生成包，作者未给出 GPU 吞吐对照。[ROCm AITER #10220](https://github.com/ROCm/aiter/pull/10220) 在 FlyDSL 的 JIT 路径上[按 GPU 分开启动器](https://github.com/ROCm/aiter/blob/00785a521af5c5800a79cfa2f99170e519964d0c/aiter/ops/flydsl/kernels/tensor_shim.py#L422-L437)，磁盘缓存仍可复用。关闭 AOT 缓存后，作者的[双卡 HERD 回归](https://github.com/ROCm/aiter/blob/00785a521af5c5800a79cfa2f99170e519964d0c/op_tests/multigpu_tests/test_flydsl_two_gpus.py#L21-L47)中第二张卡的错误输出从 256/256 降到 0/256。这项检查未测服务吞吐。
 
 **同机 P、D 能共用一份选核记录吗？** 北京时间 12 月 30 日 06:34 合入的 [SGLang #62647](https://github.com/sgl-project/sglang/pull/62647) 在 [FlashInfer 调优缓存键](https://github.com/sgl-project/sglang/blob/85a4806ea7a831c58c6bec35a8f129ea1585f3a2/python/sglang/srt/model_executor/runner/flashinfer_autotune.py#L223-L253)中加入 P/D 角色，保留合部署的旧键。作者在 GB300、FlashInfer 0.7.8 上复现同一模型、相同并行配置共享目录时三种角色发生冲突，修复后 JSON 和托管缓存都能区分三者。[在线切换角色](https://github.com/sgl-project/sglang/blob/85a4806ea7a831c58c6bec35a8f129ea1585f3a2/python/sglang/srt/model_executor/runner/flashinfer_autotune.py#L374-L406)仍沿用进程已挂接的托管缓存，目标引擎重建并重新挂接时才刷新选择。这里隔离的是调优记录，不改变请求的 KV 传输。
@@ -387,6 +594,8 @@ At [DeepInfer’s output projection](https://github.com/deepseek-ai/DeepInfer/bl
 **可执行文件已有缓存，为什么重启后还在选核？** 12 月 28 日发布的 [Triton Ascend 3.6.0.post4](https://github.com/triton-lang/triton-ascend/releases/tag/v3.6.0.post4) 让 BlockAuto [复用可重复的 TTIR 选择结果](https://github.com/triton-lang/triton-ascend/blob/v3.6.0.post4/third_party/ascend/backend/block_auto.py#L30-L55)。例如，成本模型明确不支持某操作时，相同请求可沿用该判断。若超时或最终编译被拒，仍要重试。[#3900](https://github.com/triton-lang/triton-ascend/pull/3900) 在 950 上重跑 123 项端到端测试，重启后 23 次选核请求全部命中缓存。这是 [vLLM-Ascend 主线](https://github.com/vllm-project/vllm-ascend/blob/b0f00a32847e0b716b05e591cb5a9eb45a2a7e81/requirements.txt#L20)更新的依赖，[v0.35.0rc1](https://github.com/vllm-project/vllm-ascend/blob/v0.35.0rc1/requirements.txt#L20) 仍指定 `3.6.0+dev20261215`。
 
 **动态稀疏 MLA 的编译成本落在哪一步？** 在 TensorRT-LLM v1.4.0rc8 中，[#23778](https://github.com/NVIDIA/TensorRT-LLM/pull/23778) 移除了 140 个 cubin。DeepSeek-V4 的动态稀疏 MLA 生成阶段，非 FP4 的 `SwapsMmaAbForGeneration` [要求运行时加载的 NVRTC 至少为 13.1](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/cpp/tensorrt_llm/kernels/trtllmGenKernels/fmha/fmhaKernels.h#L326-L358)，没有预编译回退，`KeepsMmaAbForGeneration` 仍用 cubin。[预热](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/tensorrt_llm/_torch/pyexecutor/engine/runners/decoder/warmup.py#L1383-L1397)按[可达草稿长度](https://github.com/NVIDIA/TensorRT-LLM/blob/v1.4.0rc8/tensorrt_llm/_torch/pyexecutor/engine/runners/decoder/warmup.py#L304-L340)枚举，包括接受率门控可能触发的零草稿。作者在 GB300 的 V4-Pro TEP8、V4.1-Flash TEP4 配置上报告预热增加 18–48 s。B200 上 11 组自动选核配置用 NVRTC 13.5 对照 NVCC 12.9.90 的旧 cubin，CUDA 图下核时间变化中位数为 −9.4%，范围 −14.0% 到 +0.1%。复测应分别报告冷启动和稳态。
+
+</details>
 
 <details>
 <summary>JIT、DSL 与原生算子的历史源码对照</summary>
@@ -408,6 +617,9 @@ Kernel JIT and graph compilation are distinct from [runtime graph replay](../run
 
 先定义算子、真实输入分布、参考实现与容差，再生成候选、编译、对拍、测量和修订。固定模型、设备与搜索预算后，才能比较额外的领域知识、编译器反馈或搜索流程带来什么。
 
+<details>
+<summary>实现对照 · JustGoal、NVIDIA KDA、CAKE、ForgeKernel、CANNBot 与 TKCC</summary>
+
 | 做法 | 证据与验收边界 |
 |---|---|
 | 只给目标 | [JustGoal](https://arxiv.org/abs/2610.36434) · [已发布算子](https://github.com/OpenBMB/JustGoal) 让通用 agent 自己组织流程。与强库基线并列，留出从未用于搜索的形状和输入。 |
@@ -417,6 +629,11 @@ Kernel JIT and graph compilation are distinct from [runtime graph replay](../run
 | 昇腾原生工具 | [CANNBot](https://gitcode.com/cann/cannbot) · [技能库](https://gitcode.com/cann/cannbot-skills) · [CANNBot-DSL](https://cannbot-dsl.gitcode.com/) · [CANNBot-CAKE 论文](https://arxiv.org/abs/2610.31034) 分别检查编排、知识与技能、目标 DSL 和评估。CANNBot-CAKE 与 NVIDIA CAKE 是不同项目。 |
 | 持续编译引擎 | [Together Compiler (TKCC)](https://arxiv.org/abs/2611.14681) 用实测成本初始化并行方案，热替换 forward，少数层筛过后才做全量评估。[图 5b](https://arxiv.org/pdf/2611.14681v1#page=9) 在 B200、MiniMax-M3 第三层、TP4、B1 对照指定搜索顺序与自由探索。[附录 C](https://arxiv.org/pdf/2611.14681v1#page=29) 中 GLM 5.3 的 CLI 记账占 agent 时间 8%，Markdown 笔记低于 0.5%，只计记录成本，与 [服务速度](../../organizations/Together-AI.md) 分开。 |
 
+</details>
+
+<details>
+<summary>从任务卡到真机 · 评测端保护、实际命中率、Muse Spark 与 Etched 的分母</summary>
+
 **评测端由谁控制？** ForgeKernel 任务卡定义参考实现、形状、数值判据和预算。默认保护会还原评估路径的修改，在远端任务上覆盖卡片规定的评估文件。仍要独立审核判据与生成代码。其 V1 快速入门针对 Hopper/Blackwell、CUDA/CuTe DSL。公开的 Ascend 参赛结果不足以证明同一套工具适配任意 NPU。ForgeKernel、JustGoal 与 Kernel Forge 也要分开。
 
 **KDA 生成的核在引擎里真的生效了吗？** 12 月公开的 [Engine → Kernel](https://github.com/NVlabs/kda/blob/0fdb470214e5ffe2e299f7b915c5a637dbbbd1ce/engine/workflows/engine_to_kernel/README.md#L57-L90) 从 trace 取真实调用点和形状，按来源请求拆分样本。[Kernel → Engine](https://github.com/NVlabs/kda/blob/0fdb470214e5ffe2e299f7b915c5a637dbbbd1ce/engine/workflows/kernel_to_engine/README.md#L59-L100) 先冻结候选与接口，逐调用点和 rank 记命中、回退，再做配对比较。[`check.py`](https://github.com/NVlabs/kda/blob/0fdb470214e5ffe2e299f7b915c5a637dbbbd1ce/engine/workflows/kernel_to_engine/check.py#L269-L315) 要求每个候选实际命中过，`verified` 只验正确性。判 `accept` 时，全部配对和实际命中候选的配对子集按约定方式聚合后都须改善，评审还要核实改善是否超出测量波动。
@@ -424,6 +641,8 @@ Kernel JIT and graph compilation are distinct from [runtime graph replay](../run
 [Muse Spark 案例，附录 Fig. 7](https://arxiv.org/pdf/2612.38337v1#page=14) 测的是有人参与调优的整套引擎，8×H200、TP8/EP8。[赛制](https://github.com/DongyunZou/muse-spark-h200-serving/blob/0dc15e56ac0a5adc3c77526b9b1b25dbbec3f4b7/README.md#L22-L41)限定上下文 131,072、最多 32 个在途请求，三次[隐藏集复测](https://github.com/DongyunZou/muse-spark-h200-serving/blob/0dc15e56ac0a5adc3c77526b9b1b25dbbec3f4b7/receipts/official/reruns.csv#L1-L3)相对原版 SGLang 的吞吐中位数为 4.4164×。改为完整 1M 上下文、最多 128 请求的 AgentX 扫描，[同一参赛版](https://github.com/DongyunZou/muse-spark-h200-serving/blob/0dc15e56ac0a5adc3c77526b9b1b25dbbec3f4b7/receipts/official/agentx.csv#L30)启动即显存不足。重做内存配置后的结果应另列。
 
 **换到新硬件，分母是什么？** [OpenAI 与 Etched 的 12 月报告](https://openai.com/index/faster-inference-with-etched/)中，模型根据架构文档和测量反馈，用 28 小时优化 Kimi K3 Gated MLA 单核，达到估算性能上限的 97%，输出余弦相似度超过 0.999。另一次从工程师与 agent 已优化的 Kimi K3 2.8T 实现出发，30 小时后每芯片 prefill 吞吐提高 14.2%。报告未给出对应批量和服务延迟分布，无法据此判断线上 SLO。
+
+</details>
 
 **回到引擎。** 冻结正确性判据和候选，报告编译与搜索成本。对留出输入逐调用点验实际命中，对比单核、完整子链和整机服务，保留单核更快而整机回退的记录（[FastKernels](https://fastkernels.github.io/)）。研究证据见 [算子自动化与工具](papers/06-automation-1.md#kernel-automation--tools-35)，整机演化另见 [前沿专题](../../frontiers/README.md)。
 
