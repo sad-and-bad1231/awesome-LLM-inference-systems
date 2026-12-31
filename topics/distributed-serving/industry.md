@@ -361,6 +361,8 @@ Where supported, compare co-location, pull and push as separate arms. Sweep unca
 
 **共享 DRAM 后，D 直接读池吗？** [Ascend #29589](https://github.com/vllm-project/vllm-ascend/pull/29589) 给出 Qwen3.6-35B-A3B-W8A8、单机 910B3 的新配方。八卡主机上[实际用六卡](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/tutorials/models/Qwen3.6-35B-A3B.md#L1882-L1896)，四个 P 各 TP1/DP1，D 为一个 TP1/DP2 端点。[P](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/tutorials/models/Qwen3.6-35B-A3B.md#L2109-L2129) 与 [D](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/tutorials/models/Qwen3.6-35B-A3B.md#L2252-L2273) 都配 `MultiConnector`，但 `AscendStoreConnector.enable_lookup` 在 P 为真、D 为假。[前缀查存走 Memcache，当前请求交接走 MooncakeConnectorV2](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/tutorials/models/Qwen3.6-35B-A3B.md#L1270-L1278)。先按[实例隔离 engine ID 和 lookup IPC 标识](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/tutorials/models/Qwen3.6-35B-A3B.md#L2023)，再固定 D、只换 P，分别看恢复前缀与 P→D 的实际字节。`lookup_rpc_port` [只标识本机 IPC](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/docs/source/user_guide/feature_guide/kv_cache_pool_ascend_store.md#L1717-L1719)，仍需逐进程检查 TCP 握手和控制端口有无重叠。作者给出了该部署的验证说明，缺该配方在 910B2 上的收益对照。
 
+**单源回退也要查组。** P/D 交接发生前先核对目标端点还能恢复哪些滑窗或递推组。若使用混合缓存，核对[区间读取退回单源的 CPU 反例](../kv-cache-memory/industry.md#同样命中-96-个-token数据从哪里来什么时候可用)，同时保存每组块数与重放起点。
+
 </details>
 
 <details>

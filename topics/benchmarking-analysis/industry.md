@@ -253,6 +253,8 @@ for name in ("conversation", "toolagent"):
 
 先从压测记录中取 `计划 → 尝试 → 成功终态 → 质量合格 → 所有 SLO 同时通过` 五个计数。若按逻辑请求验收，重试最多交付一次，从首次计划时刻算到最终结果，所有尝试都计资源。设交付并达标的唯一请求数为 G，计划请求数为 N。`G/N` 是业务达标比例，`G/秒` 是达标请求速率。标明观察窗是否含排空、是否让迟到完成的请求进入分子，另列窗口末尾尚未完成的数量。工具内置值按各自的成功标志和时间原点计算，默认不会替你检查语义质量。
 
+**首块不等于首个输出 ID。** [SGLang #63689 的客户端](https://github.com/mehdibencheqroun/sglang-known-lengths/blob/6a9e48749ea7deefcef81ba0fd24904ac6a70bb2/client.py#L9-L22)从发送计到 `iter_any()` 首次收到数据。按[原始记录](https://github.com/mehdibencheqroun/sglang-known-lengths/tree/6a9e48749ea7deefcef81ba0fd24904ac6a70bb2/results)和[分位插值](https://github.com/mehdibencheqroun/sglang-known-lengths/blob/6a9e48749ea7deefcef81ba0fd24904ac6a70bb2/p99.py)独立复算，`hidden / known / known_repeat` 各 1,000 条，输出均为 1,293,565 token。首块等待超过 10 秒的分别有 94、270、270 条。首组上限 8,192，后两组把上限设成逐条实际长度且打开 `ignore_eos`。样本为特意挑选的同一序列，首组只跑一次。不能把差异归因于单个开关，也不能推断线上出现率。另查[准入与续块检查](../runtime-scheduling/industry.md#sglang-如何决定混批与等待)。
+
 **首包有三个 token，同一条请求能否通过 20 ms 的门槛？** 构造一次成功的流式响应，客户端起点 0，两个有效内容事件在 20、100 ms，各交付 3 个 token，末尾 usage 报 6 个。设 TTFT 限 500 ms，后续平均间隔限 20 ms，观测窗 1 秒。下列结果来自 CPU 上抽取的计数函数与构造记录，未启动服务。可把 [AIPerf 单测](https://github.com/ai-dynamo/aiperf/blob/d0bc7f36a578db20ecffea175d90e47e1e77b519/tests/unit/metrics/test_inter_token_latency_metric.py#L89-L110)的时间差等比例换成毫秒复算。
 
 | 计分路径 | 计算与结果 | 换一个边界条件 |
