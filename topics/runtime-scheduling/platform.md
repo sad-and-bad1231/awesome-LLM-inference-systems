@@ -87,7 +87,7 @@ python3 -c 'import vllm,vllm_ascend; print(vllm.__file__,vllm_ascend.__file__)'
 export MODEL=/models/Qwen3-0.6B
 CAP=0
 vllm serve "$MODEL" --served-model-name sched --host 127.0.0.1 --port 8000 \
-  --dtype float16 --tensor-parallel-size 1 --seed 17 --max-model-len 4096 \
+  --dtype float16 --tensor-parallel-size 1 --seed 17 --generation-config vllm --max-model-len 4096 \
   --scheduling-policy fcfs --async-scheduling --max-num-seqs 4 \
   --max-num-batched-tokens 256 --max-num-scheduled-tokens 256 \
   --enable-chunked-prefill --no-enable-prefix-caching \
@@ -133,7 +133,7 @@ def send(i):
     sent = clock()
     row = dict(id=body["request_id"], prompt_len=n, planned=due-t0, sent=sent-t0,
                first_choice=None, first_text=None, events=[], counts=[], ids=[],
-               finish=None, usage={}, error=None)
+               finish=None, usage={}, done=False, error=None)
     try:
         with urlopen(req, timeout=120) as response:
             for raw in response:
@@ -141,6 +141,7 @@ def send(i):
                     continue
                 payload = raw[5:].strip()
                 if payload == b"[DONE]":
+                    row["done"] = True
                     break
                 now = clock() - t0
                 msg = json.loads(payload)
@@ -162,7 +163,7 @@ def send(i):
             else:
                 raise RuntimeError("missing DONE")
         u = row["usage"]
-        if not row["finish"] or (u.get("prompt_tokens"), u.get("completion_tokens"),
+        if row["finish"] != "length" or (u.get("prompt_tokens"), u.get("completion_tokens"),
                                 len(row["ids"])) != (n, out, out):
             raise ValueError("finish, usage or token count")
     except Exception as e:
@@ -377,21 +378,21 @@ curl -fsS "$url/metrics" > metrics-after.txt
 )
 ```
 
-在服务端按[固定版分析步骤](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/developer_guide/performance_and_debug/service_profiling_guide.md#L88-L115)，将实际 `*ascend_pt` 目录传给 `torch_npu.profiler.profiler.analyse`。打开 `ASCEND_PROFILER_OUTPUT/trace_view.json` 找同一 rank 连续两步间的空档，用 `step_trace_time.csv` 选步，`kernel_details.csv` 核对算子。确认拷贝、图更新与计算有无重叠。若空档跟随最慢 rank 的 collective 到达，先查负载偏斜。若设备已连续忙，缩短主机提交未必能缩短 ITL。
+在服务端按[固定版分析步骤](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/developer_guide/performance_and_debug/service_profiling_guide.md#L88-L115)，将实际 `*ascend_pt` 目录传给 `torch_npu.profiler.profiler.analyse`。先查 `step_trace_time.csv` 是否有有效步号、递增的步边界，`kernel_details.csv` 是否有匹配的 `Step Id`，满足才按[算子页方法](../kernels-compilers/platform.md#用一组短请求定位-attention)选步。固定版 [Ascend wrapper](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/profiler/torch_npu_profiler.py#L62-L86) 没传 schedule，固定 wheel 的 [torch_npu](https://github.com/Ascend/pytorch/blob/3363ea59d49f3e08cfd8d4a1f532b756ccda0682/torch_npu/profiler/profiler.py#L228-L236) 此时设 `record_steps=False`。[解析器](https://github.com/Ascend/pytorch/blob/3363ea59d49f3e08cfd8d4a1f532b756ccda0682/torch_npu/profiler/analysis/prof_view/_trace_step_time_parser.py#L122-L133)拿不到步时可写空步号占位，表里可能只有汇总。缺列、空值或边界不可信时，改查 `ASCEND_PROFILER_OUTPUT/trace_view.json`，按同一 rank 的关联 ID、stream 和事件起止，把提交与设备任务连起来，沿 `sched_probe`、`shape_probe` 的请求顺序和形状找相邻两批。对不齐就标记无法归步。确认拷贝、图更新与计算有无重叠。若空档跟随最慢 rank 的 collective 到达，先查负载偏斜。若设备已连续忙，缩短主机提交未必能缩短 ITL。
 
 </details>
 
 <details>
 <summary>合成到达流与联合达标吞吐 · 避免把客户端限流算到引擎头上</summary>
 
-**扩大负载前先确认时钟。** 下例回到 256 步预算的基线，客户端也使用同一版及本地权重路径。跑固定长度合成流，`--request-rate 4` 是目标到达速率，`--max-concurrency 4` 是[客户端并发上限](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1631-L1642)。再单独去掉并发上限，检查是否把排队从客户端移到了引擎。使用新文件名保存各轮数据。
+**扩大负载前先确认时钟。** 下例回到 256 步预算的基线，客户端也使用同一版及本地权重路径。跑固定长度合成流，`--request-rate 4` 是目标到达速率，`--max-concurrency 4` 是[客户端并发上限](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1631-L1642)。再单独去掉并发上限，检查是否把排队从客户端移到了引擎。使用新文件名保存各轮数据。[负载种子](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2012-L2013)不指定[请求温度](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2177-L2205)。两臂服务同设 `--generation-config vllm`，显式贪心与重复惩罚 1，记录[预热条数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1732-L1737)（默认 0）。随机采样另记录每请求种子。
 
 ```bash
 export MODEL=/models/Qwen3-0.6B
 vllm bench serve --backend openai --base-url http://127.0.0.1:8000 \
   --endpoint /v1/completions --model "$MODEL" --served-model-name sched \
   --dataset-name random --random-input-len 512 --random-output-len 32 \
-  --random-range-ratio 0 --ignore-eos --seed 17 --num-prompts 128 \
+  --random-range-ratio 0 --ignore-eos --seed 17 --temperature 0 --repetition-penalty 1 --num-prompts 128 --num-warmups 4 \
   --request-rate 4 --max-concurrency 4 \
   --percentile-metrics ttft,tpot,itl,e2el,client_queue_time,e2el_including_client_queue \
   --metric-percentiles 50,95,99 --goodput ttft:1000 tpot:100 \
@@ -400,7 +401,7 @@ vllm bench serve --backend openai --base-url http://127.0.0.1:8000 \
 
 - [随机长度参数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/datasets/datasets.py#L1888-L1907)控制采样目标，核对实际 usage。该版 [OpenAI completions 客户端](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/lib/endpoint_request_func.py#L250-L276)遇到首个含 choices 的块即记 TTFT，文本可能为空。它与上面的首个输出 ID、MuxPD 的首个非空文本、R11 的首个有效推理或正文增量必须分列。
 - [`--goodput` 的阈值以 ms 为单位](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1799-L1829)，这里的 1000/100 仅为演示。按[实现](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L623-L665)，输出至多一个 token 时，TPOT 在达标判断中按零处理，不进普通 TPOT 样本。额外从计划到达重算端到端达标率，分母为全部逻辑请求，失败、超时、最终拒绝计未达标。合格请求数除以含排空的墙钟秒数才是这套口径的 goodput。
-- 至少保留一对反序运行和逐轮值，按独立进程配对。先比相同输出预算下的 token ID、停止原因和吞吐，再开放 EOS，复查正确率、截断、输出总量和任务完成时间。首处分叉时回到该请求前一已提交位置，比较投机接纳、padding 与采样输入。若尾延迟越界、质量下降、触发为零或样本太少，分别标记，不用平均吞吐盖过失败。
+- 至少保留一对反序运行和逐轮值，按独立进程配对。用[冻结题单的 SSE 校验](../decoding-acceleration/platform.md#只变并发再单独采-trace)另存各段 ID、finish、usage 和 `[DONE]`。这里将生成清单改为 `make 128 512`，采集参数改为 `capture plan.jsonl 32 8000 sched`，比较时也传 32。[压测明细](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1278-L1302)缺这些逐请求证据，`--extra-body` 索取 ID 也不会自动保存。定长计时只收 128 条全成功、每条 512 入和 32 出、总输出 4,096 的窗口，异常整轮单列。先比相同输出预算下的 token ID、停止原因和吞吐，再开放 EOS，复查正确率、截断、输出总量和任务完成时间。首处分叉时回到该请求前一已提交位置，比较投机接纳、padding 与采样输入。若尾延迟越界、质量下降、触发为零或样本太少，分别标记，不用平均吞吐盖过失败。
 
 **去掉并发上限后少了两行统计。** [客户端排队时间](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L975-L985)从[发起协程前](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1073-L1081)算到请求函数开始，包含调度延迟。[明细和分位数分支](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1280-L1327)中，只有给了并发上限才打印排队分位数，含排队 E2E 还要求到达率有限。两臂从明细按同一行配 `queue_times[i] + latencies[i]`，只对成功行求分位，失败单列。客户端尚未按计划产生的延迟仍需外部到达表。
 

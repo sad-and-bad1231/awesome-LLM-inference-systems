@@ -48,6 +48,17 @@ python examples/controller_walkthrough.py
 
 **先核版本。** 用 [Core `5df63a7`](https://github.com/vllm-project/vllm/tree/5df63a7203cdb9328d824a27b682e77c7b9928be) 和 [Ascend `24487f4`](https://github.com/vllm-project/vllm-ascend/tree/24487f4f48ee99cf45d86d1c504e645549b8c1ef)，按[该版矩阵](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/community/versioning_policy.md#L20-L26)核 Python 3.10–3.12、CANN 9.2.1、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2、Mooncake 0.3.14.rc1。[单机教程的编译段](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/tutorials/features/pd_disaggregation_mooncake_single_node.md#L96-L142)还写着 `v0.3.9`。复现固定组合时按矩阵装配，保存实际加载路径、镜像摘要、驱动、拓扑和 `pip freeze`。先做[端口、网卡与 TLS 检查](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/tutorials/features/pd_disaggregation_mooncake_single_node.md#L11-L57)，确认两卡空闲、模型可用、`/etc/hccn.conf` 可读。以下在隔离测试机上运行，只把 HTTP 暴露在本机。
 
+**先排除包名和 ABI 错配。** [固定镜像的下载目录和 wheel 名不同](#可复核的版本差异)。两端分别查实际环境，只装与该路径匹配的一套制品。使用同一导入名的两个包同时在场时，先用干净环境排除覆盖。
+
+```bash
+python -m pip show mooncake-transfer-engine mooncake-transfer-engine-npu
+python -c 'import sys,platform,mooncake.engine as m; print(sys.executable, platform.machine(), platform.libc_ver(), m.__file__)'
+getconf GNU_LIBC_VERSION
+python -m pip debug --verbose
+```
+
+将制品校验值和 CPython、ABI、架构、manylinux 标签逐项对到兼容列表。以缓存池指南举例，0.3.11.post1 在 [GitHub Release](https://github.com/kvcache-ai/Mooncake/releases/tag/v0.3.11.post1) 的 NPU aarch64 wheel 标 `manylinux_2_38`，[PyPI 同版本 NPU 制品](https://pypi.org/project/mooncake-transfer-engine-npu/0.3.11.post1/#files) 标 `manylinux_2_35`。glibc 2.35 不满足前者。这个例子只解释标签，P/D 组合仍按上面的配套版本核对。
+
 在固定 Ascend 检出根目录，两个终端设 `MODEL` 为同一份可信本地权重目录，`NODE_IP` 和 `NIC` 为本机后端可达 IPv4 和接口名。[V1 侧带地址](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L1766-L1774)取自 [get_ip](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/utils/network_utils.py#L52-L63)，显式设 `VLLM_HOST_IP`。代理和客户端需把 127.0.0.1 加入 `NO_PROXY` / `no_proxy`。再各执行表中的一条命令。
 
 ```bash
@@ -61,7 +72,7 @@ start_pd_role() {
     extra=(--kv-transfer-config "$config")
   fi
   vllm serve "${MODEL:?}" --host 127.0.0.1 --port "$port" \
-    --served-model-name qwen25vl --dtype bfloat16 --seed 1024 --tensor-parallel-size 1 \
+    --served-model-name qwen25vl --dtype bfloat16 --seed 1024 --generation-config vllm --tensor-parallel-size 1 \
     --max-model-len 40000 --max-num-batched-tokens 40000 \
     --gpu-memory-utilization 0.9 --no-enable-prefix-caching \
     --enable-prompt-tokens-details "${extra[@]}"
@@ -139,13 +150,13 @@ vllm bench serve --backend openai --base-url http://127.0.0.1:8080 \
   --endpoint /v1/completions --model "${MODEL:?}" --served-model-name qwen25vl \
   --tokenizer "$MODEL" --dataset-name random --seed 42 \
   --random-input-len 1024 --random-output-len 64 --random-range-ratio 0 \
-  --ignore-eos --num-prompts 32 --request-rate 2 --num-warmups 2 \
+  --ignore-eos --temperature 0 --repetition-penalty 1 --num-prompts 32 --request-rate 2 --num-warmups 4 \
   --percentile-metrics ttft,itl,tpot,e2el --metric-percentiles 50,95,99 \
   --goodput ttft:350 tpot:40 --save-result --save-detailed
 curl -fsS http://127.0.0.1:13701/metrics | grep -E '^vllm:(num_requests_|kv_cache_usage|external_prefix_cache_|prefix_cache_|num_preemptions)'
 ```
 
-预热与正式请求分开编号。在压测进行中采样 P、D 的 `/metrics` 并记采样时间，排空后的单次抓取容易漏掉短暂状态。正式配对时用上表共置组，另按冻结清单和到达时刻分发到两端，合计仍为 2 req/s。两端各跑一份完整压测会把负载翻倍。用相同的前端计时边界，另报代理开销、实际发送滞后和各副本接单数。只对合成输入保存明细，对外分享前去掉请求内容与环境标识。
+客户端 [`--seed` 控制负载](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2012-L2013)，[采样选项](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2177-L2205)需单独指定。两组同用 `--generation-config vllm`、温度 0、重复惩罚 1，记录实际转发给 P、D 的请求体。随机采样另列请求种子，不能按贪心配对。四条预热与正式请求分开编号。在压测进行中采样 P、D 的 `/metrics` 并记采样时间，排空后的单次抓取容易漏掉短暂状态。正式配对时用上表共置组，另按冻结清单和到达时刻分发到两端，合计仍为 2 req/s。两端各跑一份完整压测会把负载翻倍。用相同的前端计时边界，另报代理开销、实际发送滞后和各副本接单数。只对合成输入保存明细，对外分享前去掉请求内容与环境标识。
 
 **读压测结果。** 本例的 [`--goodput`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1819-L1836) 是 TTFT ≤350 ms 且 TPOT ≤40 ms。固定版支持 TTFT、TPOT 和 E2EL 三种请求级门槛。[成功请求的 TPOT](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L605-L663) 用首 token 之后的总时长除以剩余 token 数，单输出在达标判定中按 0 计。若间隔分别为 10、10、90 ms，平均 36.7 ms 能过线，仍有一次 90 ms 停顿。打开[结果明细](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1278-L1299)，逐行核 `errors`、`output_lens`、`ttfts`、`itls` 和 `queue_times`。有合片或空片时只能报流事件间隔。要验逐 token 联合门槛，需另采逐 ID 时钟，可先用 [AMPD 的公开时钟](#多轮调度与空窗口)练习。固定的示例阈值只为解释两种口径。
 
@@ -691,7 +702,9 @@ MuxPD 让两阶段共享卡。两张 NPU、TP2+EP 的混合长短请求，按首
   --block_size=4096 --batch_size=32 --block_iteration=1
 ```
 
-**容易误收的负例。** [该工具](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14-rc1/mooncake-transfer-engine/example/transfer_engine_ascend_direct_perf.cpp#L227-L271)按隔块地址发请求，计时包含建批、提交与轮询。`FAILED` 或 `TIMEOUT` 也能退出循环并打印 `Test completed` 和吞吐，连[预热](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14-rc1/mooncake-transfer-engine/example/transfer_engine_ascend_direct_perf.cpp#L192-L225)都要查状态。两端一起改成 4 块 × 32 KiB，总量仍为 128 KiB。换块数能检验分片开销，连续页需另做连续布局对照。每档重复、验回读，记录两端有效字节及端口增量。调高单向读带宽后若 D 首步没动，回到同端口等待、布局转换和调度时间线。
+**这个命令只能查状态与计时。** [两端共用的初始化](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14-rc1/mooncake-transfer-engine/example/transfer_engine_ascend_direct_perf.cpp#L82-L105)都填 `0x12345678`，见[发起端](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14-rc1/mooncake-transfer-engine/example/transfer_engine_ascend_direct_perf.cpp#L140-L158)和[目标端](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14-rc1/mooncake-transfer-engine/example/transfer_engine_ascend_direct_perf.cpp#L301-L319)。原 CLI 未比对内容。另做正确性轮，改测试程序使源块按块号与偏移填不同模式，目的缓冲区预填另一哨兵。对 `read`，远端 target 是数据源，哨兵放在本地 initiator。对 `write` 反过来。每批所有传输成功并同步后，从接收端做 D2H，逐字节比较有效块，确认间隔块仍为哨兵。记录首个错位偏移。校验和拷回不计入带宽窗口。
+
+**容易误收的负例。** [该工具](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14-rc1/mooncake-transfer-engine/example/transfer_engine_ascend_direct_perf.cpp#L227-L271)按隔块地址发请求，计时包含建批、提交与轮询。`FAILED` 或 `TIMEOUT` 也能退出循环并打印 `Test completed` 和吞吐，连[预热](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14-rc1/mooncake-transfer-engine/example/transfer_engine_ascend_direct_perf.cpp#L192-L225)都要查状态。两端一起改成 4 块 × 32 KiB，总量仍为 128 KiB。换块数能检验分片开销，连续页需另做连续布局对照。每档重复，记录两端有效字节及端口增量。调高单向读带宽后若 D 首步没动，回到同端口等待、布局转换和调度时间线。
 
 </details>
 

@@ -101,20 +101,34 @@ done
 python3 - "$OUT" <<'PY'
 import sys, json
 from pathlib import Path
-ids = []
+ids, requests = [], set()
 for n in (1, 2):
     x = json.loads((Path(sys.argv[1])/f"one-{n}.json").read_text())
+    assert x["id"] and x["id"] not in requests, "duplicate response id"
+    requests.add(x["id"])
     seq = x["choices"][0]["token_ids"]
     assert seq and len(seq) == x["usage"]["completion_tokens"]
     ids.append(seq)
     spec = (x.get("metrics") or {}).get("speculative_decoding")
     print(n, x["choices"][0]["finish_reason"], len(seq), spec)
-    if spec and "per_step_accepted" in spec:
+    if spec is None or "num_spec_steps" not in spec:
+        print("逐步报告缺失，纯目标组不适用")
+    elif spec["num_spec_steps"] == 0:
+        assert spec.get("num_draft_tokens", 0) == spec.get("num_accepted_draft_tokens", 0) == 0
+        assert not spec.get("per_step_accepted") and not spec.get("per_step_drafted")
+        print("有零步记录，未触发")
+    elif not spec.get("per_step_accepted") or not spec.get("per_step_drafted"):
+        print("逐步数组缺失或为空，无法验收")
+    else:
         a, d = spec["per_step_accepted"], spec["per_step_drafted"]
+        assert all(0 <= x <= y for x, y in zip(a, d, strict=True))
         assert len(a) == len(d) == spec["num_spec_steps"]
         assert sum(a) == spec["num_accepted_draft_tokens"]
         assert sum(d) == spec["num_draft_tokens"]
-print("repeat identical", ids[0] == ids[1])
+        print("逐步报告有效")
+from itertools import zip_longest
+print("首处分叉（从 0 计）", next((i for i, (x, y) in
+      enumerate(zip_longest(*ids)) if x != y), None))
 PY
 ```
 
@@ -124,7 +138,7 @@ PY
 
 #### 只变并发，再单独采 trace
 
-先跑 C=1、4、8，每档 32 条，输入 512、输出 128，核对 4,096 个输出 ID。`request-rate inf` 以完成速度补位，适合找退化点。固定流量复测用[带时间戳的相同请求轨迹](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2141-L2154)，同时保存排队时间。
+先跑 C=1、4、8，每档 32 条，输入 512、输出 128，预期总输出为 4,096 token。计时和逐 ID 正确性分两轮核对。`request-rate inf` 以完成速度补位，适合找退化点。固定流量复测用[带时间戳的相同请求轨迹](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L2141-L2154)，同时保存排队时间。
 
 <details>
 <summary>无采集计时 · 预热、三档并发、同窗计数器和延迟复算</summary>
@@ -134,12 +148,26 @@ for c in 1 4 8; do
   vllm bench serve --backend vllm --base-url http://127.0.0.1:18032 \
     --model "$MODEL" --served-model-name decode-check \
     --dataset-name random --random-input-len 512 --random-output-len 128 \
-    --random-range-ratio 0 --ignore-eos --temperature 0 --seed 17 \
+    --random-range-ratio 0 --ignore-eos --temperature 0 --repetition-penalty 1 --seed 17 \
     --num-prompts 32 --num-warmups 4 --request-rate inf --max-concurrency "$c" \
     --percentile-metrics ttft,tpot,itl,e2el --metric-percentiles 50,95 \
     --save-result --save-detailed --result-dir "$OUT" --result-filename "c$c.json"
 done
 ```
+
+**明细能证明什么？** [固定版客户端](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/lib/endpoint_request_func.py#L252-L288)累加文本并取 usage，[结果文件](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1278-L1302)不保存逐 token ID、停止原因或 `[DONE]`。即使 `--extra-body` 要求 `return_token_ids`，客户端也未收集它们。[计数回退](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L605-L632)还可能重分词。`--seed` 固定客户端负载，采样另固定温度和重复惩罚。
+
+**单独查正确性。** 在仓库根目录用[标准库客户端](../../scripts/check_stream.py)生成一次冻结题单，确认整数 ID 在词表内。每组都用同一文件，按[固定版流式协议](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/entrypoints/openai/completion/serving.py#L401-L424)保存各段 ID、结束原因、usage、`[DONE]` 和错误。仅访问本机，按行读取单个 `data:` 事件。先启动纯目标，再换投机服务，分别执行对应采集行。
+
+```bash
+python3 scripts/check_stream.py make 32 512 > plan.jsonl
+python3 scripts/check_stream.py capture plan.jsonl 128 18032 decode-check > ar.jsonl
+# 服务切至候选后
+python3 scripts/check_stream.py capture plan.jsonl 128 18032 decode-check > candidate.jsonl
+python3 scripts/check_stream.py compare plan.jsonl 128 ar.jsonl candidate.jsonl
+```
+
+按 case 配对，排除重复请求、缺帧、非定长结束和计数异常后，定位每条首个不同的输出位置。重复 token 合法。串行合成校验与随机并发压测使用不同输入，不能据此前推压测逐条正确。要核验特定并发，另在同一发送端冻结实际题单、顺序与时钟并记录每条原始流。
 
 1. **核对负载。** [随机长度参数](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/datasets/datasets.py#L1887-L1907)固定时，32 条各 128 个输出应合计 4,096。失败、提前结束和非预期重分词要逐条查。客户端[优先取 usage，缺失时可能重分词](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L605-L624)。保留原始计数和墙钟。详细结果可能含响应内容，只在本地保管。
 2. **核对分母。** [压测前后取差](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1092-L1132)，读结果 JSON 的 [`spec_decode_num_drafts`、`spec_decode_draft_tokens`、`spec_decode_accepted_tokens`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/benchmarks/serve.py#L1335-L1345)，分别记为 R、D、A。总接受率为 `A/D`，JSON 中报百分数，平均接受长度为 `1+A/R`。分母为零时标为不可用，纯目标本来就没有这组字段。`/metrics` 的 [`vllm:spec_decode_num_*_total`](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L180-L195) 必须同模型、同进程、按 engine 区分，排除重启与其他流量。[Ascend 工具](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/tools/spec_decode_metrics.py#L31-L66)可在预热后抓基线，`position="0"` 是[首位](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/v1/spec_decode/metrics.py#L249-L263)。
@@ -163,7 +191,10 @@ for c in (1, 4, 8):
         print("check input lengths")
     if x["output_lens"] != [128] * 32:
         print("check output lengths")
-    if x["failed"] or x["completed"] != 32:
+    if ((x["completed"], x["failed"], x["total_output_tokens"]) != (32, 0, 4096)
+            or x["input_lens"] != [512] * 32 or x["output_lens"] != [128] * 32
+            or x["total_input_tokens"] != 32 * 512 or any(x["errors"])):
+        print("整轮排除定长比较，保留原始异常报告", c)
         continue
     samples = [(end-first)*1000/(n-1) for end, first, n in
                zip(x["latencies"], x["ttfts"], x["output_lens"], strict=True) if n > 1]

@@ -351,16 +351,22 @@ curl -fsS -X POST http://127.0.0.1:8000/stop_profile
 <details>
 <summary>两个副本的最小配置、按盐预热顺序和后端返回码</summary>
 
-1. **配置。** 按[固定指南的配置和 master 示例](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/kv_cache_pool_ascend_store.md#L99-L167)在隔离环境只起一个 `mooncake_master`。两端的 `mooncake.json` 对准同一 master、租户与命名空间，`protocol=ascend`，先关 SSD。检查 glibc ≥ 2.35 和适配的 Mooncake NPU 包。两进程都定义前述 `base`、相同 `PYTHONHASHSEED`，同机分配互不重叠的卡与独立 HTTP 端口。跨机要分别从各自回环地址发探针。
+1. **配置。** 按[固定指南的配置和 master 示例](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/kv_cache_pool_ascend_store.md#L99-L167)在隔离环境只起一个 `mooncake_master`。两端的 `mooncake.json` 对准同一 master、租户与命名空间，`protocol=ascend`，先关 SSD。先按[制品与 ABI 核对步骤](../distributed-serving/platform.md#在-a2-上启动一次交接)在两端分别运行 `python -m pip show mooncake-transfer-engine mooncake-transfer-engine-npu`，核对模块路径、wheel 标签与 libc。[固定指南](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/kv_cache_pool_ascend_store.md#L36-L40)另要求非默认租户至少 0.3.12、逐层至少 0.3.14。两进程都定义前述 `base`、相同 `PYTHONHASHSEED`，同机分配互不重叠的卡与独立 HTTP 端口。跨机要分别从各自回环地址发探针。
 2. **启动。** 不与原生 CPU offload 叠加。默认验证整组同步读，后续单独把 `load_async` 置为 `true`。只有异步且非逐层时，调度器才[返回异步加载标记](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L405-L430)。例子沿用小模型作连通性探针，若初始化或布局校验失败，保留出错项并回到该版已验证的模型配置。
 
 ```bash
 export MOONCAKE_CONFIG_PATH=/absolute/path/to/mooncake.json
-store='{"kv_connector":"AscendStoreConnector","kv_role":"kv_both",
-  "kv_connector_extra_config":{"backend":"mooncake","lookup_rpc_port":"0","load_async":false}}'
-# 两个独立进程分别用自己的可见卡与端口，以下为 A，B 改用 8001
-vllm serve "${base[@]}" --port 8000 --kv-transfer-config "$store"
+# 两个终端各定义一次。卡号按实际空闲设备调整，第三个参数是本机查找标识。
+start_pool() {
+  local card=$1 http=$2 lookup=$3 store
+  store=$(printf '{"kv_connector":"AscendStoreConnector","kv_role":"kv_both","kv_connector_extra_config":{"backend":"mooncake","lookup_rpc_port":"%s","load_async":false}}' "$lookup")
+  ASCEND_RT_VISIBLE_DEVICES="$card" vllm serve "${base[@]}" --port "$http" --kv-transfer-config "$store"
+}
+# A 终端运行 start_pool 0 8000 0
+# B 终端运行 start_pool 1 8001 1
 ```
+
+**预热前先看两个 IPC 地址。** 独立 TP1 服务的 DP 索引都为 0。[客户端按目录、标识和 DP 索引拼路径](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/lookup_key.py#L24-L54)，[工作进程在同一路径绑定](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/lookup_key.py#L114-L126)。同目录沿用 0 会争用同一 socket，HTTP 端口不同也可能绑定失败或错查。按[固定指南](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/docs/source/user_guide/feature_guide/kv_cache_pool_ascend_store.md#L1556)给 A 用 0、B 用 1，或为两个服务分别设独立且可写的 `VLLM_RPC_BASE_PATH`。在各自环境查启动日志，用 `ss -xlpn | grep lookup_rpc_port_` 核对监听进程。若基目录为 `/tmp`，应分别看到 `/tmp/lookup_rpc_port_0_dp_rank0`、`/tmp/lookup_rpc_port_1_dp_rank0`。确认归属再预热，master、租户、命名空间、模型、哈希种子和实验盐仍须对齐。
 
 3. **请求。** 在 A 运行 `python3 kv_probe.py pool-a 512`，等待[逐 key 写成功](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/mooncake_backend.py#L693-L724)。在本地冷的 B 执行 `python3 kv_probe.py pool-a 513 --port 8001`，另用 `pool-b` 新盐重复 513。要构造 B 本地 384 的对照，先在空池用全新盐给 B 发送 384，再让 A 补到 512，最后 B 读 513。每次确认实际驻留和写回。
 4. **判读。** 在 [scheduler](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L354-L430) 核对 `kvpool hit tokens` 和 `need to load`，再查[分配后的 LoadSpec](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L454-L499)、[worker 的 can_load、分组和异步队列](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L913-L957)、[后端逐项返回码](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/mooncake_backend.py#L736-L770)及首个消费层。非逐层时，本地冷、热两组的新增量应为 512、128。若只发 512，整段命中还会减 1，worker 可能按完整物理粒度读回。逐层路径即使新增量为零也可能加载，须直接量字节。
