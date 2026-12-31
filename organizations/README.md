@@ -6,6 +6,8 @@ The **2026-12-30** review links model releases, inference systems and hardware t
 
 按机制读 [企业与上游的八组对照](../topics/README.md#同一问题企业和上游分别改了哪一层)。例如从 [DeepSeek](DeepSeek.md)、[NVIDIA](NVIDIA.md)、[华为](Huawei.md) 或 [字节跳动](ByteDance.md) 的公开资料出发，再查 [KV 命中与交付](../topics/kv-cache-memory/industry.md)和[分布式状态交接](../topics/distributed-serving/industry.md)。[组织公开项目](../topics/README.md#vllm-hust-公开项目)另列可动手的实现。
 
+[中国推理工程索引](china-engineering.md)按执行问题精选 39 家团队，与下方 49 份企业档案分开统计。对照实验可查[全球实验室与开源团队](../communities/research-labs.md)。
+
 ## How organizations are selected
 
 These **49 China/US profiles** cover model designs that change inference cost, runtime and accelerator implementations, and deployment reports with identifiable workloads. Hosted features describe behavior visible to callers. The [community index](../communities/README.md) lists shared projects under their upstream maintainers.
@@ -18,7 +20,7 @@ Use code and released artifacts to check execution paths, engineering reports fo
 |---|---|
 | [DeepSeek](DeepSeek.md) | V4.1 Flash 1214 on Ascend · DeepInfer host synchronization · E/P/D and 3FS KV · [execution libraries](DeepSeek.md#execution-and-communication-libraries) |
 | [Tencent](Tencent.md) | Hy4.1-flash / DFly2.1 · hosted Hy3 migration · DSpine2 draft lengths in SGLang |
-| [Alibaba Group / Qwen](Qwen-Alibaba.md) | Qwen4 backend matrix · [RTP-LLM reports and historical code](Qwen-Alibaba.md#rtp-llm--reports-and-historical-code) · Tair KVCache #617 and #620 open · FlashKV |
+| [Alibaba Group / Qwen](Qwen-Alibaba.md) | Qwen4 backend matrix · [RTP-LLM reports and historical code](Qwen-Alibaba.md#rtp-llm--reports-and-historical-code) · [Tair KVCache](Qwen-Alibaba.md#tair-kvcache--open-source-global-cache-management-and-simulation) 主线合入 #640，v10 合入 #620，#617 关闭未合入 · FlashKV |
 | [Huawei / Ascend](Huawei.md) | CANNBot-DSL 0.8.5 · [vLLM-Ascend](Huawei.md#november-10-2026--community-vllm-ascend-release-boundary) v0.30.0.post2 stable / v0.35.0rc1 candidate · 910B2 and 950 |
 | [StepFun](StepFun.md) | Step 5 API · Preview NVFP4 exclusions · 950DT P/D page ownership |
 | [MiniMax](MiniMax.md) | M4 · MFlashKV host API and endpoint ABI 7 · H3 video and image serving |

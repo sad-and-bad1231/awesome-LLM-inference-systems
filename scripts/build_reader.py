@@ -241,8 +241,14 @@ def catalog():
             text = file.read_text(encoding='utf8')
             if path == 'frontiers/README.md':
                 legacy.update(redirects(path, text))
-            resources.append(resource(path, text, kind))
-    order = ["工业", "平台", "前沿", "专题", "上游", "企业", "研究导读"]
+            if path in {'communities/research-labs.md', 'organizations/china-engineering.md'}:
+                category = '工程索引'
+            elif path in {'organizations/README.md', 'organizations/SOURCE_CHRONOLOGY.md'}:
+                category = '专题'
+            else:
+                category = kind
+            resources.append(resource(path, text, category))
+    order = ["工业", "平台", "前沿", "专题", "工程索引", "上游", "企业", "研究导读"]
     resources.sort(key=lambda r: (order.index(r["kind"]), r["path"].endswith("frontier-scan.md")))
     return dict(topics=topics, groups=groups, papers=papers, resources=resources,
                 baseline=baseline, legacy=legacy)

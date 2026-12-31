@@ -1,4 +1,5 @@
 """Reader link regressions. The catalog-only test suite has no Mistune dependency."""
+import re
 import sys
 import unittest
 from importlib.util import find_spec
@@ -61,6 +62,17 @@ class ReaderLinksTests(unittest.TestCase):
                 slug = self.data['topics'][group['topic']]['slug']
                 self.assertEqual(self.data['legacy'][f'topics/{slug}.md#{key}'],
                                  [group['path'], group['anchors'][0]])
+
+    def test_project_indexes_are_searchable_and_distinct_from_profiles(self):
+        resources = self.data['resources']
+        indexes = {r['path']: r for r in resources if r['kind'] == '工程索引'}
+        self.assertIn('小红书', indexes['organizations/china-engineering.md']['html'])
+        self.assertIn('用公开数据复算', indexes['communities/research-labs.md']['sections'])
+        org = (self.reader.ROOT / 'organizations/README.md').read_text()
+        listing = org.split('## China', 1)[1].split('## Historical source notes', 1)[0]
+        profiles = re.findall(r'^\| \[[^]]+\]\(([^)]+)\)', listing, re.M)
+        self.assertCountEqual([r['path'] for r in resources if r['kind'] == '企业'],
+                              ['organizations/' + p for p in profiles])
 
     def test_nested_paths_and_line_breaks_in_tables(self):
         rendered = self.reader.render('| A | B |\n|---|---|\n| [X](../../a.md#b) | L<br>R |',

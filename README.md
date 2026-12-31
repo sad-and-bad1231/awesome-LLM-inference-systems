@@ -31,7 +31,11 @@
 
 [49 个企业档案](organizations/README.md)按公开证据追踪模型、软件栈、硬件和部署。报告只支持披露的环境，部署接口无法说明内部调度细节。
 
+另有[中国推理工程索引](organizations/china-engineering.md)，按调度、KV 交接、推测解码、算子和服务接口查 39 家团队的项目与报告。与档案重合的团队直接回链，两者不累加。
+
 ## Research Labs & Open-Source Communities
+
+从[全球实验室与开源团队](communities/research-labs.md)查实现与测量脚本。没有设备时，可以[用公开数据复算](communities/research-labs.md#用公开数据复算)请求延迟与权重加载时间。
 
 [2026 社区年鉴](communities/README.md#2026-社区年鉴) · [98 个上游仓库](communities/README.md#open-source-systems--grouped-by-execution-boundary) · [研究组与社区](communities/README.md#research-source-directory--stable-roles) · [组织公开项目](topics/README.md#vllm-hust-公开项目)
 
