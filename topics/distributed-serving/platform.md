@@ -364,9 +364,11 @@ PY
 先用[副本路由](#副本路由与伸缩)检查策略是否实际改变去向。多轮服务先复算 [AMPD](#多轮调度与空窗口)，再用 [PPD](#整段交接与只传缺口) 控制搬运量。拆分变慢时，分别看[跨卡通信](#区分同机排队与跨机带宽)和[共置](#共置能否避开交接)。
 
 <details>
-<summary>按问题找项目、源码、负载边界和已退出的 MOD</summary>
+<summary>按问题找项目、源码、负载边界和目录版本</summary>
 
-按官网 `15d9414e` 的[筛选函数](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/assets/ecosystem-catalog.js#L4-L36)，将[公开登记表](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/data/ecosystem.json)按组件 ID 关联[分类表](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/data/mod-taxonomy.json#L8-L55)。只取未关闭公开展示的运行时、连接器、工具与控制面四类，再按项目去重。Prefix Router 和 ADM 有适用范围限制。Mooncake 与 PegaFlow 收录的是 vLLM 连接器，外部系统另列。Unified Communication 的[登记仍公开](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/data/ecosystem.json#L1033-L1042)，但分类已是 `retired`。[KV Transfer Observability](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/data/ecosystem.json#L1096-L1132) 只登记 CPU 冒烟证据，不能用它证明线上传输性能。
+按官网 `15d9414e` 的[筛选函数](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/assets/ecosystem-catalog.js#L4-L36)，将[公开登记表](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/data/ecosystem.json)按组件 ID 关联[分类表](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/data/mod-taxonomy.json#L8-L55)。只取未关闭公开展示的运行时、连接器、工具与控制面四类，再按项目去重。Prefix Router 和 ADM 有适用范围限制。Mooncake 与 PegaFlow 收录的是 vLLM 连接器，外部系统另列。Unified Communication 的[登记仍公开](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/data/ecosystem.json#L1033-L1042)，该版分类为 `retired`。[KV Transfer Observability](https://github.com/vLLM-HUST/vllm-hust-website/blob/15d9414e4323b4df3c78e0b99ade418b4ab4f742/data/ecosystem.json#L1096-L1132) 只登记 CPU 冒烟证据，不能用它证明线上传输性能。
+
+**新版目录为什么仍查不到 Unified Communication？** [官网 `c3bcc50`](https://github.com/vLLM-HUST/vllm-hust-website/blob/c3bcc50d2e6601b8b85c0f462e5ea12a494830ca/.github/benchmark-publication.toml#L1-L3) 锁定的 [`68b15c0` 分类表](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/68b15c0bb5cb4818578104b08920f444d9401b82/website-publication/data/mod-taxonomy.json#L460-L469)将它列为受限运行时，宿主已集成、硬件验证待完成。项目名仍命中[发布过滤](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/68b15c0bb5cb4818578104b08920f444d9401b82/scripts/build_public_site.py#L23-L39)，因此[重放这版目录](../moe-sparse-execution/platform.md#组织资源--公开-mod)时仍不展示。下表“当前公开 MOD 目录”指旧快照的展示列表。判断能否部署，要另外核对目标宿主和设备验收。
 
 | 分布式问题 | 公开项目 | 如何分开验证 |
 | --- | --- | --- |

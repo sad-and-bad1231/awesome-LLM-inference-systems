@@ -6,9 +6,28 @@
 
 **一次路由后，最慢的 rank 在等数据、算专家，还是处理填充行？**
 
+双卡 910B2 开启专家并行（EP），日志仍是 `ALLGATHER`。这一层可能连一次 all-gather 都没发。先跟[一个 token](#双卡上一个-token-怎样回到原位)，再用 [CPU 重放](platform.md#cpu-复现一次分发和归并)或[真实请求记录](platform.md#双卡-ep-筛选与请求配对)检查猜想。
+
 [执行链](#open-source-ecosystem) · [vLLM](#vllm-从门控到回传) · [vLLM-Ascend](#vllm-ascend-从通信选择到专家计算) · [稀疏注意力](#稀疏注意力要跟到哪一页) · [路由重放](#热点能否解释慢层先做受控路由再恢复真实分布) · [企业与社区](#industry-practice--engineering-developments) · [服务验收](#from-a-layer-trace-to-a-serving-claim)
 
 ## Overview & principles
+
+### 双卡上一个 token 怎样回到原位
+
+沿固定版 vLLM `v0.32.0` 与 vLLM-Ascend `v0.32.0rc1` 读 Qwen3.5 的文本 MoE 层。取 TP2、DP1、PCP1、PP1、EP2、线性放置、256 个路由专家。关闭序列并行、LoRA 和负载重排，取 BF16，共享专家按 TP 切分，路由专家在输出端乘权。下面把 k 缩到 2、输出缩成一个分量方便手算。实际 k 读模型配置。
+
+1. **门控**　[模型选中稀疏 MLP](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen3_5.py#L167-L179)，[工厂拿到 gate](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen3_next.py#L191-L244)。[入口](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen3_next.py#L246-L275)把输入 X 直接传给 `router_logits`。到 [Ascend runner](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/fused_moe.py#L445-L491) 做投影，才得到每行 256 个分数。设 softmax 后最大的两项是逻辑专家 3 和 130，概率为 0.6、0.2。只保留这两项再除以 0.8，路由权重为 0.75、0.25。
+2. **放置**　[逻辑 ID 与物理映射](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L627-L680)决定用哪份权重，再查[本地表](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/fused_moe/expert_map_manager.py#L61-L86)。此例物理号与逻辑号相同，两卡查询结果分别为 `[3,−1]`、`[−1,2]`。−1 表示本卡不持有，第二张卡从本地槽 2 读专家 130。
+3. **分发**　两卡已有同一批 X。[准备阶段](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/prepare_finalize.py#L436-L489)跳过 DP、PCP 收集。[本地分发](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/token_dispatcher.py#L419-L454)按专家范围排出各自要算的行，保留逆排列，把非本地系数置零。两条有效分配只来自一个 token。
+4. **专家计算**　[每个专家的行数 M](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_comm_method.py#L156-L184) 决定各组矩阵形状。设 H 为隐藏宽度，I 为专家中间宽度。对 SwiGLU，[第一组矩阵乘](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L227-L243)生成门和上投影，宽度从 H 到 2I。[激活相乘](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_mlp.py#L69-L119)后剩 I，[第二组矩阵乘](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L290-L307)投回 H。设两个专家返回 2 和 6。
+5. **归并与同步**　[逆排列按原权重相加](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/token_dispatcher.py#L456-L464)，两卡各贡献 1.5。假设共享专家经过独立门控，两卡的部分和分别为 0.2 和 0.3，[支路汇合](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/fused_moe.py#L211-L242)后是 1.7 和 1.8。[最后一次 TP all-reduce](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/register_custom_ops.py#L153-L181) 才得到 3.5。计时到下一层能读这个结果。
+
+**换成分片输入，还能这样算吗？** 开启 MoE 序列并行后要重查 [EP 收集](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/prepare_finalize.py#L396-L434)与 [reduce-scatter](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/prepare_finalize.py#L524-L554)。走 MC2 或变长 all-to-all 时，路由分支已经归约，TP 共享分支可能要单独归约。若仍对总和再做一次 all-reduce，结果就会重复。
+
+**换表能让最慢的卡提前结束吗？** 另做一个 CPU 试验，模拟按分配逐行发送的变长 all-to-all。源 0 送来刚才的 token，源 1 另有一个 token 选 8、9。源为行、目的为列，发送矩阵 `[[1,1],[2,0]]`。把专家 3 和 131 的槽及权重互换，发送矩阵变为 `[[0,2],[2,0]]`。最忙目的端从 3 行降到 2 行，跨卡却从 3 条增到 4 条。若每行是 4,096 个 BF16 数，单程远端激活从 24 增至 32 KiB。换成按 token 和目的 rank 去重，两种表却都只需发送 2 份，即 16 KiB。这里都没计回传、元数据或填充。用 [CPU 算例](platform.md#cpu-复现一次分发和归并)核对，再看哪段真正挡住下一层。
+
+<details>
+<summary>从分配数到传输量 · 相同的收发矩阵，远端向量可以相差一倍</summary>
 
 先跟一个 token。门控给出逻辑专家和系数，放置表把每条分配落到物理副本，dispatch 把激活送过去。接收端按本地专家分组，完成两次矩阵乘法和中间激活。combine 把贡献送回源端，按原 token 归并。普通输出加权模型中，某条路由的系数只生效一次。共享专家有独立的输入和完成时刻，换出到主存的权重还要赶在第一次读之前就绪。
 
@@ -20,6 +39,8 @@
 | `(0,2)`、`(1,3)` | 2 | 2 | 4 |
 
 这个差值只在相应的打包规则下成立。若逐条分配发送，两组都传 4 份。实际再看节点内转发、scale、ID、填充和链路计数。**只存专家直方图，甚至存了收发矩阵，也无法重放同一 token 的路由组合。** 最小记录应包含源 rank、步、层、有效行掩码、token 行号、按槽配对的 `topk_ids/weights`、当步生效的放置版本和传输布局。不要用内容相同的词表 ID 代替行号。
+
+</details>
 
 <details>
 <summary>路由、放置、搬运与驻留的边界，另一个对齐行数反例</summary>
@@ -41,6 +62,18 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 ### Diagnose a slow MoE layer
 
+同一步、同一层，先把各 rank 的最后一次写和下一层的第一次读对齐。最先进入集合通信的卡可能等得最久。
+
+| 手里有什么 | 下一次只换什么 | 预期能分辨什么 |
+|---|---|---|
+| 逻辑 top-k、系数和物理表 | 只换同预算静态表 | 最忙 rank 的有效行和完成时刻是否一起转移。若热点只在校准窗消失，做[第二窗检验](platform.md#用两个窗口检验放置)。 |
+| 每个源 token 的目的集合 | 固定逻辑组和后端，换 rank 到设备的绑定 | 按后端的去重规则算载荷，再看经过哪些链路。核对双向字节、最后发送方与首块就绪时间。 |
+| 每专家有效行和对齐行 | 固定总 M、N、K、精度和权重驻留，只改变 M 在各组的分布 | 很多小组会增加补齐量。单测 GMM 后，看最晚归并和整个 step 是否也变快。 |
+| 路由、共享、迁移三条时间线 | 固定图档位，关闭一项重叠 | 副流是否在主流等待前完成。若重叠更多而整步更慢，检查带宽争用和额外同步。 |
+
+<details>
+<summary>按 trace 症状选对照 · 路由、链路、小矩阵、专家换入与质量分叉</summary>
+
 同样是「某个 rank 慢」，可能是它收到的有效行最多，也可能只是它最先到达 collective、等别人最久。先在同一层、同一 decode step 对齐各 rank 的时间线，再选下面的一条做实验。这里的“行”是一条 token→expert 分配，不等于用户 token、链路报文或 GEMM 的对齐行。
 
 | Trace 上的症状 | 可区分的原因；最小对照 | 去哪里找相关工作 |
@@ -53,17 +86,24 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 **一个可以手算的反例。** 两个 rank 各产生 4 个 token，top-1，E0 在 rank 0、E1 在 rank 1。按「源 rank × 目的专家」记行数，`[[4,0],[2,2]]` 与 `[[2,2],[4,0]]` 都给 E0/E1 分配了 6/2 行，慢专家、逻辑直方图甚至每个 rank 的 GEMM shape 都一样；但非对角线之和分别是 2 和 6。对按目的地发送的无填充 top-1 实现，第二组在 dispatch 中要跨 rank 发送三倍的有效向量；若实际用 AllGather、固定容量缓冲或带 padding，**线上字节不必三倍**。直方图定位不了链路，反过来高 GB/s 也证明不了请求在等这条链路。
 
+</details>
+
 ## Open-source ecosystem
 
 ### 上游与跨平台资料
 
-读同一层时先标版本。下文新主线链接固定于北京时间 2027-01-01 取到的 [vLLM `051b29b`](https://github.com/vllm-project/vllm/commit/051b29b9ed79ed25ddad64805c4afecc90df9502) 和 [vLLM-Ascend `51133d9`](https://github.com/vllm-project/vllm-ascend/commit/51133d998eea2dbfb16d14cadbcc75c7df652dd5)。分别阅读两个仓的源码，未验证它们能配套安装。旧快照保留各自的日期和版本。
+读同一层时先标版本。北京时间 2027-01-01，首轮主线取自 [vLLM `051b29b`](https://github.com/vllm-project/vllm/commit/051b29b9ed79ed25ddad64805c4afecc90df9502) 和 [vLLM-Ascend `51133d9`](https://github.com/vllm-project/vllm-ascend/commit/51133d998eea2dbfb16d14cadbcc75c7df652dd5)。精修时另核 [vLLM `362c923`](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/model_executor/layers/fused_moe/runner/moe_runner.py#L994-L1027)。两次 Core 快照中所查的门控、分派、DeepEP V2、DBO、EPLB 和索引器文件一致。Ascend 的 [CI 配套提交](platform.md#先分清版本和分支)另列，两个 main 未做配套安装。
+
+<details>
+<summary>运行前核对 · 固定版、发布版和设备实际加载的组件</summary>
 
 | 要复查的环境 | 先确认的边界 |
 |---|---|
 | [固定平台](../README.md#固定实验平台) | [vLLM v0.32.0](https://github.com/vllm-project/vllm/releases/tag/v0.32.0) `5df63a7` 与 [vLLM-Ascend v0.32.0rc1](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.32.0rc1) `24487f4`。下文称「固定版」。双 910B2 的验证入口见[固定平台实验](platform.md#固定平台实验)。 |
 | 已发布的上游版本 | [vLLM v0.36.0](https://github.com/vllm-project/vllm/releases/tag/v0.36.0) 可核对 DeepEP V2 的两个独立开关。昇腾预发布版 [v0.35.0rc2](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc2) 配 vLLM v0.35.0，CANN 基础镜像为 `9.3.0_20261222201300`，ops-transformer 为 9.3.0 的 20261217 构建。须分别记版本、SoC 和算子包。 |
 | 设备上真正跑的版本 | 启动日志核对包路径、提交、runner、量化格式、图模式、EP 成员和拓扑。逐层核对 router、通信类、专家实现、共享分支和实际算子。下文数字来自所引作者的特定对照或标明条件的算例，无本页设备实测。 |
+
+</details>
 
 <details>
 <summary>历史版本索引 · 各后端的官方指南、源码与适用范围</summary>
@@ -85,6 +125,13 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 ### vLLM 从门控到回传
 
+先确认[这一层的 gate 在哪算](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/model_executor/models/qwen3_next.py#L200-L260)。[runner](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/model_executor/layers/fused_moe/runner/moe_runner.py#L994-L1027) 可能先做外层收发。[模块化路径](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/model_executor/layers/fused_moe/runner/moe_runner.py#L649-L699)先选 top-k，再把 ID 和权重交给专家实现。一体化内核可以自己选，或在支持预计算时用外部路由屏蔽 DP 填充。没有看到 Python 的 `select_experts`，先查内核接收的是 logits 还是 ID。
+
+**EP 组到底是哪几张卡？** 全局 rank 按 [DP、PP、PCP、TP 排列](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/distributed/parallel_state.py#L2133-L2141)。[固定版](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/distributed/parallel_state.py#L2291-L2317)和[主线](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/distributed/parallel_state.py#L2502-L2531)都先把流水段移到 DP 前，再把 DP × PCP × TP 展平。8 个进程，DP2、PP2、PCP1、TP2，两个 EP 组是 `[0,1,4,5]` 和 `[2,3,6,7]`。先将组内序号换成全局 rank，再查主机、物理设备及链路。相同的 EP4 可能跨机。用[四卡拓扑算例](platform.md#怎样判断改动值得保留)核对跨机载荷。
+
+<details>
+<summary>从 Qwen3 MoE 到模块化内核 · 组内筛选、校正偏置、映射与后端回退</summary>
+
 **先确认这层有专家。** 以 Qwen3 MoE 为例，[固定版](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen3_moe.py#L385-L405)与[主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/qwen3_moe.py#L374-L394)都检查 `mlp_only_layers`、专家数及层号是否满足 `decoder_sparse_step`。命中后进 `Qwen3MoeSparseMoeBlock`。沿[固定版入口](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/models/qwen3_moe.py#L203-L238)或[主线入口](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/models/qwen3_moe.py#L206-L242)读时会看到 `router_logits=hidden_states`。门控层也传给了工厂，真正的分数要在 [`MoERunner._forward_impl`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/runner/moe_runner.py#L984-L1027) 内看。序列并行还会先切 token，再收集并裁掉填充。
 
 | 沿调用顺序看 | 要拿到的张量或判断 |
@@ -98,6 +145,13 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 **通信后端与专家后端要成对记。** `--all2all-backend auto` 先看[拓扑与 FlashInfer 可用性](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/parallel.py#L143-L206)。即使选中单边 NVLink，也可能被[模型、LoRA、批次不变性、显式 `--moe-backend` 或 draft 不匹配](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/vllm.py#L1217-L1270)改回 `allgather_reducescatter`。还要查[后端表](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/serving/expert_parallel_deployment.md#L32-L45)，内部 `passthrough` 表示专家内核接管收发。此时 trace 里缺少独立的 all-to-all 并不能说明只有本地流量。
 
+</details>
+
+**DeepEP V2 → DeepGEMM。** DeepEP 决定[接收行如何排布](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/model_executor/layers/fused_moe/prepare_finalize/deepep_v2.py#L182-L223)，DeepGEMM 决定能否直接用这个布局计算。展开可省重排，却要为对齐空隙付费。非展开可保留同一个 token 的多条路由。[回传](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/model_executor/layers/fused_moe/prepare_finalize/deepep_v2.py#L438-L482)按微批取句柄，完成加权后给 combine 传空权重。非 DBO 的异步回程要在接收端等设备事件。开启 DBO 后此处走同步 combine，微批调度另看。
+
+<details>
+<summary>展开与同步是两个开关 · 接收端点、GMM 选核、回传与工作区反例</summary>
+
 **DeepEP V2 把什么交给 grouped GEMM？** 先确认 `--all2all-backend deepep_v2` 生效，并记录实际链接的 NCCL。[vLLM 集成指南](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/serving/expert_parallel_deployment.md#L11-L29)写明最低 2.30.4 及其固定的 DeepEP 2.1 补丁，另装 [DeepEP V2.6](https://github.com/deepseek-ai/DeepEP/blob/009ee50ae7f076c2e73a15318a4429a442971c5f/README.md#L54-L61) 的安装要求已是 NCCL ≥ 2.32.3、CUDA Toolkit ≥ 13.1。集成指南的下限不能覆盖所有库版本。
 
 1. **定容量。** 固定版由[是否强制 eager](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/fused_moe/all2all_utils.py#L291-L305)决定 `use_cudagraph`，在[包装层](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/fused_moe/prepare_finalize/deepep_v2.py#L180-L208)将 `do_expand` 和 `do_cpu_sync` 都设为它的反值。这个判断没有读取该步的 prefill/decode 标签。[v0.36.0](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/config/kernel.py#L432-L439) 和[主线](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/kernel.py#L486-L493)已拆成[两个默认关闭的开关](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/prepare_finalize/DEEPEP_V2_LAYOUT.md#L7-L21) `deepep_v2_do_expand` 和 `deepep_v2_do_cpu_sync`。[构造入口](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/all2all_utils.py#L309-L342)读取 `kernel_config`，跨 EP rank 要一致。展开按 token–expert 对排布，CPU 同步等待接收计数，后者[要求 eager](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/kernel.py#L269-L286)。主线[按 DP 最大行数除以 SP 向上取整，再向上取二次幂并受缓冲上限约束](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/prepare_finalize/deepep_v2.py#L182-L223)。因此某个 rank 单独增加一行，可能改变整个组的容量档位。
@@ -109,6 +163,8 @@ Sparse attention has a different contract: it chooses **history positions**, not
 
 - [工作区修复 #74241](https://github.com/vllm-project/vllm/pull/74241)。关闭 DeepGEMM E8M0 快速路径时，门控投影宽 1024 经激活变成 512。[固定版预留](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/fused_moe/experts/triton_deep_gemm_moe.py#L40-L57)可能按对齐的 1024 选 DeepGEMM 工作区，[实际派发](https://github.com/vllm-project/vllm/blob/5df63a7203cdb9328d824a27b682e77c7b9928be/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py#L84-L108)却按 `w2` 看到的 512 退到 Triton，BF16 中间张量可能放不下。主线[先折算激活后宽度](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/experts/triton_deep_gemm_moe.py#L63-L99)，与[形状门槛](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py#L76-L149)对齐。令对齐量为 A，要求 M ≥ A、N 和 K 是 A 的倍数且 N > 512。另查库、权重 dtype 和连续性。E8M0 快速路径单独判断。
 - [填充优化 #65972 §4.2](https://github.com/vllm-project/vllm/pull/65972)。作者在 GB200、FlashInfer 0.7.3、Qwen3.8-Flash-Next-FP8、DP4 + EP、ShareGPT、温度 0、并发 64 下比较原内核内选路与预计算路由。按 DP rank 0 本地计时补丁，纯解码全图每 rank 33–128 行的平均 step 时间反而增加 6.4%，两次均变慢。跳过的无效计算要能抵消增加的 top-k 启动成本。整场吞吐的变化仍在噪声内。复核时记录 [`VLLM_MOE_SKIP_PADDING`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/envs.py#L1838-L1844)，设为 0 还会影响模块化路径。
+
+</details>
 
 <details>
 <summary>CPU 复核 · 同一收发矩阵的去重差异，以及两种不能混用的前缀</summary>
@@ -144,6 +200,9 @@ assert [x - s for x, s in zip(end, [0] + end)] == [3, 2, 5]  # 误读
 
 </details>
 
+<details>
+<summary>8×B200 的反例 · 展开直读后输出吞吐从 764.6 降至 650.5 tok/s</summary>
+
 **省掉重排后，整步还可能更慢。** [#66653](https://github.com/vllm-project/vllm/pull/66653) 曾统一关闭展开与 CPU 同步，[#68224](https://github.com/vllm-project/vllm/pull/68224) 后又提供可独立开启的直接消费路径。[作者重测](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/prepare_finalize/DEEPEP_V2_LAYOUT.md#L35-L43)用 8×B200、DeepSeek-V4.1-Flash、TP1/DP8/EP8、DeepEP V2、DeepGEMM FP4，每卡 8 GiB KV，关闭前缀缓存。随机输入 8192、输出 1024、并发 8，每轮 32 请求、8 次预热。以下是三轮中位数，基于 PR 变基前的 `fe59004790`，在固定镜像上覆盖改动模块。
 
 | 接收布局 | 执行模式 | TTFT | TPOT | 输出吞吐 |
@@ -154,13 +213,27 @@ assert [x - s for x, s in zip(end, [0] + end)] == [3, 2, 5]  # 误读
 
 前两组可以比较布局方案。第三组同时失去图回放，TTFT 最低而 TPOT 最高。要分离 CPU 等待，还缺同样 eager 的展开不同步组。另测 GSM8K 1319 题分别答对 1265、1268、1272 题，不能据此声称逐 token 等价。
 
+</details>
+
+**双批次重叠（DBO）怎样才算成功？** 多 DP 下先看[最小批量与组内投票](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/v1/worker/gpu/dp_utils.py#L125-L184)，再看另一批计算是否填进本批通信等待。模拟两卡纯解码、两微批、图长 96，输入 32/65 行时够切批却只能 eager，48/65 行时能回放图。单看开关无法分开切批、通信和丢图的影响。
+
+<details>
+<summary>DBO 的四组 CPU 边界与低时延接收回调</summary>
+
 **开了 `--enable-dbo`，为什么没重叠？** 先查 [`--dbo-schedule`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/design/dbo.md#L88-L97)。单 DP rank 的 TP all-reduce 交接与多 DP rank 的专家 all-to-all 交接在不同位置。以 [DeepEP low latency 的多 DP 路径](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/design/dbo.md#L30-L46)为例，按下列次序看。
 
 1. [`sync_cudagraph_and_dp_padding`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu/dp_utils.py#L125-L184)要求各 rank 都允许切批。统一解码长度时按最小 token 数与[默认 32](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/config/parallel.py#L484-L505)比，其他批次默认 512。[实际比较符](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/ubatch_utils.py#L139-L147)是 `>=`。过线后按组内最大值找图。若两倍最小值仍小于图的行数，放弃这张图，保留两个微批走 eager。
 2. **CPU 分支复核。** 抽取上述函数，用 NumPy 模拟两 rank 汇总及图匹配。假设均匀单步解码、全员允许、图可用。输入 31/63 行、图 64，得到单批 FULL。32/63 行、图 64，得到双批 FULL。32/65 行、图 96，得到双批 eager。48/65 行、图 96，又是双批 FULL。记录 `num_ubatches` 和 `cg_mode` 两列，以免把失去图回放的代价算成通信回退。
 3. 沿 [runner](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu/model_runner.py#L2191-L2205)进入 [`UBatchRunner.prepare`](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/gpu/ubatch_utils.py#L400-L446)，分别建注意力元数据。找[通信流与计算流的事件交接](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/ubatching.py#L113-L154)和[挂在下一微批的接收回调](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/v1/worker/ubatching.py#L210-L215)。[低时延回程](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/prepare_finalize/deepep_ll.py#L395-L425)按微批取 handle，提交前先处理已有接收回调。若输入已经加权，传给 combine 的系数变成全 1。对齐同一层两微批的 ID，检查一批发出到可消费之间，另一批究竟完成了哪些计算。
 
+</details>
+
 ### vLLM-Ascend 从通信选择到专家计算
+
+用[双卡例子](#双卡上一个-token-怎样回到原位)查完一次模型调用，再看[上下文如何选择通信](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L530-L563)和[每层绑定了哪种实现](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L62-L98)。同名模式可以走不同算子。分段路径要接住两类数据，`group_list` 决定每个专家算几行，`combine_metadata` 保存怎样回到原 token。
+
+<details>
+<summary>固定版和主线的断点 · 工厂绑定、准备、两次矩阵乘和归约</summary>
 
 **先看实际绑定的类。** 固定版 [`_ascend_FusedMoE`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/patch/platform/patch_fused_moe.py#L138-L209) 在分配参数前核对冗余槽，适配 router 并替换工厂绑定。主线改看 [`register_ascend_customop` 的注册项](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/utils.py#L1202-L1219)和[注册调用](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/utils.py#L1288-L1299)。跟 `AscendMoERunner`、`AscendRoutedExperts` 的实际类型，尤其是模型指定了子类的情况。[固定版 runner](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/fused_moe.py#L493-L541)与[主线 runner](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/fused_moe.py#L890-L940)都区分共享分支，主线还可能提前进入 Mega Gate 或微批流水。下面先沿分段实现读一遍。
 
@@ -171,10 +244,44 @@ assert [x - s for x, s in zip(end, [0] + end)] == [3, 2, 5]  # 误读
 | `MoECommMethod.fused_experts` | [固定版](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_comm_method.py#L156-L194)与[主线](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L182-L217)沿 `token_dispatch → build_mlp_compute_input → apply_moe_mlp → token_combine` 传递。`group_list` 和类型给计算用，`combine_metadata` 给回程用。[固定版 MLP](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_mlp.py#L49-L79)与[主线 MLP](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_mlp.py#L72-L98)根据量化方法决定能否融合 GMM1、激活和再量化。未量化可直接对照 [GMM1](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/routed_experts.py#L279-L294) 与 [GMM2](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/routed_experts.py#L339-L364) 的 `npu_grouped_matmul`。 |
 | `FusedExpertsResult → finalize` | [固定版](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L761-L805)区分 MRv2 的 `record_load` 与 MRv1 热度窗口。[主线](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/routed_experts.py#L862-L902)把物理 ID、源 token 数和可选掩码交给 `record_load`，再完成归约和裁剪。`routed_combine_start` 记录开始，不能用作消费者可用时刻。 |
 
+</details>
+
+#### 采样为什么会改变路由
+
+正常的[门控回调](https://github.com/vllm-project/vllm/blob/362c923f3a48dcd3f3b6312e13326ef18b737149/vllm/model_executor/layers/fused_moe/router/base_router.py#L278-L293)位于显式映射之前。Ascend 主线有两种情况需要分别冷启动调试组和计时组。
+
+- **源端选路。** 在允许源端选路的 W4A8 层，先选 k 个专家，再收集量化激活和打包的 ID、权重、尺度。挂上回调会让[这条路径失去资格](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/routed_experts.py#L794-L825)，可能改成先收集再选。移除回调后该条件会重新判断。
+- **融合映射。** 打开专家并行负载均衡（EPLB）后，首次原生选路会[缓存能否在 gate 内映射](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/router/fused_topk_router.py#L236-L254)。热身后才挂回调，可能读到物理号。首次带回调、计时前再移除，可能仍走独立映射。源码要求[首次调用前定好配置](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/router/fused_topk_router.py#L132-L140)。
+
+<details>
+<summary>按首次调用顺序复核 · 回调拿到逻辑号还是物理号</summary>
+
 **给路由加观测点可能改变执行路径。** 固定版区分 [MRv1 的 `log2phy`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/routed_experts.py#L636-L678) 和 [MRv2 的副本表](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/patch/platform/patch_fused_moe.py#L75-L88)。主线有两处特别容易误判。
 
 - **采集时关掉了源端选路。** 主线 [`_can_route_on_owner`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/routed_experts.py#L645-L666)要求 `capture_fn is None`。例如符合[并行布局](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/prepare_finalize.py#L478-L487)的 W4A8、`sqrtsoftplus` 目标层，还需不启用 EPLB、强制均衡、混合放置等。[源端打包](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/prepare_finalize.py#L489-L554)把每行 k 个权重、k 个转成 FP32 的 ID 和 1 个 scale 拼成 `2k+1` 列，与量化激活分别收集。k=6 时若拼接结果为 FP32，元数据每行 52 字节，尚未计算实际网络流量。挂钩后若退回「先收集再选路」，这两次计时已不是同一实现。
 - **映射可能已经做完。** 开启 EPLB 的另一组配置中，[`_can_fuse_gating_map`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/router/fused_topk_router.py#L190-L204)也检查回调与自定义算子。[第一次走原生选路时](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/router/fused_topk_router.py#L245-L256)会缓存 `_use_gating_top_k_with_map`。命中时[门控核直接读副本表](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/router/fused_topk_router.py#L322-L340)，[后续映射返回原 ID](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/router/eplb_router.py#L29-L42)。不要在热身后临时挂钩，就把读出的 ID 当成逻辑专家。[路由回归](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/tests/ut/ops/test_moe_gating_map_router.py#L46-L94)分别测试直接返回物理 ID 及事先配置回调时先捕获、再映射。分别冷启动有、无回调两组，先验证所选算子。要减少观测带来的干扰，优先读取已有计数和有效掩码。
+
+**CPU 分支复核。** 从两个独立快照抽取上述 Ascend 方法和 Core `_select_experts`，模拟原生路由器、设备能力与两个门控算子。第一组用 DP=EP=8、TP=PCP=1、W4A8、`sqrtsoftplus`、无 EPLB、256 行，回调按关、开、关切换，源端准入依次是真、假、真。第二组独立测试 softmax + EPLB。桩函数给出逻辑号 `[0,1]`，逻辑到物理表 `[2,0,3,1]`，故实际消费的应是 `[2,0]`。
+
+| 同一个 router 连续两次调用 | 有回调那一步读到的 ID | 两步的独立映射调用次数 |
+|---|---|---|
+| 首次无钩，第二次挂钩 | `[2,0]` | 0、0 |
+| 首次挂钩，第二次摘钩 | `[0,1]` | 1、1 |
+
+在匹配的 Ascend 测试环境运行 `python3 -m pytest -q tests/ut/ops/test_moe_gating_map_router.py`。如需复查顺序，在[已有捕获用例](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/tests/ut/ops/test_moe_gating_map_router.py#L66-L91)的同一个 mock 上下文中连续两次调用 `_select_experts`。一组在第二次前才 `set_capture_fn`，另一组从有回调切到 `None`。核对回调张量、独立映射次数与最终 ID。用例中的映射桩是加 10，和表中四槽置换的具体数值不同。另有[投影与 top-k 重叠](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/routed_experts.py#L610-L643)的分支，挂钩也会使它退到当前流。这里验证的是控制流，没有执行真实的门控核或计时。
+
+</details>
+
+#### 从批量门槛查到实际收发
+
+固定版 A2 选择普通 MC2 时检查三项条件。EP 至少 16，`num_experts // ep_world_size ≤ 24`，且行数未知或未超容量。因此无 LoRA 的双卡例子只能观察 ALLGATHER。主线还会先检查融合。**调度器允许的 token 数、选择器看到的行数、对端能接收的分配数是三个量。**
+
+- **变长 all-to-all**　每个源先算各目的行数。主线把排列与可选量化放到[等 split 拷回主机](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L693-L737)之前，再[发尺度和激活](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L584-L635)。提前下发后仍要等两者都可用。回传[交换收发长度、逆排](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L672-L691)。
+- **MC2**　华为 CANN 的逐专家计数决定 M，另一份接收辅助信息交还 combine。若把普通前缀和 `[3,4,6]` 直接当行数，会把 6 行算成 13 行。DeepEP 展开端点还带对齐间隙，不能照搬差分。
+- **MegaMoE**　先查逐层权重打包与实际算子，再查源端上限和最忙目的 rank 的接收容量。没有中间事件时报告融合核整体和下一层开始时间。
+
+<details>
+<summary>选择器实查 · A2、A3、A5、图捕获和 LoRA 的优先级</summary>
 
 **通信选择有两层。** 先查[硬件策略](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/device/hardware_profile.py#L500-L620)和[融合开关归一化](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_config.py#L1043-L1058)，再查本步选择器及按层注册的类。`additional_config.enable_fused_mc2` 填入的模式 2、3 在内部也可显示为 1。设备和模型还会触发[配置拒绝或降级](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_config.py#L1213-L1245)。下表只列进入相应分支后的判断。
 
@@ -196,15 +303,49 @@ assert [x - s for x, s in zip(end, [0] + end)] == [3, 2, 5]  # 误读
 
 复核时先在第二行打开共享专家融合，主线的按批上限不再生效。再固定 EP16、容量 256，关闭融合，把输入从 256 提到 264，三个选择器都从 MC2 退到 ALLGATHER。恢复 256 行但用 400 个专家，每卡 25 个，同样退回。实际部署还要查 [rc2 的 A2/A3 修复 #28061](https://github.com/vllm-project/vllm-ascend/pull/28061)，满足 [MegaMoE 同步条件](https://github.com/vllm-project/vllm-ascend/blob/1a362d60227e697c28fd72467549adb497275036/vllm_ascend/utils.py#L1720-L1729)时不允许提前跳过 DP 同步，原问题包括输出为空。
 
+**为什么同一次运行会遇到三个门槛？** 主线用[调度或图预算](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L318-L381)初始化，按模型 TP 向上切分并限制每卡上限。普通 MC2 另取[配置容量与 512 × TP 的较小值](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L388-L393)。同一个 dispatcher 的 [global_bs 与 mask](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L133-L154)还要看是否跳过跨 DP 同步以及 LMHead 是否要求同步。`global_bs=0` 表示统一长度的接口约定，仍可带有效掩码。
+
+再做一组独立的 CPU 边界检查。模拟 A2、TP1、PCP1、PP1、EP16、384 专家、64 序列槽、3 个草稿、无 KV 传输、共享分支未融合，假设 CANN MegaMoE 外层通过，调度预算为 4,096。调用初始化得到 4,096，普通 MC2 上限是 512，[本步融合上限](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L160-L178)却是 256。[选择器](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_forward_context.py#L412-L437)收 256、257、512、513 行依次返回 FUSED_MC2、MC2、MC2、ALLGATHER。这里传的是选择器实参。输入提示长度加一未必能跨过该边界。
+
+</details>
+
+<details>
+<summary>AllToAllV 和 MC2 · 主机等 split、GMM 计数、回程辅助张量与实测差异</summary>
+
 **ALLTOALL 为什么在第一个通信核之前就可能等待？** [`TokenDispatcherWithAll2AllV._preprocess`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L759-L799)先按专家计数，得到本源发往各 rank 的 `input_splits`。收集全组直方图后，取本 rank 持有的专家列。按行求和得到各源发来的 `output_splits`，按列求和得到各本地专家的 M。两份 split 异步拷回主机。[主线先提交排列与可选量化，再等事件读列表](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L693-L734)。[scale 与激活](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L616-L635)可以都提交后再等，回程[反转 split 并恢复顺序](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L672-L691)。对比[固定版单本地专家的设备同步](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/token_dispatcher.py#L643-L679)和[先等 scale 再发激活](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/token_dispatcher.py#L535-L550)。记录主机等 split、设备排列、首个接收就绪和全部回程四个时间点，检查任意两端 `input_splits[src][dst] = output_splits[dst][src]`。
 
 [上游测试](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/tests/ut/ops/test_token_dispatcher.py#L943-L1037)覆盖连续调用元数据与等待顺序。[#21907](https://github.com/vllm-project/vllm-ascend/pull/21907) 的 A3 双卡、CANN 9.1.0、Qwen3.8-Flash-Next W4A8、TP2 + EP、eager 对照中，8192 行、top-10、512 专家、H2560，预热 5 次测 50 次，主机 dispatch 均值 0.4015 → 0.3697 ms。另用 16 请求、并发 1、8192 输入、输出 1 token，平均 TTFT 1088.13 → 1081.25 ms。原作者 trace 仍有 11 次事件同步。不能把主机降幅 7.9% 当成服务收益。
 
-**MC2 的两套计数。** [固定版 dispatch](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/token_dispatcher.py#L242-L275)与[主线 dispatch](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L259-L288)都返回逐专家计数和回程元数据。按 [CANN DispatchV2 契约](https://gitcode.com/cann/ops-transformer/blob/master/mc2/moe_distribute_dispatch_v2/docs/aclnnMoeDistributeDispatchV2.md)，`expertTokenNumsType=0` 才用普通前缀差分，1 直接读计数。主线[按下游融合算子选类型](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L64-L69)。前面 CPU 例中，同样的有效行若按普通前缀给出就是 `[3,4,6]`。`epRecvCountsOut` 等辅助张量按版本和通信算法可能变化，[直接交给 combine 的 `ep_send_counts`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L332-L368)。不要从这里推断独立的专家负载、实发字节或跨版本一致的布局。
+**MC2 的两套计数。** [固定版 dispatch](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/token_dispatcher.py#L242-L275)与[主线 dispatch](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L259-L288)都返回逐专家计数和回程元数据。对照[固定版 DispatchV2 参数表](https://gitcode.com/cann/ops-transformer/blob/0e0a926eaf6ed9d44e41684922dec43cd65f36bb/mc2/moe_distribute_dispatch_v2/docs/aclnnMoeDistributeDispatchV2.md#L355-L358)和 [CANN DispatchV2 契约](https://gitcode.com/cann/ops-transformer/blob/master/mc2/moe_distribute_dispatch_v2/docs/aclnnMoeDistributeDispatchV2.md)，`expertTokenNumsType=0` 才用普通前缀差分，1 直接读计数。主线[按下游融合算子选类型](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L64-L69)。前面 CPU 例中，同样的有效行若按普通前缀给出就是 `[3,4,6]`。`epRecvCountsOut` 等辅助张量按版本和通信算法可能变化，[直接交给 combine 的 `ep_send_counts`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/token_dispatcher.py#L332-L368)。不要从这里推断独立的专家负载、实发字节或跨版本一致的布局。
+
+</details>
+
+<details>
+<summary>FUSED_MC2 的不同实现 · MegaMoE 组内准入、源端超限和目的端截断风险</summary>
 
 **FUSED_MC2 背后也有不同实现。** [`setup_moe_comm_method`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L77-L98)对 EP > 1、W4A8MXFP 或 W8A8MXFP、已声明打包权重、用户指定且设备支持等条件逐层判定。优化后端另限 `fp8xfp4`。[`DeepGemmFusedMC2CommImpl`](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L308-L320)直接交给[本层的融合实现](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py#L513-L536)。其[构造检查](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py#L116-L142)还会拒绝 TP 不为 1、非线性放置、重叠微批、MoE LoRA 等组合。未选中该类要继续查普通 `FusedMC2CommImpl`。[#29530](https://github.com/vllm-project/vllm-ascend/pull/29530) 和[配套包更新](https://github.com/vllm-project/vllm-ascend/pull/29545)已进主线，950DT 新增 28 核支持。[核心数分组](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py#L26-L31)和[跨 rank 核验](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py#L65-L98)把已知的 32、36 核列为同一家族，28 核不得与它们混用这条实现。不能凭同为 950 或 rc2 标签断言已支持。
 
 **源端输入上限和目的端接收上限要分开。** 以主线 CANN MegaMoE 为例，[源端超出预留行数会报错](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L566-L582)。[对称缓冲的接收容量](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L476-L541)由所有 rank 一致的配置决定。令每 rank 源上限为 256，EP8、384 专家、top-6，安全上界为 `256 × 8 × min(6,48) = 12288` 行。抽取缓冲参数函数在 CPU 上模拟，`mega_moe_max_tokens` 设为 0、8192、16384 时，传给算子的值为 0（由算子自动计算）、8192、12288。低于实际接收量有截断和精度风险。注意[配置注释](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ascend_config.py#L936-L946)和[实际调用](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L743-L772)有差异，同一文件里的普通 `dispatch_ffn_combine` 仍写死 `max_output_size=65536`。排查时查 `CANN MegaMoe sym buffer` 日志和真实算子入参。
+
+</details>
+
+#### 负载和完成时刻怎样对齐
+
+[主线记录负载](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/routed_experts.py#L862-L889)用到算子计数、物理 ID 和原始行数。按层、步、微批保留有效行，按当步槽表还原逻辑专家。路由相同但物理热点不同，先核对映射何时生效。规划完成后还要等权重、尺度和映射在各 rank 一起可用。
+
+多流时，共享分支可在[门控投影完成](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/fused_moe.py#L478-L491)后，与选路和分发并行。[combine 前的事件](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_comm_method.py#L175-L189)仅标记开始。[`wait_stream`](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/shared_experts.py#L727-L780) 在主流上插入对共享流的依赖，之后可能还要加和、归约。函数返回时主机未必等到设备完成。若重排前后峰均比降低而这条依赖链没有缩短，先查最后到达者和共享支路。
+
+<details>
+<summary>EPLB 与共享流 · 样本资格、提交、两种均衡指标和收回迁移成本所需的步数</summary>
+
+**升级后，共享激活还会同 GMM1 并行吗？** 分开看共享分支的门与上投影、激活、下投影。抽取两个版本的 `MoECommMethod.fused_experts` 和共享分支的 `_finish_linear_wrapped_mlp`，用 CPU 桩标记事件与等待。设启用多流并走分段路径，得到下面六组依赖。
+
+| 允许共享支路开始做激活的最早事件 | ALLGATHER | 普通 MC2 | 普通 AllToAll |
+|---|---|---|---|
+| [固定版](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_comm_method.py#L154-L193) | GMM2 前 | [dispatch 后](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_comm_method.py#L241-L256) | [dispatch 后](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/moe_comm_method.py#L263-L278) |
+| [主线](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L182-L217) | GMM2 前 | GMM2 前 | GMM2 前 |
+
+固定版后两种能把共享激活放进路由专家的第一次矩阵乘期间。主线要等 GMM1 及相关向量计算完成。沿[固定版](https://github.com/vllm-project/vllm-ascend/blob/24487f4f48ee99cf45d86d1c504e645549b8c1ef/vllm_ascend/ops/fused_moe/shared_experts.py#L664-L687)和[主线](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/shared_experts.py#L1446-L1476)再看下投影，两者都等 `routed_combine_start`，此时回程可能仍在传输。这里核对的是允许发起的先后。真实设备还要看共享输入就绪、各流排队、资源争用及最后的汇合。
 
 **怎么看共享专家是否被隐藏？** 在[分段实现](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/moe_comm_method.py#L201-L217)，`shared_activation_overlap_start` 对应 GMM2 之前的事件。沿[共享流](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/ops/fused_moe/shared_experts.py#L1640-L1662)看 SP 或细粒度 TP 的 reduce-scatter 是否先等 `routed_finalize_done`，输出是否延后等待。对齐同一微批的两条流，量「消费者开始 − 两支中较晚完成的时刻」以及完整 step。只给两条流的时间相加会重复计算并行区间。
 
@@ -219,6 +360,10 @@ assert [x - s for x, s in zip(end, [0] + end)] == [3, 2, 5]  # 误读
 **日志的方向也要对齐。** 主线 vLLM 对每层先求各 rank 的均值和最大值，[跨层分别求和](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/distributed/eplb/eplb_state.py#L68-L85)后，[日志](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/distributed/eplb/eplb_state.py#L999-L1018)取「均值之和 / 最大值之和」。例如两层各有两卡，收到 `[90,10]` 和 `[10,90]`，日志应约为 0.556。先按卡跨层加总会得到 1。同步重排的 [ROCm 特定分支](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/distributed/eplb/eplb_state.py#L1219-L1249)比较预测峰均比的相对下降，条件满足时低于 5% 就跳过。不能拿日志的绝对差值来代入。
 
 **两种放置的总负载都完全均匀，解码却能相差四倍吗？** [vLLM 的 AMD 离线规划器](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/models/deepseek_v41/amd/expert_placement_plan.py#L3-L35)把纯解码和含预填的步分开统计。构造 EP8、384 专家，每卡 48 槽，无副本。解码时编号为 8 的倍数的专家各有 7 行，其他各 1 行。含预填的步交换 7 和 1。每个专家合计都是 8 行。用 `all` 合计后排布，同分时按编号打破平局，结果让所有解码热点落在同一卡。`2d` 各自归一化两个目标后再排，热点被均分。此例变的是最忙 rank 的解码行数，不能据此推算四倍加速。
+
+设一轮重排实际阻塞前台 12 ms，重排后同负载每步净省 0.3 ms，40 步才抵消阻塞。如果下一个热点 20 步就出现，这次即使把峰均比降到 1，也收不回代价。这个假设计算还没计入额外显存压缩 KV 容量、回迁与并行传输争用。应用时用逐步差值求和，直到映射失效或负载转移。
+
+</details>
 
 <details>
 <summary>CPU 复核 · 用主线的放置函数算出两种方案的峰均比</summary>
@@ -239,8 +384,6 @@ for mode in ("all", "2d"):
 输出依次是纯解码、含预填、合计的峰均比。`all` 为 `[4.0, 1.12, 1.0]`，`2d` 为 `[1.0, 1.0, 1.0]`。对[真实的 AITER MegaMoE 采集](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/serving/expert_parallel_deployment.md#L353-L374)，`VLLM_DSV41_EXPERT_COUNTS` 指定的目录里要收齐各 DP rank 的文件。用一段负载拟合，另取后续窗口检验。随附 `S49` 方案每卡多一槽，会多出 8 个副本。比较放置算法时先固定相同的槽数，存在副本时还要核对真实分流偏差。
 
 </details>
-
-设一轮重排实际阻塞前台 12 ms，重排后同负载每步净省 0.3 ms，40 步才抵消阻塞。如果下一个热点 20 步就出现，这次即使把峰均比降到 1，也收不回代价。这个假设计算还没计入额外显存压缩 KV 容量、回迁与并行传输争用。应用时用逐步差值求和，直到映射失效或负载转移。
 
 <details>
 <summary>昇腾历史快照 · 模式 1/2/3、按批回退、源端选路与输出缩放</summary>
@@ -280,6 +423,11 @@ for mode in ("all", "2d"):
 
 ### 稀疏注意力要跟到哪一页
 
+MoE 选择要执行的专家，稀疏注意力选择要读取的历史位置。**这一步没算 top-k，下一步还读得到刚写的 key 吗？** 短 prefill 可能走 dense 而留下旧索引。有运行时 indexer 的 Ascend MTP 层可以[写完 K 再跳过选择](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/indexer.py#L1170-L1195)，[静态共享层](https://github.com/vllm-project/vllm-ascend/blob/51133d998eea2dbfb16d14cadbcc75c7df652dd5/vllm_ascend/attention/sfa_v1.py#L2472-L2503)直接复用上游索引。追查索引的生产层、有效长度和下一次读取。
+
+<details>
+<summary>三种跳过 top-k 的情况 · 页表转换、FlashMLA 空行与下一步 decode</summary>
+
 MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查询，分别保留 indexer 的 K 写入、候选位置及有效长度、主 KV 页表版本、实际注意力后端。**同样没看到 top-k 核，可能有三种含义。**
 
 | 现象 | 核对消费方和后续状态 |
@@ -295,7 +443,14 @@ MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查�
 
 做两轮对照。第一轮固定有效索引，在同一组位置上与掩码参考核比较输出、越界、空行和误差。第二轮恢复真实 indexer，与完整注意力分别比较质量、每次查询触及的不同 KV 页数、实际搬运量和整步时间。若选中位置数下降而触及页数不变，继续查看页内分散程度与预取粒度。
 
+</details>
+
 ### 热点能否解释慢层？先做受控路由，再恢复真实分布
+
+先对齐实际业务行。双 910C 的[公开微测](platform.md#sglang-的分派和有效计数)里，两卡物理接收始终是 64∶64，但去掉填充后，均匀和偏斜组分别是 32∶32 与 64∶0。先验证路由重放的峰均比，最后必须恢复真实门控再测质量。
+
+<details>
+<summary>合成偏斜为什么偏离目标 · 每源取整、共享路由表和空 rank</summary>
 
 **两卡都收到 64 份分配，真实路由也可能是 64∶0。** [SAGE 分布式并行 · P5](https://workbench.sage.org.ai/#/topics/distributed-parallel-optimization?view=analysis&problem=p5&card=pr-sglang-47574) 对应的 [SGLang 双 910C 微测原始计数](https://github.com/AkiYangDev/sglang/blob/b091064f791ab77afd47b9ffb2e8f49b58dd4c67/eplb-micro-20261031/deepep_counts.json)里，每卡预留 8 行、4 行有效，top-8。两种构造下 DeepEP 接收计数都是 64∶64；从发送端剔除 padding、按目的 rank 汇总，均衡组是 32∶32，偏斜组却是 64∶0。把有效行降到零，接收计数仍是 64∶64。[NPU DeepEP 的默认统计路径](https://github.com/sgl-project/sglang/blob/9f4ee2cc165b2072890fac5c90afa2a4550fefce/python/sglang/srt/eplb/expert_distribution.py#L413-L418)改用屏蔽后的 TopK ID，是为了让 EPLB 看清有效分配，不代表实际搬运也变少。此处图回放的是计数器，dispatch/combine 走 eager；诊断慢层还要对照物理接收量和最后完成的 rank。
 
@@ -309,6 +464,8 @@ MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查�
 | 1、3、1、3 | 1、2、1、2 | 6、4、3、3 | 6 / 4 = 1.5 |
 
 这是构造例，不是设备测速。对照[上游单测](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/tests/ut/ops/test_force_eplb.py#L75-L104)；[AllGather 共享列表](https://github.com/vllm-project/vllm-ascend/blob/86e5d7adc9ba54365cc85911362d20ca76275571/vllm_ascend/ops/fused_moe/force_eplb.py#L43-L58)在有偏斜时统一合成路由，不能把每个 rank 看到的列表再累加。固定源分布、backend 和图档位，从均匀扫到偏斜，按掩码后的实际行数画出最慢 rank 时间；再回放真实路由。若同一峰均比下差距仍大，追查逐专家 M 和源到目的的链路分布。若有成员根本没进入同一步，先查 [MoE draft 的 DP 同步](../runtime-scheduling/industry.md#source-lab-follow-a-batch-not-just-the-token-budget)，此时均衡不能恢复进度。
+
+</details>
 
 <details>
 <summary>有效行已对齐，为什么切片、LoRA 和物理布局仍会改变结果？</summary>
@@ -342,12 +499,19 @@ MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查�
 
 ### DeepSeek 的两条执行路径
 
+DeepInfer 的[分段路径](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L579-L617)等 DeepEP 收完后用端点组织 grouped GEMM，在两次矩阵乘之间消费路由权重。启动共享专家前记录事件，回程带上共享结果并由当前流等待。[融合路径](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L528-L563)把共享专家权重也交给内核。比较两条路径要等到两支都能交给下一层。
+
+<details>
+<summary>DeepInfer 离线引擎 · 设备准入、门控、副本表与加权位置</summary>
+
 [DeepInfer 公开引擎](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/README.md#L33-L44)支持 SM100 和配 aarch64 主机的 Ascend 950，[昇腾依赖](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/README.md#L54-L62)列出 CANN 9.3。这里只追离线引擎。完整 KV 缓存系统、视觉编码与预填和解码的分离部署、DP 副本间的负载均衡不在这份发布里。
 
 从 [`DeepseekMoE` 的选择条件](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L183-L201)到 [`forward`](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L571-L622)。两路都把有效掩码、偏置和 EPLB 的 `logical_to_physical_map`、`logical_count` 传入 [`bf16_mega_gate`](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L384-L403)。比较路由前要核对所用映射。
 
 - **合在一个专家核中。** 支持的乘法组合还要通过 EP 域检查，NPU 仅在 `fp8xfp4` 下走这条路。[`is_within_nvl_domain`](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/parallel_utils/parallel_state.py#L191-L196)对 NPU 或单 rank 直接返回真，不能由函数名推断昇腾的互联。[`mega_moe_forward`](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L528-L563)直接把 ID 和权重写进对称缓冲，传入共享专家权重和接收计数器，NPU 非预填还显式传 `low_latency=True`。
 - **用 DeepEP 分段。** [dispatch](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L471-L491)总是展开，仅在预填且为 NPU 或 GPU 非 `compact` 预填时同步 CPU。等事件返回，从 `handle.psum_num_recv_tokens_per_expert` 取分组端点。[两次 grouped GEMM 之间](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L424-L458)的 `swiglu_forward_and_per_token_cast` 已消费路由权重。再加权会出错。读[回程调用顺序](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L600-L616)和 [combine 参数](https://github.com/deepseek-ai/DeepInfer/blob/cdd32f0ce5827ccdb817745d961d27c5353ec61e/deepinfer/model_executor/models/v4_modules/mlp.py#L492-L511)，先记事件，再提交共享专家计算，把共享结果作为 `bias`、先前事件作为 `previous_event`，最后由当前流等待。查 trace 要分别找回传启动、共享结果就绪与最终相加，才能判断隐藏了多少时间。
+
+</details>
 
 <details>
 <summary>对照 DeepEP 的三个实现、容量分支、字节口径与 DeepInfer 部署资料</summary>
@@ -362,6 +526,11 @@ MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查�
 
 ### SGLang 怎样把接收布局交给专家核
 
+SGLang 自动模式按批中是否含 extend 选通信。低时延下[先执行接收回调或等事件](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/layers/moe/token_dispatcher/deepep.py#L1043-L1095)，再把设备上的实际行数 `masked_m` 和估计值 `expected_m` 交给专家核。估计值可为 9，真实均值却是 8。若拿前者做 EPLB，会丢掉逐专家偏斜。
+
+<details>
+<summary>normal 与低时延 · SGLang 的收发顺序、火山引擎部署及 Seed 算子对照</summary>
+
 从 [SGLang v1.0.1](https://github.com/sgl-project/sglang/releases/tag/v1.0.1) 核对安装版本。以下链接固定在主线 `59d352c`。[`DeepEPDispatcher._get_impl`](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/layers/moe/token_dispatcher/deepep.py#L1384-L1392)读本批是否含 extend。[`auto`](https://github.com/sgl-project/sglang/blob/59d352c8f45f7dbe1ce26663219679e6038f7486/python/sglang/srt/layers/moe/utils.py#L403-L421)有 extend 选 normal，否则选 low_latency。显式指定的模式不变。
 
 | 断点 | 能回答的问题 |
@@ -375,7 +544,25 @@ MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查�
 
 **字节跳动 Seed 的 Triton-distributed 提供了独立的算子对照。** 在同一 [`EP_MoE`](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/python/triton_dist/layers/nvidia/ep_moe.py#L231-L248) 层，固定归一化后的 top-k 和权重。先读 [`torch_fwd`](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/python/triton_dist/layers/nvidia/ep_moe.py#L170-L227)，用 `all_to_all_single` 交换各目的行数，再分别发激活、系数和 ID。接收端按本地专家稳定排序，第一组 GEMM 后做 SwiGLU 并乘权，再做第二组 GEMM。撤销本地排序，反向交换，再撤销源端排序并按 k 求和。融合实现把[派发和第一组 GEMM](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/python/triton_dist/function/nvidia/ep_moe_fused.py#L86-L132)接到同一个调用，让激活核读随激活派发的系数，[第二组 GEMM 和归并](https://github.com/ByteDance-Seed/Triton-distributed/blob/5faca681ba50fd6ac5fc7e99db6b885cdd0add2b/python/triton_dist/function/nvidia/ep_moe_fused.py#L133-L167)复用 dispatch 的布局描述。保持路由不变，分别调节收发使用的 SM 数，观察首块就绪和最后一块完成是否都提前。这里没有证据表明火山引擎示例加载了这份实现。
 
+</details>
+
 ### NVIDIA 与其他后端怎样拆热点
+
+**TensorRT-LLM** 的 [HALO-R](https://github.com/NVIDIA/TensorRT-LLM/blob/232e515e2ce3a6e53059a70bd51830ba4af91335/tensorrt_llm/_torch/moe/fused_moe/per_layer_dynamic_eplb/layer.py#L309-L379) 允许先拿到物理路由，后等辅助槽权重就绪。把“在哪算”和“何时能读到权重”分开计时，才看得出多复制一份能否缩短最慢 rank 的时间。
+
+**NVIDIA Dynamo** 还会在请求进模型前影响负载。[候选日志](https://github.com/ai-dynamo/dynamo/blob/5386f0b4a176f91b5bf8b94ee96afe0a4f1f5040/lib/router/worker-selection/src/policy.rs#L1060-L1084)按 worker 与 DP rank 记录[缓存命中和在途工作决定的代价](https://github.com/ai-dynamo/dynamo/blob/5386f0b4a176f91b5bf8b94ee96afe0a4f1f5040/lib/router/plugins/builtin/src/default/scorer.rs#L149-L190)。[vLLM handler](https://github.com/ai-dynamo/dynamo/blob/5386f0b4a176f91b5bf8b94ee96afe0a4f1f5040/components/src/dynamo/vllm/handlers.py#L4341-L4364) 把选出的 rank 传给生成引擎，这时没有选 FFN 专家。改变请求去向后，各源实际送进门控的行数也可能改变。
+
+<details>
+<summary>Dynamo 的跨节点例子 · 全局 DP 编号如何换到本地</summary>
+
+抽取 [`_to_local_dp_rank`](https://github.com/ai-dynamo/dynamo/blob/5386f0b4a176f91b5bf8b94ee96afe0a4f1f5040/components/src/dynamo/vllm/handlers.py#L2370-L2383) 做 CPU 检查。设 worker 的 `dp_range=(8,8)`，表示全局起点 8、宽度 8。输入 8、9、15 分别交给本地 0、1、7。7 和 16 越界，返回 `None` 交由引擎内部选。另一条 [SGLang decode 路径](https://github.com/ai-dynamo/dynamo/blob/5386f0b4a176f91b5bf8b94ee96afe0a4f1f5040/components/src/dynamo/sglang/request_handlers/llm/decode_handler.py#L965-L996)还分别传递预填和解码的 DP 信息。
+
+让同一批请求分别走固定分配和缓存感知策略，保留请求 ID、选中 worker、全局与本地 DP、实际命中、未命中输入量、每步有效行及图档位。若 TTFT 下降而 decode 尾部上升，先对齐每个源的批量与组内同步长度，再固定路由重放。只比较服务的 DP 请求数无法定位某一层的热专家。
+
+</details>
+
+<details>
+<summary>HALO-R 就绪信号、长窗副本成本、SM107 校验和本地 GEMV 分段上限</summary>
 
 **TensorRT-LLM 同一层有两个就绪时刻。** 从 [v1.4.0rc8 预发布版](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc8) 的 Wide EP 索引对照[已合入的 HALO-R #20887](https://github.com/NVIDIA/TensorRT-LLM/pull/20887)和主线 `232e515`。在 [`per_layer_dynamic`](https://github.com/NVIDIA/TensorRT-LLM/blob/232e515e2ce3a6e53059a70bd51830ba4af91335/examples/wide_ep/ep_load_balancer/README.md#L306-L318) 下，NVFP4、`MEGAMOE_CUTEDSL`、同一支持多播的 NVLink 域、纯 EP 和 attention DP 等条件先过关，解码图关闭。显式选 [`halo_r`](https://github.com/NVIDIA/TensorRT-LLM/blob/232e515e2ce3a6e53059a70bd51830ba4af91335/examples/wide_ep/ep_load_balancer/README.md#L320-L346) 替换默认 `halo_q`。EP 为 2 到 32 的偶数，每 rank 至少 4 个专家，最多 4 个辅助槽。每个超载 rank 提出最热的 4 个候选专家。
 
@@ -387,6 +574,8 @@ MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查�
 **回到 vLLM 做正确性检查。** [SM107 上的 FlashInfer CuTeDSL](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/docs/serving/expert_parallel_deployment.md#L163-L177)需显式选择 `--moe-backend flashinfer_moe_ep_cutedsl --enable-expert-parallel`，适用 NVFP4/MXFP4 专家。DeepSeek-V4 路由上，[vLLM](https://github.com/vllm-project/vllm/blob/051b29b9ed79ed25ddad64805c4afecc90df9502/vllm/model_executor/layers/fused_moe/flashinfer_moe_ep.py#L388-L391)对 `FLASHINFER_SM107_MEGA_CHECK_ROUTES` 用 `setdefault` 写入 0。[所查 FlashInfer 主线](https://github.com/flashinfer-ai/flashinfer/blob/2938602ba6d2d530ca582f231be79f33f59d27c5/flashinfer/moe_ep/backends/mega/kernel/sm107/validation.py#L266-L294)自身也默认关闭。独立测试进程设为 1 才能用这组检查验证同一行有效 ID 不重复、在 `[0,E)` 内且分数有限，−1 槽忽略。设备断言会使该 worker 的 CUDA 上下文失效。
 
 **切开一张卡上的长行段也有上限。** 天数智芯 [vLLM-Iluvatar](https://github.com/Deep-Spark/vllm-iluvatar/blob/ca1976415de89b0d16980a0cf9de2ebb2480ea05/vllm_iluvatar/model_executor/layers/fused_moe/experts/ilu_ixmm_fp4fp8.py#L304-L324) 的 `VLLM_ILU_MOE_SPLIT_GEMV_TILES` 默认关闭。要两次投影都能走成对分组 GEMV、三列布局且路由算子支持，才按 64 行拆分同一专家。这里增加本地行段，未跨 rank 增副本。[ivcore30 指南](https://github.com/Deep-Spark/vllm-iluvatar/blob/ca1976415de89b0d16980a0cf9de2ebb2480ea05/docs/guides/5-how-to-use-dp-ep.md#L489-L502)提醒，锁定的 `ixformer 70d6cfc8` 在多热点重度拆出至少 8 个槽时，解码耗时可能增加 3.2%–11.9%。复核时同时记录非空专家数、拆后槽数和尾块利用率，避免只按峰均比判断。
+
+</details>
 
 <details>
 <summary>AMD 的融合与内存可见性、MiniMax M4 的 EP 宽度及重排周期、FlashMLA 的模型边界</summary>
@@ -402,6 +591,11 @@ MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查�
 
 ### From a layer trace to a serving claim
 
+给出同一批请求的逻辑选择、实际分派、最迟归并和完整 step，再给满足时延约束的成功请求数、质量与总吞吐。比如[双卡历史筛选](platform.md#双卡-ep-筛选与请求配对)里，P3-C8 输出吞吐略升，首 token 的 P95 却更慢。先用[单变量实验](platform.md#怎样判断改动值得保留)解释差异，再决定是否保留改动。
+
+<details>
+<summary>从层到服务 · 固定拓扑重放、前缀命中、KV 预算与负结果</summary>
+
 1. **先定位步骤。** 同时记录 step/layer、实际 TP/DP/EP/PP groups、prefill/decode/verify、有效 token 和 graph bucket、逻辑 top-k/权重、物理 slot map 的版本。取 rank 时间线上的 dispatch 完成 → 首个可计算分片 → 最后一个本地 FFN 分片 → combine 可消费；融合核无这些可见边界时，标为整体耗时，用分阶段实现做对照，不把异步提交时间当完成时间。
 2. **再做一次可证伪的重放。** 以单机 910B2 为例，先检查版本、算子包与实际路由。若固定平台的 EP2 实际选中 ALLGATHER，就研究已选路径的流量、分组小 M 和负载偏斜。固定捕获的 `topk_ids/weights` 与专家权重，分别改变物理映射、通信实现或分块形状；多个因素变动的性能差只能归给组合方案。无副本支持时，用不增加副本的静态映射或离线重放验证 skew 假设，不声称动态复制有效。
 3. **判断收益归属。** 比较相同模型、精度、热身、到达轨迹和输入/输出长度下的最慢层、完整 step、TTFT/ITL 分位数及满足固定阈值的 goodput。冻结 expert 或 KV 配额可以隔离机制；再放开总 HBM 预算内的 admission，看容量是否改变结论。[CRAFT §5.2](https://proceedings.mlsys.org/paper_files/paper/2026/file/3a7f9e485845dac27423375c934cb4db-Paper-Conference.pdf#page=8) 研究的是该给哪些层副本；[VAMP §VI-B 的 LMCache 回放](https://arxiv.org/html/2609.13537v1#S6.SS2) 则把专家页让给前缀：128 会话下从 vLLM 换成 VAMP-15，P99 TTFT 从 29.3 s 降至 4.01 s，60 分钟内完成的轮次占比却从约 95% 降至 72%。多轮任务中，逐 token 变慢会推迟下一轮；别只看已返回的首 token。
@@ -412,5 +606,7 @@ MoE 的 k 选 FFN 专家，稀疏注意力的 k 选历史位置。跟一次查�
 
 - [vLLM-Ascend 的 A5 对照](https://vllm.ai/blog/2026-12-18-vllm-ascend-eplb)在单机 8×A5、CANN 9.3.0、DeepSeek-V4.1-Flash MXFP、5-token MTP、DP8/TP1/EP8 混部、仅解码全图、16K/1K、并发 64 的 256 个请求上，关闭 EPLB 对比异步 STAIR + HIXL + 8 个冗余专家，输出吞吐 562.5 → 604.5 tok/s，P99 ITL 726.3 → 603.1 ms。期间提交 11 次重排，整体分位数不能排除个别提交有等待，也分不出 HIXL 单项贡献。
 - [SGLang 的独立 prefill 对照 §8](https://www.lmsys.org/blog/2026-12-23-deepseek-v41-flash-h200-1p1d)中，DeepSeek-V4.1-Flash、EP4/TP4、DeepEP、并发 8，开 EPLB 后，目标前缀命中率 0.70 时 TTFT 2,299 → 2,085 ms，0.93 时 854 → 856 ms。后者仅差 2 ms，未报告误差区间。[原 PR](https://github.com/sgl-project/sglang/pull/50710) 的双 rank CPU/Gloo 回归检验 E8M0 字节保真，[v1.0.1 的 P2P 视图](https://github.com/sgl-project/sglang/blob/v1.0.1/python/sglang/srt/eplb/expert_location_updater.py#L223-L246)避免数值转换。计时比的是均衡开关，与该文 1P1D 融合实验和 AgentX 回放分开。
+
+</details>
 
 **Related foundations:** [Kernel execution](../kernels-compilers.md) · [Quantized representation](../quantization-compression/papers/README.md#foundations) · [Distributed topology](../distributed-serving.md) · [Request-level scheduling](../runtime-scheduling.md).
