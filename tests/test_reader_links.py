@@ -66,6 +66,9 @@ class ReaderLinksTests(unittest.TestCase):
     def test_project_indexes_are_searchable_and_distinct_from_profiles(self):
         resources = self.data['resources']
         indexes = {r['path']: r for r in resources if r['kind'] == '工程索引'}
+        self.assertIn('投机解码计数', indexes['organizations/global-engineering.md']['sections'])
+        self.assertIn('结构化输出', indexes['communities/engineering-map.md']['sections'])
+        self.assertIn('KernelBench', indexes['communities/engineering-map.md']['html'])
         self.assertIn('小红书', indexes['organizations/china-engineering.md']['html'])
         self.assertIn('用公开数据复算', indexes['communities/research-labs.md']['sections'])
         org = (self.reader.ROOT / 'organizations/README.md').read_text()

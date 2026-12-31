@@ -1,6 +1,6 @@
 # 中国推理工程团队与项目
 
-[企业档案](README.md) · [社区上游](../communities/README.md) · [全球实验室与开源团队](../communities/research-labs.md) · [固定实验平台](../topics/README.md#固定实验平台)
+[企业档案](README.md) · [海外推理工程对照](global-engineering.md) · [社区上游](../communities/README.md) · [推理工程社区地图](../communities/engineering-map.md) · [全球实验室与开源团队](../communities/research-labs.md) · [固定实验平台](../topics/README.md#固定实验平台)
 
 **[追踪一次调度](#从固定平台读到生产系统)** · **[远端命中后读不到数据](#路由与状态交接)** · **[草稿增加了多少工作](#模型与推测解码)** · **[同名算子走哪个后端](#设备适配与算子)** · **[线上报告能说明什么](#线上报告与接口)** · **[只用 CPU 做检查](#只用-cpu-做检查)**
 

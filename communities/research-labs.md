@@ -1,6 +1,6 @@
 # 全球推理系统实验室与开源团队
 
-[研究来源与历史记录](README.md#research-source-directory--stable-roles) · [开源项目与版本](README.md#open-source-systems--grouped-by-execution-boundary) · [企业档案](../organizations/README.md) · [中国推理工程索引](../organizations/china-engineering.md) · [固定实验平台](../topics/README.md#固定实验平台)
+[研究来源与历史记录](README.md#research-source-directory--stable-roles) · [开源项目与版本](README.md#open-source-systems--grouped-by-execution-boundary) · [推理工程社区地图](engineering-map.md) · [企业档案](../organizations/README.md) · [中国推理工程索引](../organizations/china-engineering.md) · [固定实验平台](../topics/README.md#固定实验平台)
 
 [请求与算子](#请求与算子) · [排队与显存](#排队与显存) · [跨设备与多模型](#跨设备与多模型) · [回放与诊断](#回放与诊断) · [用公开数据复算](#用公开数据复算)
 

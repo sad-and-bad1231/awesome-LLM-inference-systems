@@ -6,6 +6,8 @@
 
 从[研究组与社区](#research-source-directory--stable-roles)追到实际项目后，沿[八个执行问题](../topics/README.md)核对引擎与后端。准备复查时，先查[组织公开项目](../topics/README.md#vllm-hust-公开项目)、[实验记录要点](../topics/README.md#一次对照要留下什么)和[前沿回放方法](../frontiers/platform.md)。
 
+[推理工程社区地图](engineering-map.md)精选 26 个仓库，含 22 个新入口和 4 个已有项目的深入案例。可从[约束生成](engineering-map.md#结构化输出)、[调度与批处理](engineering-map.md#框架与调度)或[扩散推理](engineering-map.md#扩散推理)切入。
+
 [全球实验室与开源团队](research-labs.md)按执行问题列出代码、数据和验证步骤。查部署场景时对读[中国推理工程索引](../organizations/china-engineering.md)。这些精选入口与下方 98 个上游仓库分开统计。
 
 ## 2026 社区年鉴

@@ -6,7 +6,7 @@ The **2026-12-30** review links model releases, inference systems and hardware t
 
 按机制读 [企业与上游的八组对照](../topics/README.md#同一问题企业和上游分别改了哪一层)。例如从 [DeepSeek](DeepSeek.md)、[NVIDIA](NVIDIA.md)、[华为](Huawei.md) 或 [字节跳动](ByteDance.md) 的公开资料出发，再查 [KV 命中与交付](../topics/kv-cache-memory/industry.md)和[分布式状态交接](../topics/distributed-serving/industry.md)。[组织公开项目](../topics/README.md#vllm-hust-公开项目)另列可动手的实现。
 
-[中国推理工程索引](china-engineering.md)按执行问题精选 39 家团队，与下方 49 份企业档案分开统计。对照实验可查[全球实验室与开源团队](../communities/research-labs.md)。
+[中国推理工程索引](china-engineering.md)按执行问题精选 39 家团队。[海外推理工程对照](global-engineering.md)覆盖 14 家公司，其中 10 家已有档案。两个索引与下方 49 份企业档案分开统计。对照实验可查[全球实验室与开源团队](../communities/research-labs.md)。
 
 ## How organizations are selected
 

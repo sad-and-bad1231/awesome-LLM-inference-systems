@@ -241,7 +241,8 @@ def catalog():
             text = file.read_text(encoding='utf8')
             if path == 'frontiers/README.md':
                 legacy.update(redirects(path, text))
-            if path in {'communities/research-labs.md', 'organizations/china-engineering.md'}:
+            if path in {'communities/engineering-map.md', 'communities/research-labs.md',
+                        'organizations/china-engineering.md', 'organizations/global-engineering.md'}:
                 category = '工程索引'
             elif path in {'organizations/README.md', 'organizations/SOURCE_CHRONOLOGY.md'}:
                 category = '专题'

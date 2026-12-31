@@ -31,11 +31,13 @@
 
 [49 个企业档案](organizations/README.md)按公开证据追踪模型、软件栈、硬件和部署。报告只支持披露的环境，部署接口无法说明内部调度细节。
 
-另有[中国推理工程索引](organizations/china-engineering.md)，按调度、KV 交接、推测解码、算子和服务接口查 39 家团队的项目与报告。与档案重合的团队直接回链，两者不累加。
+从[中国推理工程索引](organizations/china-engineering.md)，按调度、KV 交接、推测解码、算子和服务接口查 39 家团队的项目与报告。[海外推理工程对照](organizations/global-engineering.md)从 14 家公司的实现与报告核对路由、注意力窗口、执行形状和投机计数。两份索引与企业档案有重叠，分别统计。
 
 ## Research Labs & Open-Source Communities
 
 从[全球实验室与开源团队](communities/research-labs.md)查实现与测量脚本。没有设备时，可以[用公开数据复算](communities/research-labs.md#用公开数据复算)请求延迟与权重加载时间。
+
+[推理工程社区地图](communities/engineering-map.md)从结构化输出、共享缓存、集合通信到压测计分，精选 26 个仓库的执行分支和失败用例。可先做[不加载模型的 CPU 复核](communities/engineering-map.md#cpu-复核)。
 
 [2026 社区年鉴](communities/README.md#2026-社区年鉴) · [98 个上游仓库](communities/README.md#open-source-systems--grouped-by-execution-boundary) · [研究组与社区](communities/README.md#research-source-directory--stable-roles) · [组织公开项目](topics/README.md#vllm-hust-公开项目)
 

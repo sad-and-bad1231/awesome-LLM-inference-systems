@@ -4,7 +4,7 @@
 
 **从执行问题进入。** 工业实现页沿 vLLM、vLLM-Ascend 查源码选择、回退和企业对照。组织与平台页给出公开项目、[固定版本](#固定实验平台)和可验证的假设。论文页按机制分册，保留同题对照、问题速查与证据限制。每篇论文只有一个完整条目。
 
-**查工程对照。** 远端命中后请求仍在等，先看[中国团队的路由与状态交接](../organizations/china-engineering.md#路由与状态交接)，再用[全球实验室的回放与诊断工具](../communities/research-labs.md#回放与诊断)检查时间戳和模拟假设。实验记录沿用[固定平台](#固定实验平台)的版本与指标口径。
+**查工程对照。** 远端命中后请求仍在等，先看[中国团队的路由与状态交接](../organizations/china-engineering.md#路由与状态交接)，再用[全球实验室的回放与诊断工具](../communities/research-labs.md#回放与诊断)检查时间戳和模拟假设。不同引擎的接受率难以对齐时，对照[投机解码计数](../organizations/global-engineering.md#投机解码计数)。核对请求是否同时达标时，查[社区地图的压测与计分](../communities/engineering-map.md#压测与计分)。实验记录沿用[固定平台](#固定实验平台)的版本与指标口径。
 
 The research inventory contains **1181 source-curated papers across 44 engineering directions and 267 questions**, plus 31 historical foundations and 4 topic-specific surveys relocated from the homepage. Counts of older review batches are historical.
 
